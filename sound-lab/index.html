@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12131a">
+<title>Sound Lab · Kralnu Dev Lab</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="icon-btn" href="../" style="display:flex;align-items:center;text-decoration:none;color:inherit" aria-label="Back to lab">←</a>
+  <h1>🔊 Sound Lab</h1>
+</header>
+<main class="placeholder">
+  <div class="ico">🔊</div>
+  <h2>Sound Lab</h2>
+  <p>Quick sound effects and simple loops.</p>
+  <span class="badge">Coming soon</span>
+  <p><strong>Planned:</strong></p>
+  <ul><li>One-tap SFX presets (jump, coin, hit, laser)</li><li>Tweak sliders and randomise</li><li>Export WAV</li><li>Saves as an <code>sfx</code> asset</li></ul>
+</main>
+<div class="version" id="versionTag"></div>
+<script src="../shared/lab.js"></script>
+<script>
+  // Placeholder: the real tool replaces this page. Use KDL.store('sound-lab') for saves.
+  const save = KDL.store('sound-lab');
+  document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;
+  KDL.registerSW('../');
+</script>
+</body>
+</html>

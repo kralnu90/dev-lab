@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12131a">
+<title>Studio Art · Kralnu Dev Lab</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="icon-btn" href="../" style="display:flex;align-items:center;text-decoration:none;color:inherit" aria-label="Back to lab">←</a>
+  <h1>🖌️ Studio Art</h1>
+</header>
+<main class="placeholder">
+  <div class="ico">🖌️</div>
+  <h2>Studio Art</h2>
+  <p>Painting and concept art with smooth brushes.</p>
+  <span class="badge">Coming soon</span>
+  <p><strong>Planned:</strong></p>
+  <ul><li>Brushes, eraser, fill, colour picker</li><li>Layers with opacity</li><li>Export PNG</li><li>Saves as a <code>painting</code> asset</li></ul>
+</main>
+<div class="version" id="versionTag"></div>
+<script src="../shared/lab.js"></script>
+<script>
+  // Placeholder: the real tool replaces this page. Use KDL.store('studio-art') for saves.
+  const save = KDL.store('studio-art');
+  document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;
+  KDL.registerSW('../');
+</script>
+</body>
+</html>

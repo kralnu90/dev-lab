@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12131a">
+<title>Kralnu Dev Lab</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="shared/lab.css">
+</head>
+<body>
+<header class="topbar">
+  <h1><span class="brand">KRALNU</span> Dev Lab</h1>
+  <button class="icon-btn hidden" id="installBtn" aria-label="Install">⬇️ Install</button>
+  <button class="icon-btn" id="settingsBtn" aria-label="Settings">⚙️</button>
+  <button class="icon-btn" id="moreBtn" aria-label="More">☰</button>
+</header>
+
+<main>
+  <div class="grid" id="toolGrid"></div>
+</main>
+
+<!-- Settings -->
+<div class="overlay hidden" id="settingsPanel">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" data-close>←</button><h2>Settings</h2></div>
+    <div class="row"><label for="uiVol">Interface sounds</label><input type="range" id="uiVol" min="0" max="1" step="0.05"></div>
+    <div class="row"><label for="prevVol">Audio preview volume</label><input type="range" id="prevVol" min="0" max="1" step="0.05"></div>
+    <div class="row"><label>Reset all lab data</label><button class="btn danger" id="resetBtn">Reset</button></div>
+  </div>
+</div>
+
+<!-- More -->
+<div class="overlay hidden" id="morePanel">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" data-close>←</button><h2>More</h2></div>
+    <div class="grid">
+      <button class="tile" data-open="howPanel"><span class="ico">❓</span><span class="lbl">How to Use</span></button>
+      <button class="tile" data-open="newsPanel"><span class="ico">📰</span><span class="lbl">What's New</span></button>
+      <button class="tile" data-open="creditsPanel"><span class="ico">⭐</span><span class="lbl">Credits</span></button>
+      <a class="tile" href="mailto:hello@kralnugames.com?subject=Kralnu%20Dev%20Lab%20feedback"><span class="ico">✉️</span><span class="lbl">Review</span></a>
+      <a class="tile" href="https://ko-fi.com/kralnu90" target="_blank" rel="noopener"><span class="ico">☕</span><span class="lbl">Support</span></a>
+      <button class="tile" id="latestBtn"><span class="ico">🔄</span><span class="lbl">Get Latest Version</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="howPanel">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>How to Use</h2></div>
+    <p>Tap a tool to open it. Every tool saves your work on this device automatically.</p>
+    <p>Tools share one file format, so things you make in one tool (like a sprite) can be opened in another (like the Tileset Creator).</p>
+    <p>Install the lab to your home screen to use it offline.</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="newsPanel">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>What's New</h2></div>
+    <p><strong>v0.1.0</strong> – The lab is open! Launcher, settings, offline install and the shared file format are in. Tools are coming one at a time.</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="creditsPanel">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>Credits</h2></div>
+    <p><strong>Kralnu Games</strong></p>
+    <p>Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.</p>
+    <p><a href="https://kralnugames.com" style="color:var(--accent2)">kralnugames.com</a><br>hello@kralnugames.com</p>
+    <p>Enjoying the lab? You can support Kralnu Games on <a href="https://ko-fi.com/kralnu90" target="_blank" rel="noopener" style="color:var(--accent2)">Ko-fi</a>.</p>
+    <p>No third-party assets used yet.</p>
+  </div>
+</div>
+
+<div class="banner hidden" id="updateBanner">
+  <span>A new version is available</span>
+  <button class="btn" id="updateBtn">Update</button>
+  <button class="icon-btn" id="dismissUpdate" aria-label="Dismiss">✕</button>
+</div>
+
+<div class="version" id="versionTag"></div>
+
+<script src="shared/lab.js"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+
+  // Build tool grid from KDL.TOOLS
+  const grid = $('toolGrid');
+  KDL.TOOLS.forEach(t => {
+    const a = document.createElement('a');
+    a.className = 'tile' + (t.ready ? '' : ' soon');
+    a.href = t.id + '/';
+    a.innerHTML = `<span class="ico">${t.icon}</span><span class="lbl">${t.name}</span><span class="sub">${t.sub}</span>` +
+      (t.ready ? '' : '<span class="badge">Coming soon</span>');
+    grid.appendChild(a);
+  });
+
+  $('versionTag').textContent = 'v' + KDL.VERSION;
+
+  // Panels
+  const open = id => { document.querySelectorAll('.overlay').forEach(o => o.classList.add('hidden')); $(id).classList.remove('hidden'); };
+  const closeAll = () => document.querySelectorAll('.overlay').forEach(o => o.classList.add('hidden'));
+  $('settingsBtn').onclick = () => open('settingsPanel');
+  $('moreBtn').onclick = () => open('morePanel');
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeAll);
+  document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => open(b.dataset.back));
+  document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => open(b.dataset.open));
+  document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) closeAll(); }));
+
+  // Settings
+  const s = KDL.getSettings();
+  $('uiVol').value = s.uiVolume; $('prevVol').value = s.previewVolume;
+  $('uiVol').oninput = e => { s.uiVolume = +e.target.value; KDL.saveSettings(s); };
+  $('prevVol').oninput = e => { s.previewVolume = +e.target.value; KDL.saveSettings(s); };
+  $('resetBtn').onclick = () => {
+    if (confirmReset()) { KDL.resetAllData(); location.reload(); }
+  };
+  // Two-tap confirm instead of a browser confirm() pop-up
+  let armed = false, armTimer;
+  function confirmReset() {
+    if (armed) return true;
+    armed = true; $('resetBtn').textContent = 'Tap again to confirm';
+    clearTimeout(armTimer); armTimer = setTimeout(() => { armed = false; $('resetBtn').textContent = 'Reset'; }, 3000);
+    return false;
+  }
+
+  // Updates
+  $('latestBtn').onclick = KDL.forceUpdate;
+  $('updateBtn').onclick = KDL.forceUpdate;
+  $('dismissUpdate').onclick = () => $('updateBanner').classList.add('hidden');
+  KDL.registerSW('./');
+  KDL.checkForUpdate('./', () => $('updateBanner').classList.remove('hidden'));
+
+  // Install prompt
+  let deferred = null;
+  const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; if (!isStandalone) $('installBtn').classList.remove('hidden'); });
+  if (isIOS && !isStandalone) $('installBtn').classList.remove('hidden');
+  $('installBtn').onclick = async () => {
+    if (deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').classList.add('hidden'); }
+    else if (isIOS) { alertSheet('To install: tap Share, then "Add to Home Screen".'); }
+  };
+  window.addEventListener('appinstalled', () => $('installBtn').classList.add('hidden'));
+  function alertSheet(msg) {
+    const o = document.createElement('div'); o.className = 'overlay';
+    o.innerHTML = `<div class="sheet"><div class="sheet-head"><h2>Install</h2></div><p>${msg}</p><button class="btn">OK</button></div>`;
+    o.querySelector('button').onclick = () => o.remove(); document.body.appendChild(o);
+  }
+})();
+</script>
+</body>
+</html>

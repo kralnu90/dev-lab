@@ -1,0 +1,97 @@
+/* Kralnu Dev Lab - shared helpers for the launcher and every tool.
+   Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
+(function () {
+  const VERSION = '0.1.0';
+
+  // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
+  const TOOLS = [
+    { id: 'pixel-art',       icon: '🎨', name: 'Pixel Art',       sub: 'Sprites & animation',    ready: false },
+    { id: 'studio-art',      icon: '🖌️', name: 'Studio Art',      sub: 'Painting & concept art', ready: false },
+    { id: 'tileset-creator', icon: '🧱', name: 'Tileset Creator', sub: 'Tiles & tilemaps',       ready: false },
+    { id: 'sound-lab',       icon: '🔊', name: 'Sound Lab',       sub: 'SFX & simple loops',     ready: false },
+    { id: 'audio-lab',       icon: '🎚️', name: 'Audio Lab',       sub: 'Music & mixing',         ready: false },
+    { id: 'storyboard',      icon: '🎬', name: 'Storyboard',      sub: 'Scenes & cutscenes',     ready: false },
+  ];
+
+  /* ---------- Storage: every tool gets its own key prefix so they never overwrite each other ---------- */
+  function store(toolId) {
+    const prefix = 'kdl:' + toolId + ':';
+    return {
+      get(key, fallback) {
+        try { const v = localStorage.getItem(prefix + key); return v === null ? fallback : JSON.parse(v); }
+        catch (e) { return fallback; }
+      },
+      set(key, value) {
+        try { localStorage.setItem(prefix + key, JSON.stringify(value)); return true; }
+        catch (e) { console.warn('Save failed', e); return false; }
+      },
+      remove(key) { try { localStorage.removeItem(prefix + key); } catch (e) {} },
+      clearAll() {
+        try {
+          Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+        } catch (e) {}
+      },
+    };
+  }
+
+  // Lab-wide settings (shared by all tools)
+  const settings = store('lab');
+  function getSettings() {
+    return Object.assign({ uiVolume: 0.6, previewVolume: 0.8 }, settings.get('settings', {}));
+  }
+  function saveSettings(s) { settings.set('settings', s); }
+
+  // Wipes data for every tool (used by Settings > Reset)
+  function resetAllData() {
+    try { Object.keys(localStorage).filter(k => k.startsWith('kdl:')).forEach(k => localStorage.removeItem(k)); }
+    catch (e) {}
+  }
+
+  /* ---------- Shared asset format (see shared/ASSET-FORMAT.md) ---------- */
+  function makeAsset(type, name, data, extra) {
+    return Object.assign({
+      kdl: 1, type, name,
+      id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
+      created: new Date().toISOString(),
+      tool: type, data,
+    }, extra || {});
+  }
+  function downloadJSON(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  /* ---------- Service worker + update check ---------- */
+  function registerSW(rootPath) {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register(rootPath + 'sw.js').catch(e => console.warn('SW failed', e));
+  }
+
+  async function checkForUpdate(rootPath, onNewer) {
+    if (!navigator.onLine) return;
+    try {
+      const r = await fetch(rootPath + 'version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (isNewer(j.version, VERSION)) onNewer(j.version);
+    } catch (e) { /* offline or blocked - ignore */ }
+  }
+  function isNewer(a, b) {
+    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((pa[i] || 0) > (pb[i] || 0)) return true; if ((pa[i] || 0) < (pb[i] || 0)) return false; }
+    return false;
+  }
+
+  // "Get Latest Version": clear caches, unregister SW, reload
+  async function forceUpdate() {
+    try {
+      if ('caches' in window) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
+      if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); }
+    } catch (e) {}
+    location.reload();
+  }
+
+  window.KDL = { VERSION, TOOLS, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate };
+})();

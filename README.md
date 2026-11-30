@@ -1,0 +1,40 @@
+# Kralnu Dev Lab
+
+An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tilesets, sound effects, music and storyboards, in one installable web app that works offline.
+
+## Tools
+
+| Folder | Tool | Status |
+|---|---|---|
+| `pixel-art/` | Pixel Art – sprites & animation | Coming soon |
+| `studio-art/` | Studio Art – painting & concept art | Coming soon |
+| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
+| `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
+| `audio-lab/` | Audio Lab – music & mixing | Coming soon |
+| `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
+
+## How the repo is laid out
+
+```
+index.html        launcher (builds its grid from KDL.TOOLS in shared/lab.js)
+shared/           styles, helpers and the shared asset format
+<tool>/index.html one folder per tool
+sw.js             offline cache (bump CACHE each release)
+version.json      used by the in-app update check
+manifest.json     install-to-home-screen settings
+```
+
+## Adding a new tool
+
+1. Make a folder, e.g. `animator/`, with an `index.html` (copy any existing tool page as a start).
+2. Add one line to `TOOLS` in `shared/lab.js`.
+3. Add the folder to `TOOLS` in `sw.js` so it works offline.
+4. Save with `KDL.store('animator')` so it never clashes with other tools.
+
+## Commits
+
+Prefix commit messages with the tool name: `pixel-art: add onion skin`, `lab: bump to v0.2.0`.
+
+---
+Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.
+[kralnugames.com](https://kralnugames.com) · hello@kralnugames.com · [Ko-fi](https://ko-fi.com/kralnu90)

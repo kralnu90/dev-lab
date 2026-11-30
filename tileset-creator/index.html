@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12131a">
+<title>Tileset Creator · Kralnu Dev Lab</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="icon-btn" href="../" style="display:flex;align-items:center;text-decoration:none;color:inherit" aria-label="Back to lab">←</a>
+  <h1>🧱 Tileset Creator</h1>
+</header>
+<main class="placeholder">
+  <div class="ico">🧱</div>
+  <h2>Tileset Creator</h2>
+  <p>Cut sprites into tiles and paint maps with them.</p>
+  <span class="badge">Coming soon</span>
+  <p><strong>Planned:</strong></p>
+  <ul><li>Import a sprite sheet from Pixel Art</li><li>Set tile size and collision</li><li>Paint tilemaps in layers</li><li>Saves <code>tileset</code> and <code>tilemap</code> assets</li></ul>
+</main>
+<div class="version" id="versionTag"></div>
+<script src="../shared/lab.js"></script>
+<script>
+  // Placeholder: the real tool replaces this page. Use KDL.store('tileset-creator') for saves.
+  const save = KDL.store('tileset-creator');
+  document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;
+  KDL.registerSW('../');
+</script>
+</body>
+</html>
