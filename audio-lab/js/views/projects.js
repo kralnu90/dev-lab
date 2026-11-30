@@ -2,6 +2,7 @@
 
 import { h, sheet, toast, menuSheet, promptSheet, confirmSheet, pickFiles, downloadBlob } from '../ui.js';
 import { app } from '../state.js';
+import { svc } from '../services.js';
 import { projects, newProject, exportKdlaudio, importKdlaudio } from '../storage/projects.js';
 import { storageInfo, requestPersist } from '../storage/db.js';
 import { fmtBytes, slug } from '../util/format.js';
@@ -15,6 +16,7 @@ export function openProjects(actions) {
     body: [
       h('div', { class: 'btn-row left' },
         h('button', { class: 'btn', onclick: () => createNew() }, '＋ New song'),
+        h('button', { class: 'btn ghost', onclick: () => { s.close(); svc.openTemplates(); } }, '📄 From a template'),
         h('button', { class: 'btn ghost', onclick: () => importFile() }, '⬆ Import .kdlaudio')),
       list, storage,
     ],

@@ -2,6 +2,20 @@
 
 An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tilesets, sound effects, music and storyboards, in one installable web app that works offline.
 
+## ▶ Open it
+
+| | |
+|---|---|
+| **The whole lab** | **https://kralnu90.github.io/dev-lab/** |
+| **Audio Lab** (music & mixing) | **https://kralnu90.github.io/dev-lab/audio-lab/** |
+
+**Install it like an app** (home-screen icon, full screen, works offline):
+- **Android (Chrome):** open the link → tap **📲 Install** in Audio Lab's top bar, or Chrome's **⋮ menu → Install app**.
+- **iPhone/iPad (Safari):** open the link → **Share → Add to Home Screen**.
+- **PC (Chrome/Edge):** click the install icon at the right of the address bar.
+
+Install from the Audio Lab link to get an **Audio Lab** icon of its own; install from the lab link to get the whole lab.
+
 ## Tools
 
 | Folder | Tool | Status |
@@ -10,7 +24,7 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
-| `audio-lab/` | Audio Lab – music & mixing | Phase 1 of 4: import, arrange, mix, export WAV |
+| `audio-lab/` | Audio Lab – music & mixing | Phase 2 of 4: + synths, drums, sampler, piano & piano roll, templates |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
 
 ## How the repo is laid out
@@ -37,7 +51,8 @@ Audio Lab has automated checks (no install needed beyond Node; the e2e test uses
 
 ```
 node audio-lab/tests/unit.test.mjs   # WAV encoder, undo, scheduler maths, limiter, starter pack, sw.js list
-node audio-lab/tests/e2e.cjs         # full click-through in headless Chromium, desktop + phone layouts
+node audio-lab/tests/e2e.cjs         # Phase 1 click-through in headless Chromium, desktop + phone layouts
+node audio-lab/tests/e2e-phase2.cjs  # Phase 2: template → drums → record with scale lock → quantise → export loop
 ```
 
 ## Commits

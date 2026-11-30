@@ -6,8 +6,11 @@
 <meta name="theme-color" content="#12131a">
 <meta name="description" content="Audio Lab: make, arrange, mix and export game-ready audio in your browser.">
 <title>Audio Lab · Kralnu Dev Lab</title>
-<link rel="manifest" href="../manifest.json">
-<link rel="icon" href="../icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Audio Lab">
 <link rel="stylesheet" href="../shared/lab.css">
 <link rel="stylesheet" href="css/audio-lab.css">
 </head>
@@ -20,13 +23,14 @@
   <div class="transport" role="toolbar" aria-label="Transport">
     <button class="t-btn" id="tStart" aria-label="Back to start" title="Back to start (Home)">⏮</button>
     <button class="t-btn play" id="tPlay" aria-label="Play" title="Play / stop (Space)">▶</button>
-    <button class="t-btn rec" id="tRec" aria-label="Record" title="Record (coming in Phase 3)">●</button>
+    <button class="t-btn rec" id="tRec" aria-label="Record" title="Record notes (R)">●</button>
     <button class="t-btn" id="tLoop" aria-label="Loop" aria-pressed="false" title="Loop on/off (L)">🔁</button>
     <button class="t-btn" id="tMetro" aria-label="Metronome" aria-pressed="false" title="Metronome (M)">♩</button>
     <button class="t-btn bpm" id="tBpm" title="Tempo and tap tempo">120 <small>BPM</small></button>
     <div class="pos" aria-live="off"><span id="tPos">1.1.1</span><small id="tTime">0:00.0</small></div>
   </div>
   <div class="hdr-right">
+    <button class="icon-btn install-btn hidden" id="installBtn" title="Install Audio Lab as an app">📲<span class="lbl"> Install</span></button>
     <button class="icon-btn" id="undoBtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
     <button class="icon-btn" id="redoBtn" aria-label="Redo" title="Redo (Shift+Ctrl+Z)" disabled>↷</button>
     <button class="icon-btn export-btn" id="exportBtn" title="Export WAV">⤓<span class="lbl"> Export</span></button>

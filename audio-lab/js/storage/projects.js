@@ -8,13 +8,21 @@ import { uid } from '../util/format.js';
 export const PROJECT_FORMAT = 1;
 export const TRACK_COLOURS = ['#7c5cff', '#2fd3a0', '#ffb547', '#ff6b8b', '#4fb3ff', '#c38bff', '#9be15d', '#ff8f4f'];
 
-export function newTrack(project, type = 'audio', name) {
+export function newTrack(project, type = 'audio', name, instrument) {
   const n = project ? project.tracks.length : 0;
-  return {
+  const t = {
     id: uid(), type, name: name || `${type === 'audio' ? 'Audio' : 'Track'} ${n + 1}`,
     color: TRACK_COLOURS[n % TRACK_COLOURS.length],
     volumeDb: 0, pan: 0, mute: false, solo: false, clips: [],
   };
+  if (type === 'instrument') t.instrument = instrument;
+  return t;
+}
+
+/** A new empty note clip (or pattern clip for drum tracks). */
+export function newNoteClip(track, start, length = 4) {
+  if (track.instrument && track.instrument.kind === 'drums') return { id: uid(), kind: 'pattern', pattern: 'A', start, length };
+  return { id: uid(), kind: 'notes', start, length, offset: 0, loop: true, contentLength: length, notes: [] };
 }
 
 export function newProject(name = 'My Song') {
@@ -44,7 +52,9 @@ export function normalizeProject(p) {
   out.markers = Array.isArray(p.markers) ? p.markers : [];
   out.tracks = (Array.isArray(p.tracks) ? p.tracks : []).map((t, i) => ({
     ...newTrack(null, t.type || 'audio'), color: TRACK_COLOURS[i % TRACK_COLOURS.length], ...t,
-    clips: (t.clips || []).map(c => ({ gainDb: 0, fadeIn: 0, fadeOut: 0, rate: 1, offset: 0, phase: 0, loop: false, reverse: false, ...c })),
+    clips: (t.clips || []).map(c => (t.type === 'instrument'
+      ? { offset: 0, loop: true, ...c, ...(c.kind === 'notes' ? { notes: c.notes || [], contentLength: c.contentLength || c.length } : {}) }
+      : { gainDb: 0, fadeIn: 0, fadeOut: 0, rate: 1, offset: 0, phase: 0, loop: false, reverse: false, ...c })),
   }));
   out.bpm = Math.min(300, Math.max(20, +out.bpm || 120));
   return out;

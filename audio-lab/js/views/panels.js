@@ -12,8 +12,9 @@ export const SHORTCUTS = [
   ['Ctrl/Cmd + Z', 'Undo'], ['Shift + Ctrl/Cmd + Z', 'Redo'], ['Ctrl/Cmd + D', 'Duplicate selected clips'],
   ['Delete / Backspace', 'Delete selected clips'], ['S', 'Split clip at playhead'], ['+ / −', 'Zoom in / out'],
   ['Shift + click', 'Select several clips'], ['Ctrl + mouse wheel', 'Zoom the timeline'],
-  ['R', 'Record (arrives with the Recorder)'], ['Q', 'Quantise (arrives with the piano roll)'],
-  ['A–K / W–U, Z / X', 'Piano keys, octave down/up (arrive with Keys)'],
+  ['R', 'Record notes (in Keys; with count-in)'], ['Q', 'Quantise (in Keys)'],
+  ['A W S E D F T G Y H U J K', 'Piano keys (in Keys) – drum pads on drum tracks'], ['Z / X', 'Octave down / up (in Keys)'],
+  ['Arrows', 'Nudge selected notes (Shift + ↑↓ = octave)'], ['Ctrl/Cmd + C / V / A', 'Copy / paste / select all notes (in Keys)'],
 ];
 
 const HELP = {
@@ -30,7 +31,7 @@ const HELP = {
   arrange: {
     title: 'Arrange help',
     tips: [
-      'Tap 🎵 Add sound (or + on a track) to place a sound at the playhead. Drag clips to move them, even onto another track.',
+      'Tap 🎵 Add sound (or + on a track) to place a sound at the playhead. On instrument tracks + adds an empty clip; double-tap it to edit the notes in Keys. Drag clips to move them, even onto another track of the same kind.',
       'Drag a clip\'s left or right edge to trim it. Drag the small squares at the top corners to fade in or out.',
       'Drag across the top strip of the ruler to set a loop region; tap it to turn looping on or off. Tap the lower ruler to move the playhead.',
       'Long-press a clip (or right-click) for more: split, repeat, loop, reverse. Pinch, or use − / +, to zoom.',
@@ -47,7 +48,16 @@ const HELP = {
       'Loudness (LUFS) metering, effects and sends are coming in a later update.',
     ],
   },
-  keys: { title: 'Keys help', tips: ['The piano, piano roll and instruments arrive in the next update (Phase 2).'] },
+  keys: {
+    title: 'Keys help',
+    tips: [
+      'Pick a track at the top left, then play the piano (or tap the drum pads). Press ● Rec to record: you get a count-in, then play along with the metronome. If looping is on, every pass adds more notes (overdub).',
+      'Scale lock (🔒) greys out notes outside the key and moves wrong notes to the nearest good one. Pentatonic scales sound good whatever you play.',
+      '🎼 Chords shows a row of chord buttons for your key. Tap one to play it, or pick a progression like "Heroic" and tap ＋ Insert to write four bars for you.',
+      'In the piano roll: tap to add a note, drag to move, drag its right end to make it longer, double-tap to delete. Use two fingers to scroll and pinch to zoom. ⇥ Quantise tidies the timing.',
+      '👣 Step lets you enter notes one at a time without playing in time. 🔀 Arp turns held chords into arpeggios. Tap the instrument button to change sound, presets and the simple knobs.',
+    ],
+  },
   record: { title: 'Record help', tips: ['Microphone recording and quick sample capture arrive in Phase 3.'] },
 };
 
@@ -101,6 +111,10 @@ export function openSettings() {
       range('Master volume', S.masterVolume, v => { S.masterVolume = v; apply(); }, 'How loud Audio Lab plays on this device. Does not change exports.'),
       range('Metronome volume', S.metronomeVolume, v => { S.metronomeVolume = v; apply(); }),
       select('Metronome sound', S.metronomeSound, [['beep', 'Beep'], ['wood', 'Woodblock'], ['tick', 'Tick']], v => { S.metronomeSound = v; apply(); }),
+      select('Count-in before recording', String((S.keys || {}).countIn ?? 1), [['0', 'None'], ['1', '1 bar'], ['2', '2 bars']], v => { S.keys = { ...(S.keys || {}), countIn: +v }; apply(); }),
+      toggle('Metronome while recording', S.recMetronome !== false, v => { S.recMetronome = v; apply(); }),
+      select('Piano octaves on screen', String((S.keys || {}).octaves ?? 'auto'), [['auto', 'Auto (fit the screen)'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']], v => { S.keys = { ...(S.keys || {}), octaves: v }; apply(); dispatchEvent(new Event('resize')); }),
+      select('Piano size', (S.keys || {}).pianoSize || 'm', [['s', 'Small'], ['m', 'Medium'], ['big', 'Large']], v => { S.keys = { ...(S.keys || {}), pianoSize: v }; apply(); dispatchEvent(new Event('resize')); }),
       range('Preview volume', lab.previewVolume, v => { const l = KDL.getSettings(); l.previewVolume = v; KDL.saveSettings(l); apply(); }, 'Shared with the whole lab'),
       toggle('Sync previews to song tempo', !!S.syncPreview, v => { S.syncPreview = v; apply(); }, 'Loops with a known BPM play at the song\'s speed (pitch changes too)'),
       select('Mode', S.mode, [['beginner', 'Beginner'], ['advanced', 'Advanced']], v => { S.mode = v; apply(); app.emit('selection'); }),

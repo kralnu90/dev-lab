@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -93,5 +93,30 @@
     location.reload();
   }
 
-  window.KDL = { VERSION, TOOLS, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate };
+  /* ---------- Install as an app (PWA) ----------
+     Any page can call KDL.onInstallChange(fn) to show/hide its own Install button,
+     and KDL.promptInstall() from a tap. iOS has no prompt: show KDL.installHelp() text instead. */
+  let deferredInstall = null;
+  const installListeners = new Set();
+  const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canInstall = () => !isStandalone() && (!!deferredInstall || isIOS());
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; installListeners.forEach(f => f(canInstall())); });
+  window.addEventListener('appinstalled', () => { deferredInstall = null; installListeners.forEach(f => f(false)); });
+  function onInstallChange(fn) { installListeners.add(fn); fn(canInstall()); return () => installListeners.delete(fn); }
+  async function promptInstall() {
+    if (!deferredInstall) return 'unavailable';
+    deferredInstall.prompt();
+    const r = await deferredInstall.userChoice.catch(() => ({ outcome: 'dismissed' }));
+    deferredInstall = null; installListeners.forEach(f => f(canInstall()));
+    return r.outcome;
+  }
+  function installHelp() {
+    if (isStandalone()) return 'It is already installed: you are using the app.';
+    if (isIOS()) return 'On iPhone/iPad: open this page in Safari, tap the Share button, then "Add to Home Screen".';
+    return 'On Android: open this page in Chrome, tap the ⋮ menu, then "Install app" (or "Add to Home screen"). On a computer: click the install icon at the right of Chrome\'s address bar.';
+  }
+
+  window.KDL = { VERSION, TOOLS, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate,
+    isStandalone, canInstall, onInstallChange, promptInstall, installHelp };
 })();

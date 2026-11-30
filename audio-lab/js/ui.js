@@ -63,7 +63,7 @@ export function closeAllSheets() { [...sheetStack].reverse().forEach(s => s.clos
 let toastWrap;
 export function toast(msg, { type = 'info', ms = 3200, action } = {}) {
   if (!toastWrap) { toastWrap = h('div', { class: 'toasts', 'aria-live': 'polite' }); document.body.append(toastWrap); }
-  const t = h('div', { class: 'toast ' + type }, h('span', {}, msg));
+  const t = h('div', { class: 'toast ' + type + (action ? ' has-action' : '') }, h('span', {}, msg));
   if (action) t.append(h('button', { class: 'btn small', onclick: () => { action.fn(); t.remove(); } }, action.label));
   toastWrap.append(t);
   const max = innerHeight < 500 ? 2 : 3;

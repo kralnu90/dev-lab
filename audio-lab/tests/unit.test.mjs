@@ -219,6 +219,112 @@ test('sw.js caches every Audio Lab file', () => {
   eq(missing.join(', '), '', 'missing from sw.js');
 });
 
+/* ---------- Phase 2: music theory ---------- */
+const M = await import('../js/util/music.js');
+const N = await import('../js/engine/notes.js');
+const I = await import('../js/instruments/index.js');
+test('scales and scale lock', () => {
+  const am = { root: 'A', scale: 'minor' };
+  ok(M.inScale(57, am) && M.inScale(60, am) && !M.inScale(61, am), 'A minor membership');
+  eq(M.snapToScale(61, am), 62, 'C# → D in A minor (ties go up)');
+  eq(M.snapToScale(66, { root: 'C', scale: 'majorPentatonic' }), 67, 'F# → G in C pentatonic');
+  eq(M.noteName(60), 'C4');
+});
+test('diatonic chords: labels and notes', () => {
+  const c = M.diatonicChords({ root: 'C', scale: 'major' });
+  eq(c.map(x => x.label).join(' '), 'I ii iii IV V vi vii°');
+  eq(c[0].notes.join(','), '60,64,67'); eq(c[4].name, 'G');
+  const a = M.diatonicChords({ root: 'A', scale: 'minor' });
+  eq(a.map(x => x.label).join(' '), 'i ii° III iv v VI VII');
+  eq(M.diatonicChords({ root: 'E', scale: 'blues' }).length, 7, 'pentatonic/blues still give 7 pads');
+});
+test('quantise strength, lengths, humanise bounds', () => {
+  const ns = [{ id: 1, start: 0.3, length: 0.2, velocity: 0.8 }, { id: 2, start: 1.13, length: 0.6, velocity: 0.8 }];
+  const q = M.quantize(ns, 0.25);
+  eq(q[0].start, 0.25); eq(q[1].start, 1.25);
+  near(M.quantize(ns, 0.25, { strength: 0.5 })[0].start, 0.275, 1e-9);
+  eq(M.quantize(ns, 0.25, { lengths: true })[1].length, 0.5);
+  const hm = M.humanize(q, 1, () => 1);
+  ok(hm.every(n => n.velocity <= 1 && n.start >= 0), 'humanise stays in range');
+});
+test('arpeggiator sequences', () => {
+  eq(M.arpSequence([64, 60, 67], 'up').join(), '60,64,67');
+  eq(M.arpSequence([60, 64, 67], 'down').join(), '67,64,60');
+  eq(M.arpSequence([60, 64, 67], 'updown').join(), '60,64,67,64');
+  eq(M.arpSequence([60, 64], 'up', 2).join(), '60,64,72,76');
+});
+
+/* ---------- Phase 2: note events ---------- */
+const itrack = clips => ({ type: 'instrument', instrument: { kind: 'synth', swing: 0 }, clips });
+test('looped note clip: events in half-open windows, no duplicates, cut at loop end', () => {
+  const t = itrack([{ kind: 'notes', start: 4, length: 8, offset: 0, loop: true, contentLength: 2,
+    notes: [{ pitch: 60, start: 0, length: 0.5, velocity: 1 }, { pitch: 62, start: 1.5, length: 1, velocity: 0.5 }] }]);
+  const all = [];
+  for (let b = 0; b < 16; b += 0.1) all.push(...N.collectNoteEvents(t, b, b + 0.1));
+  eq(all.filter(e => e.pitch === 60).map(e => +e.beat.toFixed(6)).join(), '4,6,8,10');
+  eq(all.filter(e => e.pitch === 62).length, 4);
+  eq(all.find(e => e.pitch === 62).dur, 0.5, 'note longer than the loop is cut at the loop end');
+  const cut = N.collectNoteEvents(t, 4, 5, 4.25);
+  eq(cut[0].dur, 0.25, 'cut at transport loop end');
+});
+test('note clip offset and non-looped clips', () => {
+  const t = itrack([{ kind: 'notes', start: 0, length: 2, offset: 1, loop: false, contentLength: 4,
+    notes: [{ pitch: 60, start: 0.5, length: 1, velocity: 1 }, { pitch: 64, start: 1.5, length: 1, velocity: 1 }, { pitch: 67, start: 3.5, length: 1, velocity: 1 }] }]);
+  const ev = N.collectNoteEvents(t, 0, 10);
+  eq(ev.map(e => e.pitch).join(), '64', 'only notes inside the visible part play');
+  eq(ev[0].beat, 0.5); eq(ev[0].dur, 1);
+});
+test('drum pattern: steps, swing, probability', () => {
+  const pat = N.emptyPattern(16);
+  pat.cells.kick[0] = { v: 1, p: 1 }; pat.cells.hatC[1] = { v: 0.5, p: 1 }; pat.cells.snare[4] = { v: 0.9, p: 0.5 };
+  const t = { type: 'instrument', instrument: { kind: 'drums', swing: 0.5, patterns: { A: pat } }, clips: [{ kind: 'pattern', pattern: 'A', start: 0, length: 8 }] };
+  const ev = N.collectNoteEvents(t, 0, 8, Infinity, () => 0.9); // 0.9 ≥ 0.5 → snare skipped
+  eq(ev.filter(e => e.pitch === 36).map(e => e.beat).join(), '0,4');
+  near(ev.find(e => e.pitch === 42).beat, 0.25 + 0.5 * 0.25 * 0.5, 1e-9, 'swing delays off-beat 16ths');
+  eq(ev.filter(e => e.pitch === 38).length, 0, 'probability');
+  eq(N.collectNoteEvents(t, 0, 8, Infinity, () => 0.1).filter(e => e.pitch === 38).length, 2);
+});
+test('split note clip keeps notes on both sides via offset', () => {
+  const c = { id: 'a', kind: 'notes', start: 0, length: 4, offset: 0, loop: false, contentLength: 4, notes: [{ pitch: 60, start: 1, length: 1 }, { pitch: 62, start: 3, length: 1 }] };
+  const [l, r] = N.splitNoteClip(c, 2, () => 'b');
+  const t = itrack([l, r]);
+  eq(N.collectNoteEvents(t, 0, 4).map(e => e.pitch + '@' + e.beat).join(), '60@1,62@3');
+  ok(l.notes !== r.notes, 'independent note arrays');
+});
+
+/* ---------- Phase 2: presets & templates ---------- */
+const presets = {};
+for (const k of ['synth', 'drums', 'sampler']) presets[k] = JSON.parse(fs.readFileSync(new URL(`../presets/${k}.json`, import.meta.url))).presets.map(x => ({ ...x, kind: k, builtIn: true }));
+I.setPresets(presets);
+test('at least 30 presets, every one valid at macro extremes', () => {
+  const total = presets.synth.length + presets.drums.length + presets.sampler.length;
+  ok(total >= 30, 'total ' + total);
+  for (const cat of ['Bass', 'Lead', 'Pad', 'Pluck', 'Keys', 'Strings', 'Brass', 'Chiptune']) ok(presets.synth.some(p => p.category === cat), 'has ' + cat);
+  for (const kit of ['8-bit kit', 'Rock kit', 'Electronic kit', 'Orchestral percussion']) ok(presets.drums.some(p => p.name === kit), 'has ' + kit);
+  const finite = (o, path = '') => { for (const [k, v] of Object.entries(o)) { if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('NaN at ' + path + k); if (v && typeof v === 'object') finite(v, path + k + '.'); } };
+  for (const kind of Object.keys(presets)) for (const p of presets[kind]) for (const m of [0, 0.5, 1]) {
+    const inst = I.instrumentFromPreset(p);
+    inst.macros = Object.fromEntries(I.MACROS[kind].map(x => [x.id, m]));
+    finite(I.effectiveParams(inst), p.name + ':');
+  }
+  const mid = I.effectiveParams(I.instrumentFromPreset(presets.synth[0]));
+  eq(mid.filter.cutoff, I.deepMerge(I.KINDS.synth.defaults, presets.synth[0].params).filter.cutoff, 'macros at 0.5 = preset sound');
+});
+{
+  const { buildTemplate, TEMPLATES } = await import('../js/storage/templates.js');
+  test('every song template builds a playable project', () => {
+    ok(TEMPLATES.length >= 7, 'templates');
+    for (const t of TEMPLATES) {
+      const p = buildTemplate(t.id);
+      ok(p.bpm >= 20 && p.tracks.length >= 3, t.id);
+      for (const tr of p.tracks) if (tr.type === 'instrument') { ok(tr.instrument && I.KINDS[tr.instrument.kind], t.id + ' instrument'); N.collectNoteEvents(tr, 0, 16); }
+    }
+    const b = buildTemplate('battle');
+    eq(b.bpm, 140); eq(b.key.root + b.key.scale, 'Aminor'); ok(b.loop.on && b.loop.end === 16, 'battle loops 4 bars');
+    ok(N.collectNoteEvents(b.tracks[0], 0, 16).length > 10, 'starter drum pattern');
+  });
+}
+
 console.log(results.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

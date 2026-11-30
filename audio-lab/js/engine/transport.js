@@ -6,6 +6,7 @@
 import { engine } from './audio.js';
 import * as T from './timeline.js';
 import { playClip } from './clipplayer.js';
+import { collectNoteEvents } from './notes.js';
 
 export const LOOKAHEAD = 0.15;
 const TICK_MS = 25;
@@ -37,6 +38,7 @@ export class Transport {
     this.instances = new Set();
     this.clicks = new Set();
     this.metronome = false;
+    this.holdOpen = false;
     this.listeners = new Set();
     this.ticker = makeTicker(() => this._tick());
   }
@@ -65,22 +67,34 @@ export class Transport {
     return { start: T.beatToSec(p, l.start), end: T.beatToSec(p, l.end) };
   }
 
-  async play(fromSec) {
+  /** opts.countInBars: play metronome clicks for this many bars before starting (for recording). */
+  async play(fromSec, opts = {}) {
     if (this.playing) return;
     const ok = await engine.unlock();
     if (!ok) return;
     const p = this.getProject();
     engine.graph.sync(p, true);
+    engine.instruments.sync(p);
     await this._preload(p);
     if (this.playing) return;
     const ctx = engine.ctx;
     const pos = fromSec ?? this.stoppedAt;
     this.playing = true;
     this.playFrom = pos;
-    this._startAt(pos, ctx.currentTime + START_DELAY);
+    let start = ctx.currentTime + START_DELAY;
+    const bars = opts.countInBars || 0;
+    if (bars > 0) {
+      const s = T.spb(p), bpb = T.beatsPerBar(p);
+      for (let b = 0; b < bars * bpb; b++) this._click(start + b * s, b % bpb === 0, true);
+      start += bars * bpb * s;
+    }
+    this.countInEnd = start;
+    this._startAt(pos, start);
     this.ticker.start();
     this._emit();
   }
+  /** True while the count-in clicks are playing. */
+  get countingIn() { return this.playing && engine.ctx && engine.ctx.currentTime < (this.countInEnd || 0); }
 
   _startAt(pos, ctxTime) {
     const p = this.getProject();
@@ -152,11 +166,13 @@ export class Transport {
     this.instances.clear();
     for (const c of this.clicks) { try { c.stop(); } catch (e) {} }
     this.clicks.clear();
+    if (engine.instruments) engine.instruments.allOff(t);
   }
 
   async _preload(p) {
     const jobs = [];
     for (const t of p.tracks) for (const c of t.clips) if (c.sampleId) jobs.push(engine.getBuffer(c.sampleId, !!c.reverse).catch(e => console.warn(e)));
+    jobs.push(engine.instruments.prepareAll().catch(e => console.warn(e)));
     await Promise.all(jobs);
   }
 
@@ -183,7 +199,7 @@ export class Transport {
     }
   }
 
-  _click(when, accent) {
+  _click(when, accent, countIn = false) {
     const ctx = engine.ctx;
     if (when < ctx.currentTime) return;
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -197,13 +213,22 @@ export class Transport {
     g.gain.exponentialRampToValueAtTime(0.001, when + (sound === 'tick' ? 0.02 : 0.05));
     o.connect(g); g.connect(engine.metroGain);
     o.start(when); o.stop(when + 0.06);
-    this.clicks.add(o);
+    if (!countIn) this.clicks.add(o);
     o.onended = () => { this.clicks.delete(o); try { g.disconnect(); } catch (e) {} };
   }
 
   _schedule(p, fromSong, toSong, ctxAtFrom, cutSong) {
     for (const a of T.clipsStartingIn(p, fromSong, toSong)) {
       this._play(a.track, a.clip, ctxAtFrom + (a.start - fromSong), 0, cutSong - a.start);
+    }
+    const s = T.spb(p);
+    for (const track of p.tracks) {
+      if (track.type !== 'instrument') continue;
+      const inst = engine.instruments.get(track.id);
+      if (!inst) continue;
+      for (const ev of collectNoteEvents(track, fromSong / s, toSong / s, cutSong / s)) {
+        inst.playNote(ctxAtFrom + (ev.beat * s - fromSong), ev.pitch, ev.vel, ev.dur * s);
+      }
     }
     if (this.metronome) this._clicks(p, fromSong, toSong, ctxAtFrom);
   }
@@ -232,7 +257,7 @@ export class Transport {
     // Auto-stop at the end of the song when not looping.
     const loop = this.loopRange(p);
     const pos = this.positionSec;
-    if (!(loop && pos < loop.end)) {
+    if (!this.holdOpen && !(loop && pos < loop.end)) { // holdOpen: keep going past the end while recording
       const end = T.beatToSec(p, T.songEndBeat(p));
       if (pos >= end + 0.05) this.stop(this.playFrom >= end - 0.01 ? 0 : this.playFrom);
     }

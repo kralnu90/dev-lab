@@ -1,0 +1,165 @@
+{
+ "format": 1,
+ "kind": "drums",
+ "presets": [
+  {
+   "name": "Electronic kit",
+   "category": "Drums",
+   "params": {
+    "style": "analog",
+    "crush": {
+     "bits": 0,
+     "rate": 1
+    }
+   }
+  },
+  {
+   "name": "Rock kit",
+   "category": "Drums",
+   "params": {
+    "style": "acoustic",
+    "crush": {
+     "bits": 0,
+     "rate": 1
+    },
+    "pads": {
+     "kick": {
+      "tune": 2,
+      "decay": 0.9,
+      "tone": 0.6,
+      "level": 1,
+      "pan": 0
+     },
+     "snare": {
+      "tune": 0,
+      "decay": 1.2,
+      "tone": 0.55,
+      "level": 1,
+      "pan": 0
+     },
+     "hatC": {
+      "tune": 0,
+      "decay": 1,
+      "tone": 0.4,
+      "level": 0.8,
+      "pan": 0.15
+     },
+     "hatO": {
+      "tune": 0,
+      "decay": 1,
+      "tone": 0.4,
+      "level": 0.7,
+      "pan": 0.15
+     },
+     "tomL": {
+      "tune": -2,
+      "decay": 1.2,
+      "tone": 0.4,
+      "level": 1,
+      "pan": -0.3
+     },
+     "tomH": {
+      "tune": 0,
+      "decay": 1.1,
+      "tone": 0.4,
+      "level": 1,
+      "pan": 0.3
+     },
+     "cymbal": {
+      "tune": 0,
+      "decay": 1.3,
+      "tone": 0.5,
+      "level": 0.75,
+      "pan": -0.2
+     }
+    }
+   }
+  },
+  {
+   "name": "8-bit kit",
+   "category": "Drums",
+   "params": {
+    "style": "8bit",
+    "crush": {
+     "bits": 5,
+     "rate": 3
+    }
+   }
+  },
+  {
+   "name": "Orchestral percussion",
+   "category": "Drums",
+   "params": {
+    "style": "orch",
+    "crush": {
+     "bits": 0,
+     "rate": 1
+    },
+    "pads": {
+     "kick": {
+      "tune": 0,
+      "decay": 1.2,
+      "tone": 0.3,
+      "level": 1.1,
+      "pan": 0
+     },
+     "cymbal": {
+      "tune": -2,
+      "decay": 1.5,
+      "tone": 0.6,
+      "level": 0.7,
+      "pan": 0.2
+     },
+     "tomL": {
+      "tune": -3,
+      "decay": 1.3,
+      "tone": 0.3,
+      "level": 1,
+      "pan": -0.35
+     },
+     "tomH": {
+      "tune": -1,
+      "decay": 1.2,
+      "tone": 0.3,
+      "level": 1,
+      "pan": 0.35
+     }
+    }
+   }
+  },
+  {
+   "name": "Lo-fi kit",
+   "category": "Drums",
+   "params": {
+    "style": "analog",
+    "crush": {
+     "bits": 9,
+     "rate": 2
+    },
+    "pads": {
+     "kick": {
+      "tune": -2,
+      "decay": 1.1,
+      "tone": 0.3,
+      "level": 1,
+      "pan": 0
+     },
+     "hatC": {
+      "tune": -3,
+      "decay": 0.8,
+      "tone": 0.2,
+      "level": 0.7,
+      "pan": 0
+     },
+     "snare": {
+      "tune": -2,
+      "decay": 0.9,
+      "tone": 0.3,
+      "level": 0.9,
+      "pan": 0
+     }
+    }
+   }
+  }
+ ]
+}

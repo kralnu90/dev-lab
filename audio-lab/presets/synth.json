@@ -1,0 +1,1346 @@
+{
+ "format": 1,
+ "kind": "synth",
+ "presets": [
+  {
+   "name": "Sub Bass",
+   "category": "Bass",
+   "params": {
+    "osc1": {
+     "wave": "sine",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "triangle",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.2,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 400,
+     "q": 0.7,
+     "env": 1,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.005,
+     "d": 0.3,
+     "s": 0.9,
+     "r": 0.12
+    },
+    "filtEnv": {
+     "a": 0.005,
+     "d": 0.2,
+     "s": 0.4,
+     "r": 0.1
+    },
+    "mode": "mono",
+    "glide": 0.03,
+    "gain": 0.7,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Saw Bass",
+   "category": "Bass",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "square",
+     "octave": -1,
+     "detune": 8,
+     "pw": 0.5
+    },
+    "mix": 0.4,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 600,
+     "q": 4,
+     "env": 2.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.003,
+     "d": 0.25,
+     "s": 0.75,
+     "r": 0.12
+    },
+    "filtEnv": {
+     "a": 0.003,
+     "d": 0.18,
+     "s": 0.2,
+     "r": 0.15
+    },
+    "mode": "mono",
+    "gain": 0.55,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Acid Bass",
+   "category": "Bass",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 350,
+     "q": 14,
+     "env": 3.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.003,
+     "d": 0.2,
+     "s": 0.8,
+     "r": 0.08
+    },
+    "filtEnv": {
+     "a": 0.003,
+     "d": 0.22,
+     "s": 0.05,
+     "r": 0.1
+    },
+    "mode": "legato",
+    "glide": 0.06,
+    "gain": 0.5,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Pluck Bass",
+   "category": "Bass",
+   "params": {
+    "osc1": {
+     "wave": "square",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": 5,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 500,
+     "q": 3,
+     "env": 3,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 0.35,
+     "s": 0.0,
+     "r": 0.15
+    },
+    "filtEnv": {
+     "a": 0.002,
+     "d": 0.12,
+     "s": 0.0,
+     "r": 0.1
+    },
+    "gain": 0.6,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Chip Bass",
+   "category": "Chiptune",
+   "params": {
+    "osc1": {
+     "wave": "pulse",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "triangle",
+     "octave": -1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 8000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 0.85,
+     "r": 0.03
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "mode": "mono",
+    "crush": {
+     "bits": 6,
+     "rate": 2
+    },
+    "gain": 0.45,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Bright Lead",
+   "category": "Lead",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 12,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 3500,
+     "q": 3,
+     "env": 1.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.01,
+     "d": 0.2,
+     "s": 0.8,
+     "r": 0.2
+    },
+    "filtEnv": {
+     "a": 0.01,
+     "d": 0.3,
+     "s": 0.5,
+     "r": 0.2
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 5.5,
+     "depth": 0.25,
+     "wave": "sine"
+    },
+    "mode": "legato",
+    "glide": 0.04,
+    "gain": 0.4
+   }
+  },
+  {
+   "name": "Soft Lead",
+   "category": "Lead",
+   "params": {
+    "osc1": {
+     "wave": "triangle",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "sine",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 2500,
+     "q": 1,
+     "env": 0.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.03,
+     "d": 0.3,
+     "s": 0.8,
+     "r": 0.35
+    },
+    "filtEnv": {
+     "a": 0.03,
+     "d": 0.3,
+     "s": 0.6,
+     "r": 0.3
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 5,
+     "depth": 0.2,
+     "wave": "sine"
+    },
+    "mode": "legato",
+    "glide": 0.05,
+    "gain": 0.5
+   }
+  },
+  {
+   "name": "Square Lead",
+   "category": "Lead",
+   "params": {
+    "osc1": {
+     "wave": "square",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "square",
+     "octave": 0,
+     "detune": -6,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 3000,
+     "q": 2,
+     "env": 1,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.005,
+     "d": 0.2,
+     "s": 0.7,
+     "r": 0.15
+    },
+    "filtEnv": {
+     "a": 0.005,
+     "d": 0.2,
+     "s": 0.4,
+     "r": 0.15
+    },
+    "mode": "mono",
+    "glide": 0.02,
+    "gain": 0.35,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Chip Lead",
+   "category": "Chiptune",
+   "params": {
+    "osc1": {
+     "wave": "pulse",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.25
+    },
+    "osc2": {
+     "wave": "pulse",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.0,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 12000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.15,
+     "s": 0.75,
+     "r": 0.05
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 6,
+     "depth": 0.15,
+     "wave": "triangle"
+    },
+    "mode": "mono",
+    "crush": {
+     "bits": 5,
+     "rate": 2
+    },
+    "gain": 0.35
+   }
+  },
+  {
+   "name": "Chip Lead Thin",
+   "category": "Chiptune",
+   "params": {
+    "osc1": {
+     "wave": "pulse",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.125
+    },
+    "osc2": {
+     "wave": "pulse",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.125
+    },
+    "mix": 0,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 12000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 0.7,
+     "r": 0.04
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "mode": "mono",
+    "crush": {
+     "bits": 6,
+     "rate": 1
+    },
+    "gain": 0.35,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Wobble Lead",
+   "category": "Lead",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "square",
+     "octave": -1,
+     "detune": 4,
+     "pw": 0.5
+    },
+    "mix": 0.4,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 900,
+     "q": 8,
+     "env": 1.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.01,
+     "d": 0.2,
+     "s": 0.85,
+     "r": 0.2
+    },
+    "filtEnv": {
+     "a": 0.01,
+     "d": 0.3,
+     "s": 0.6,
+     "r": 0.2
+    },
+    "lfo": {
+     "target": "filter",
+     "rate": 4,
+     "depth": 0.7,
+     "wave": "sine"
+    },
+    "mode": "mono",
+    "gain": 0.4
+   }
+  },
+  {
+   "name": "Warm Pad",
+   "category": "Pad",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": -8,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 8,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 1200,
+     "q": 1,
+     "env": 1,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.6,
+     "d": 1.0,
+     "s": 0.8,
+     "r": 1.2
+    },
+    "filtEnv": {
+     "a": 0.8,
+     "d": 1.5,
+     "s": 0.6,
+     "r": 1.2
+    },
+    "lfo": {
+     "target": "filter",
+     "rate": 0.3,
+     "depth": 0.25,
+     "wave": "sine"
+    },
+    "gain": 0.3
+   }
+  },
+  {
+   "name": "Dark Pad",
+   "category": "Pad",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": -5,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "triangle",
+     "octave": 0,
+     "detune": 5,
+     "pw": 0.5
+    },
+    "mix": 0.4,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 500,
+     "q": 2,
+     "env": 1.2,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 1.2,
+     "d": 1.5,
+     "s": 0.8,
+     "r": 2.0
+    },
+    "filtEnv": {
+     "a": 1.5,
+     "d": 2,
+     "s": 0.5,
+     "r": 2
+    },
+    "lfo": {
+     "target": "filter",
+     "rate": 0.15,
+     "depth": 0.3,
+     "wave": "sine"
+    },
+    "gain": 0.35
+   }
+  },
+  {
+   "name": "Glass Pad",
+   "category": "Pad",
+   "params": {
+    "osc1": {
+     "wave": "triangle",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "sine",
+     "octave": 2,
+     "detune": 6,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 5000,
+     "q": 1,
+     "env": 0.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.4,
+     "d": 1.0,
+     "s": 0.7,
+     "r": 1.5
+    },
+    "filtEnv": {
+     "a": 0.4,
+     "d": 1,
+     "s": 0.7,
+     "r": 1.5
+    },
+    "lfo": {
+     "target": "amp",
+     "rate": 3,
+     "depth": 0.25,
+     "wave": "sine"
+    },
+    "gain": 0.4
+   }
+  },
+  {
+   "name": "Dungeon Drone",
+   "category": "Pad",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": -2,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": -4,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 300,
+     "q": 6,
+     "env": 1,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 2.0,
+     "d": 2.0,
+     "s": 0.9,
+     "r": 3.0
+    },
+    "filtEnv": {
+     "a": 3,
+     "d": 3,
+     "s": 0.6,
+     "r": 3
+    },
+    "lfo": {
+     "target": "filter",
+     "rate": 0.08,
+     "depth": 0.5,
+     "wave": "sine"
+    },
+    "gain": 0.35
+   }
+  },
+  {
+   "name": "Pluck",
+   "category": "Pluck",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "square",
+     "octave": 0,
+     "detune": 7,
+     "pw": 0.5
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 900,
+     "q": 3,
+     "env": 4,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 0.4,
+     "s": 0.0,
+     "r": 0.3
+    },
+    "filtEnv": {
+     "a": 0.002,
+     "d": 0.15,
+     "s": 0.0,
+     "r": 0.2
+    },
+    "gain": 0.45,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Harp-ish Pluck",
+   "category": "Pluck",
+   "params": {
+    "osc1": {
+     "wave": "triangle",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "sine",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.35,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 1800,
+     "q": 1,
+     "env": 2.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 1.2,
+     "s": 0.0,
+     "r": 0.8
+    },
+    "filtEnv": {
+     "a": 0.002,
+     "d": 0.4,
+     "s": 0.1,
+     "r": 0.5
+    },
+    "gain": 0.5,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Marimba-ish",
+   "category": "Pluck",
+   "params": {
+    "osc1": {
+     "wave": "sine",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "sine",
+     "octave": 2,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.25,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 4000,
+     "q": 0.7,
+     "env": 1,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.45,
+     "s": 0.0,
+     "r": 0.3
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.2,
+     "s": 0.2,
+     "r": 0.2
+    },
+    "gain": 0.6,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Electric Keys",
+   "category": "Keys",
+   "params": {
+    "osc1": {
+     "wave": "sine",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "triangle",
+     "octave": 1,
+     "detune": 3,
+     "pw": 0.5
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 2600,
+     "q": 0.8,
+     "env": 1.2,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.003,
+     "d": 1.5,
+     "s": 0.25,
+     "r": 0.4
+    },
+    "filtEnv": {
+     "a": 0.003,
+     "d": 0.6,
+     "s": 0.3,
+     "r": 0.4
+    },
+    "lfo": {
+     "target": "amp",
+     "rate": 4.5,
+     "depth": 0.2,
+     "wave": "sine"
+    },
+    "gain": 0.5
+   }
+  },
+  {
+   "name": "Organ",
+   "category": "Keys",
+   "params": {
+    "osc1": {
+     "wave": "sine",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "sine",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.45,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 6000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.01,
+     "d": 0.1,
+     "s": 1.0,
+     "r": 0.06
+    },
+    "filtEnv": {
+     "a": 0.01,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 6.5,
+     "depth": 0.12,
+     "wave": "sine"
+    },
+    "gain": 0.45
+   }
+  },
+  {
+   "name": "Music Box",
+   "category": "Keys",
+   "params": {
+    "osc1": {
+     "wave": "sine",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "triangle",
+     "octave": 2,
+     "detune": 2,
+     "pw": 0.5
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 7000,
+     "q": 0.7,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.9,
+     "s": 0.0,
+     "r": 0.6
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.5,
+     "s": 0.5,
+     "r": 0.5
+    },
+    "gain": 0.5,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Strings-ish",
+   "category": "Strings",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": -6,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 6,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 2200,
+     "q": 0.8,
+     "env": 0.6,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.15,
+     "d": 0.4,
+     "s": 0.85,
+     "r": 0.5
+    },
+    "filtEnv": {
+     "a": 0.2,
+     "d": 0.6,
+     "s": 0.7,
+     "r": 0.5
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 5,
+     "depth": 0.15,
+     "wave": "sine"
+    },
+    "gain": 0.33
+   }
+  },
+  {
+   "name": "Slow Strings",
+   "category": "Strings",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": -9,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": -1,
+     "detune": 9,
+     "pw": 0.5
+    },
+    "mix": 0.45,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 1500,
+     "q": 0.8,
+     "env": 0.8,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.8,
+     "d": 1.0,
+     "s": 0.85,
+     "r": 1.2
+    },
+    "filtEnv": {
+     "a": 0.8,
+     "d": 1,
+     "s": 0.7,
+     "r": 1
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 4.5,
+     "depth": 0.15,
+     "wave": "sine"
+    },
+    "gain": 0.33
+   }
+  },
+  {
+   "name": "Brass-ish",
+   "category": "Brass",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 4,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 700,
+     "q": 1.5,
+     "env": 2.5,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.04,
+     "d": 0.3,
+     "s": 0.8,
+     "r": 0.2
+    },
+    "filtEnv": {
+     "a": 0.06,
+     "d": 0.4,
+     "s": 0.4,
+     "r": 0.2
+    },
+    "gain": 0.38,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Fanfare Brass",
+   "category": "Brass",
+   "params": {
+    "osc1": {
+     "wave": "saw",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "square",
+     "octave": 0,
+     "detune": -5,
+     "pw": 0.5
+    },
+    "mix": 0.35,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 900,
+     "q": 2,
+     "env": 2.8,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.02,
+     "d": 0.25,
+     "s": 0.75,
+     "r": 0.25
+    },
+    "filtEnv": {
+     "a": 0.03,
+     "d": 0.25,
+     "s": 0.5,
+     "r": 0.25
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 5.5,
+     "depth": 0.12,
+     "wave": "sine"
+    },
+    "gain": 0.38
+   }
+  },
+  {
+   "name": "Chip Arp",
+   "category": "Chiptune",
+   "params": {
+    "osc1": {
+     "wave": "pulse",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "pulse",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.25
+    },
+    "mix": 0.25,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 12000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.12,
+     "s": 0.3,
+     "r": 0.05
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "crush": {
+     "bits": 5,
+     "rate": 2
+    },
+    "gain": 0.35,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Chip Bell",
+   "category": "Chiptune",
+   "params": {
+    "osc1": {
+     "wave": "triangle",
+     "octave": 1,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "pulse",
+     "octave": 2,
+     "detune": 0,
+     "pw": 0.125
+    },
+    "mix": 0.3,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 12000,
+     "q": 0.5,
+     "env": 0,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.5,
+     "s": 0,
+     "r": 0.3
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.1,
+     "s": 1,
+     "r": 0.05
+    },
+    "crush": {
+     "bits": 6,
+     "rate": 1
+    },
+    "gain": 0.45,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  },
+  {
+   "name": "Laser Zap",
+   "category": "FX",
+   "params": {
+    "osc1": {
+     "wave": "square",
+     "octave": 2,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "saw",
+     "octave": 1,
+     "detune": 30,
+     "pw": 0.5
+    },
+    "mix": 0.4,
+    "filter": {
+     "type": "lowpass",
+     "cutoff": 6000,
+     "q": 6,
+     "env": -3,
+     "keytrack": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.25,
+     "s": 0,
+     "r": 0.1
+    },
+    "filtEnv": {
+     "a": 0.001,
+     "d": 0.25,
+     "s": 0,
+     "r": 0.1
+    },
+    "lfo": {
+     "target": "pitch",
+     "rate": 18,
+     "depth": 1,
+     "wave": "sawtooth"
+    },
+    "gain": 0.35
+   }
+  },
+  {
+   "name": "Noise Sweep",
+   "category": "FX",
+   "params": {
+    "osc1": {
+     "wave": "noise",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "osc2": {
+     "wave": "noise",
+     "octave": 0,
+     "detune": 0,
+     "pw": 0.5
+    },
+    "mix": 0.5,
+    "filter": {
+     "type": "bandpass",
+     "cutoff": 400,
+     "q": 8,
+     "env": 4,
+     "keytrack": 0
+    },
+    "ampEnv": {
+     "a": 0.4,
+     "d": 0.8,
+     "s": 0.5,
+     "r": 0.8
+    },
+    "filtEnv": {
+     "a": 1.2,
+     "d": 1,
+     "s": 0.2,
+     "r": 1
+    },
+    "gain": 0.45,
+    "lfo": {
+     "target": "off",
+     "rate": 5,
+     "depth": 0.3,
+     "wave": "sine"
+    }
+   }
+  }
+ ]
+}

@@ -1,5 +1,36 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 3 – 30 Nov 2026 (v0.3.0) – Audio Lab Phase 2 + easier to find
+**Done**
+- **Install / find it:** Audio Lab has its own manifest (`audio-lab/manifest.json`) and icon (`audio-lab/icons/`), so it installs as its own "Audio Lab" app. 📲 Install button in Audio Lab's top bar (shows when the browser offers install) + "Install as an app" in the menu with Android/iPhone/PC instructions. Root manifest `orientation` changed from `portrait` to `any` (portrait lock would have stopped Audio Lab rotating once installed) and gained an Audio Lab shortcut. README has big "Open it" links and install steps. Both manifests pass Chrome's installability check (no errors).
+- **New shared helper** in `shared/lab.js`: `KDL.onInstallChange(fn)`, `KDL.promptInstall()`, `KDL.canInstall()`, `KDL.isStandalone()`, `KDL.installHelp()`. Any tool can use these for its own Install button. (The launcher still has its own older install code; it could switch to these.)
+- **Instruments** (`js/instruments/`): subtractive synth (2 osc: sine/triangle/saw/square/pulse/noise, octave, detune, pulse width, mix; LP/HP/BP filter with envelope + key tracking; amp & filter ADSR; LFO to pitch/filter/volume; glide; poly up to 16 voices with voice stealing, mono, legato) with chiptune mode (pulse waves + bitcrusher AudioWorklet `worklets/bitcrush.js`); drum machine (kick, snare, clap, closed/open hat with choke, low/high tom, rim, cymbal; per-pad tune/length/tone/level/pan; any pad can play a Library sample; kit styles electronic/rock/8-bit/orchestral); sampler (key zones for multi-sampling, root note, ADSR, loop start/end, one-shot or sustain, brightness filter).
+- **Presets:** 38 built-in (`presets/*.json`: 29 synth incl. bass/lead/pad/pluck/keys/strings-ish/brass-ish/chiptune/FX, 5 drum kits, 4 sampler presets using starter-pack sounds). Save your own (IndexedDB `presets` store). Beginner macro knobs (synth: Brightness, Punch, Length, Space, Wobble, Retro; drums: Tune, Length, Brightness, Punch, Retro; sampler: Brightness, Attack, Length, Tune) layered on the preset (0.5 = preset sound); Advanced shows every setting.
+- **Keys view** (`js/views/keys.js` + `keyboard.js`, `pianoroll.js`, `drumgrid.js`, `instrument-panel.js`): on-screen piano (multitouch, slide between keys, velocity from tap height or pen pressure, 1–4 octaves auto or set in Settings, octave buttons, three sizes), computer keys A–K/W–U, Z/X, Web MIDI (incl. sustain pedal), drum pads (A–L on a keyboard). Live recording with 0/1/2-bar count-in + metronome, loop overdub (every pass adds notes, whole take = one undo step). Step input (chords by pressing keys together, Rest, Back). Scale lock with 11 scales (out-of-scale keys greyed and snapped). Chord helper (7 diatonic chord pads, 8 preset progressions, Insert writes a 4-bar clip). Arpeggiator (up/down/up-down/random, 1/4–1/32 + triplets, 1–3 octaves, gate; beat-synced while playing, recordable). Piano roll: draw/select tools, move, resize, double-tap delete, box select, copy/paste/duplicate, nudge with arrows, velocity lane, two-finger pan + pinch zoom, Ctrl+wheel zoom, clip length. Quantise (grid incl. triplets, strength, lengths, humanise). Drum grid: 16/32/64 steps, on/off, velocity and chance modes, patterns A–D (+ "make unique"), swing, copy/clear pattern, pad sound settings.
+- **Engine:** note events shared by playback and export (`engine/notes.js`, unit-tested: looping, offsets, cuts at loop end, swing, probability); `InstrumentHost` keeps one live instrument per track; transport schedules notes with the same look-ahead scheduler and supports count-in; offline export renders instruments too.
+- **Arranger:** instrument tracks with icons, note/pattern clip previews, + adds an empty clip, double-tap opens Keys, trim/split/duplicate/repeat/loop for note clips, clips only move between tracks of the same kind. "Add a track" menu (audio, synth, drums, sampler).
+- **Song templates** (`storage/templates.js`): Empty, Battle Loop, Town Theme, Dungeon Ambience, Title Screen, Victory Fanfare, Shop Jingle (tempo, key, instruments, starter patterns, chords, loop region). From the menu or Projects.
+- **Fixes found while testing:** toasts no longer block taps (only toasts with a button take touches; in Keys they sit at the top); the recorder no longer ends a take when the metronome switches on; dragging a note then tapping it quickly no longer deletes it; Keys toolbars no longer show "null"; segmented buttons don't wrap on phones.
+- Tests: `unit.test.mjs` 32 checks; `e2e.cjs` 22 steps (Phase 1, still green); new `e2e-phase2.cjs` 18 steps = the Phase 2 acceptance flow (Battle Loop → drum pattern → record bassline on the on-screen piano with scale lock and count-in → quantise → step-entered melody → chords + arp → piano roll edits → presets/macros/save → play → export a seamless loop, exact length) + phone landscape screenshots, zero console errors.
+
+**Simplified / honest limits**
+- Voices are created per note (Web Audio oscillators can only start once); the voice *budget* is fixed with stealing, which is the standard Web Audio approach.
+- Notes that started before the play position (or before an export range) are not "chased", so a long pad note that began earlier stays silent until the next note. Same for loop exports: notes held across the loop end are cut there.
+- Drum "chance" steps are re-rolled on every play and every export, so two exports can differ slightly.
+- The arpeggiator lives in Keys (it shapes what you play and records the result); it is not a per-track effect on already-recorded clips.
+- Pinch zoom in the piano roll uses two fingers, so one-finger dragging always draws/moves notes; scroll with two fingers.
+- Drum pads ignore note length (one-shots). The orchestral kit's "hats" are a triangle and shaker; its kick is a timpani.
+- The repo's "Website" field couldn't be set from this environment (settings writes are blocked); Kris can set it in GitHub (About ⚙).
+- An APK was not built: an installed web app (PWA) gives the same home-screen icon, full screen and offline use, without a signing key to keep safe forever or sideloading. A Trusted Web Activity APK can be added later if Play Store listing is ever wanted.
+
+**Known bugs**
+- None known from the automated runs. Not yet tried on a real phone: please check latency feel when playing the on-screen piano, multitouch chords, and MIDI over USB-OTG/Bluetooth.
+
+**Next (Phase 3: record, mix deeper, edit)**
+1. Recorder: mic input with explanation, meter, count-in, takes, latency calibration, quick sample capture, punch in/out, bounce.
+2. Effects set + "sounds like" presets, send buses, automation, loudness meter.
+3. Audio Editor incl. seamless loop tool and slicing to drum pads/sampler.
+
 ## Session 2 – 30 Nov 2026 (v0.2.0) – Audio Lab Phase 1
 **Done (Audio Lab, `audio-lab/`)**
 - App shell: header with transport (play/stop, back to start, loop, metronome, BPM/tap tempo, bars.beats + time), undo/redo, export, menu. Bottom nav on phones in portrait, side rail on wide screens and phones held sideways. "Tap to start audio" gate, rotate hint (Arrange/Mixer/Keys only, dismissible).

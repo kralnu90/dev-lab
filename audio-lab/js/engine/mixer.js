@@ -5,13 +5,20 @@
 import { dbToGain } from '../util/format.js';
 
 export const LIMITER_URL = new URL('./worklets/limiter.js', import.meta.url).href;
+export const BITCRUSH_URL = new URL('./worklets/bitcrush.js', import.meta.url).href;
+const workletCtxs = new WeakSet();
 
-/** Load the limiter worklet into a context. Returns true if available. */
+/** Load the worklets (limiter, bitcrusher) into a context. Returns true if available. */
 export async function loadWorklets(ctx) {
   if (!ctx.audioWorklet) return false;
-  try { await ctx.audioWorklet.addModule(LIMITER_URL); return true; }
-  catch (e) { console.warn('Limiter worklet unavailable, using fallback', e); return false; }
+  try {
+    await ctx.audioWorklet.addModule(LIMITER_URL);
+    await ctx.audioWorklet.addModule(BITCRUSH_URL);
+    workletCtxs.add(ctx);
+    return true;
+  } catch (e) { console.warn('Worklets unavailable, using fallbacks', e); return false; }
 }
+export const hasWorklets = ctx => workletCtxs.has(ctx);
 
 export function limiterLatencySamples(sampleRate, worklet) {
   return worklet ? Math.max(2, Math.round(0.005 * sampleRate)) - 1 : 0;

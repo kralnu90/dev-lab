@@ -16,6 +16,9 @@ import { createMixerView } from './views/mixer.js';
 import { openExport } from './views/export.js';
 import { openProjects } from './views/projects.js';
 import { openSettings, openAbout, openHelp, openTempo, createComingView } from './views/panels.js';
+import { createKeysView } from './views/keys.js';
+import { loadPresets } from './instruments/index.js';
+import { TEMPLATES, buildTemplate } from './storage/templates.js';
 
 const store = KDL.store('audio-lab');
 const DEFAULTS = {
@@ -32,12 +35,7 @@ svc.transport = transport;
 const views = {
   library: createLibraryView(),
   arrange: createArrangeView(),
-  keys: createComingView('keys', '🎹', 'Keys', 'Phase 2', [
-    'On-screen piano (multitouch chords), computer-keyboard and USB/Bluetooth MIDI keyboard input',
-    'Synth, chiptune synth, drum machine and sampler with 30+ presets and simple macro knobs',
-    'Live note recording with count-in, piano roll, quantise, scale lock so nothing sounds wrong',
-    'Chord helper with preset progressions ("Heroic", "Sad", "Battle"…), arpeggiator and step input',
-    'Song templates: Battle Loop, Town Theme, Dungeon Ambience and more']),
+  keys: createKeysView(),
   mixer: createMixerView(),
   record: createComingView('record', '🎙️', 'Record', 'Phase 3', [
     'Record your voice, an instrument or foley with your microphone (stays on this device)',
@@ -56,12 +54,14 @@ function showView(id) {
   viewsEl.append(current.el);
   current.show();
   document.querySelectorAll('#nav [data-view]').forEach(b => { b.classList.toggle('on', b.dataset.view === id); b.setAttribute('aria-current', b.dataset.view === id ? 'page' : 'false'); });
+  document.body.classList.toggle('view-keys', id === 'keys');
   svc.settings.view = id; svc.saveSettings();
   updateRotateHint();
 }
 svc.showView = showView;
 svc.openHelp = openHelp;
 svc.openExport = openExport;
+svc.openTemplates = () => openTemplates();
 svc.importFiles = files => importFlow(files);
 svc.addSampleToArrangement = (sampleId, trackId) => {
   const r = views.arrange.addSample(sampleId, trackId);
@@ -81,6 +81,8 @@ $('#projBtn').onclick = () => openProjectsPanel();
 $('#exportBtn').onclick = () => openExport();
 $('#menuBtn').onclick = () => menuSheet('Audio Lab', [
   { icon: '📁', label: 'Projects', hint: 'new, open, import, export', action: () => openProjectsPanel() },
+  { icon: '📄', label: 'New song from a template', hint: 'Battle Loop, Town Theme…', action: () => openTemplates() },
+  { icon: '📲', label: 'Install Audio Lab as an app', hint: 'home-screen icon, works offline', action: () => installApp() },
   { icon: '⤓', label: 'Export', action: () => openExport() },
   { icon: '⚙️', label: 'Settings', action: () => openSettings() },
   { icon: '❓', label: 'Help & shortcuts', action: () => openHelp(current ? current.id : 'arrange') },
@@ -90,7 +92,11 @@ $('#menuBtn').onclick = () => menuSheet('Audio Lab', [
 ]);
 els.play.onclick = () => togglePlay();
 els.start.onclick = () => { if (transport.playing) transport.seek(0); else transport.stop(0); };
-els.rec.onclick = () => toast('Recording arrives with the Recorder in a later update (Phase 3).');
+els.rec.onclick = () => recordNotes();
+function recordNotes() {
+  if (current !== views.keys) showView('keys');
+  views.keys.toggleRecord();
+}
 els.loop.onclick = () => toggleLoop();
 els.metro.onclick = () => toggleMetronome();
 els.bpm.onclick = () => openTempo();
@@ -128,6 +134,7 @@ function updateHeader() {
   els.redo.title = app.history.canRedo() ? 'Redo: ' + app.history.redoStack[app.history.redoStack.length - 1].label : 'Nothing to redo';
 }
 transport.on(() => {
+  els.rec.classList.toggle('on', !!views.keys.recording);
   els.play.classList.toggle('on', transport.playing);
   els.play.textContent = transport.playing ? '■' : '▶';
   els.play.setAttribute('aria-label', transport.playing ? 'Stop' : 'Play');
@@ -154,7 +161,7 @@ async function saveNow() {
 }
 app.on('project', d => {
   const kind = d && d.kind;
-  if (engine.graph) engine.graph.sync(app.project);
+  if (engine.graph) { engine.graph.sync(app.project); engine.instruments.sync(app.project); }
   if (kind === 'load') { transport.stop(0); return updateHeader(); }
   dirty = true; els.save.textContent = '•'; els.save.title = 'Unsaved changes';
   autosave();
@@ -204,7 +211,7 @@ engine.onState(state => {
 });
 function applyVolumes() {
   engine.setVolumes({ master: svc.settings.masterVolume, metronome: svc.settings.metronomeVolume, preview: KDL.getSettings().previewVolume });
-  if (engine.graph && app.project) engine.graph.sync(app.project, true);
+  if (engine.graph && app.project) { engine.graph.sync(app.project, true); engine.instruments.sync(app.project); }
 }
 
 /* ---------- keyboard shortcuts ---------- */
@@ -223,6 +230,7 @@ window.addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
   if (mod && k === 'y') { e.preventDefault(); doRedo(); return; }
   if (anySheetOpen()) return;
+  if (current === views.keys && views.keys.onKey(e, true)) { e.preventDefault(); return; }
   if (mod && k === 'd') { e.preventDefault(); if (current === views.arrange) views.arrange.duplicateSelection(); return; }
   if (mod || e.altKey) return;
   switch (k) {
@@ -234,10 +242,47 @@ window.addEventListener('keydown', e => {
     case 's': if (current === views.arrange) views.arrange.splitAtPlayhead(); break;
     case '+': case '=': if (current === views.arrange) views.arrange.zoomBy(1.4); break;
     case '-': case '_': if (current === views.arrange) views.arrange.zoomBy(1 / 1.4); break;
-    case 'r': toast('Recording arrives with the Recorder (Phase 3).'); break;
-    case 'q': toast('Quantise arrives with the piano roll (Phase 2).'); break;
+    case 'r': recordNotes(); break;
+    case 'q': toast('Quantise works on notes: open Keys and select a clip.'); break;
   }
 });
+
+window.addEventListener('keyup', e => {
+  if (current === views.keys && !anySheetOpen()) views.keys.onKey(e, false);
+});
+
+/* ---------- templates ---------- */
+function openTemplates() {
+  const s = sheet({
+    title: 'New song from a template', wide: true,
+    body: [
+      h('p', {}, 'Each template sets the tempo, key and instruments, with a starter pattern to build on.'),
+      h('div', { class: 'tpl-grid' }, TEMPLATES.map(t => h('button', { class: 'tpl', onclick: async () => {
+        s.close();
+        const p = buildTemplate(t.id);
+        try { await projects.save(p); } catch (e) { toast(e.message, { type: 'error' }); }
+        await openProject(p);
+        showView(t.id === 'empty' ? 'library' : 'keys');
+        if (t.id !== 'empty') toast(`"${t.name}" ready. Press ▶ to hear it, then play along in Keys.`, { ms: 4000 });
+      } }, h('span', { class: 'ico' }, t.icon), h('strong', {}, t.name), h('small', {}, t.desc)))),
+    ],
+  });
+}
+
+/* ---------- install as an app ---------- */
+const installBtn = $('#installBtn');
+KDL.onInstallChange(can => installBtn.classList.toggle('hidden', !can));
+installBtn.onclick = () => installApp();
+async function installApp() {
+  if (KDL.isStandalone()) { toast('You are already using the installed app.'); return; }
+  const r = await KDL.promptInstall();
+  if (r === 'unavailable') sheet({ title: 'Install Audio Lab', body: [
+    h('p', {}, 'Installing puts an Audio Lab icon on your home screen. It opens full screen, like an app, and works offline.'),
+    h('p', {}, KDL.installHelp()),
+    h('p', { class: 'small dim' }, 'Tip: install from this page (Audio Lab) to get an Audio Lab icon. Installing from the Dev Lab home page gives you the whole lab instead.'),
+  ] });
+  else if (r === 'accepted') toast('Installed! Look for the Audio Lab icon on your home screen.', { type: 'ok', ms: 5000 });
+}
 
 /* ---------- drag & drop import ---------- */
 let dragDepth = 0;
@@ -275,6 +320,7 @@ async function boot() {
     sheet({ title: 'Storage problem', body: h('p', {}, (e.message || 'Storage unavailable') + ' Audio Lab can still play, but nothing will be saved. Private browsing modes often block storage.') });
   }
   try { await samples.load(); } catch (e) { console.warn(e); }
+  await loadPresets();
 
   let p = null;
   try {

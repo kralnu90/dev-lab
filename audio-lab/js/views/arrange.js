@@ -5,7 +5,9 @@ import { h, sheet, toast, menuSheet, longPress, drawPeaks, promptSheet, confirmS
 import { app } from '../state.js';
 import { svc } from '../services.js';
 import { samples } from '../storage/samples.js';
-import { newTrack, TRACK_COLOURS } from '../storage/projects.js';
+import { newTrack, newNoteClip, TRACK_COLOURS } from '../storage/projects.js';
+import { splitNoteClip, contentLength, DRUM_PADS } from '../engine/notes.js';
+import { KINDS, builtInPresets, instrumentFromPreset } from '../instruments/index.js';
 import * as T from '../engine/timeline.js';
 import { uid, clamp, fmtDb, fmtBBT } from '../util/format.js';
 
@@ -25,8 +27,8 @@ export function createArrangeView() {
   gridSel.onchange = () => app.edit('Grid', p => { p.view.grid = gridSel.value; }, 'meta');
 
   const toolbar = h('div', { class: 'toolbar' },
-    h('button', { class: 'tool-btn', onclick: () => addTrack(), title: 'Add an audio track' }, h('span', { class: 'ti' }, '＋'), h('span', {}, 'Track')),
-    h('button', { class: 'tool-btn primary', onclick: () => pickSampleFor(app.selection.trackId), title: 'Add a sound at the playhead' }, h('span', { class: 'ti' }, '🎵'), h('span', {}, 'Add sound')),
+    h('button', { class: 'tool-btn', onclick: () => addTrackMenu(), title: 'Add a track' }, h('span', { class: 'ti' }, '＋'), h('span', {}, 'Track')),
+    h('button', { class: 'tool-btn primary', onclick: () => addToTrack(app.selection.trackId), title: 'Add a sound (or a note clip on instrument tracks) at the playhead' }, h('span', { class: 'ti' }, '🎵'), h('span', {}, 'Add sound')),
     snapBtn, gridSel,
     h('div', { class: 'zoom-grp' },
       h('button', { class: 'tool-btn icon-only', onclick: () => zoomBy(1 / 1.4), 'aria-label': 'Zoom out', title: 'Zoom out (−)' }, '−'),
@@ -104,9 +106,9 @@ export function createArrangeView() {
       const head = h('div', { class: 'track-head' + (t.id === sel ? ' sel' : ''), style: { height: trackH() + 'px', '--tc': t.color }, dataset: { id: t.id } },
         h('div', { class: 'th-color' }),
         h('div', { class: 'th-main' },
-          h('div', { class: 'th-name' }, t.name),
+          h('div', { class: 'th-name' }, t.type === 'instrument' ? KINDS[t.instrument.kind].icon + ' ' : '', t.name),
           h('div', { class: 'th-btns' }, m, s,
-            h('button', { class: 'ms-btn add', title: 'Add sound', 'aria-label': 'Add sound to ' + t.name, onclick: e => { e.stopPropagation(); pickSampleFor(t.id); } }, '+'),
+            h('button', { class: 'ms-btn add', title: 'Add sound', 'aria-label': 'Add sound to ' + t.name, onclick: e => { e.stopPropagation(); addToTrack(t.id); } }, '+'),
             h('button', { class: 'ms-btn', title: 'Track menu', 'aria-label': 'Track menu', onclick: e => { e.stopPropagation(); trackMenu(t.id); } }, '⋯'))));
       head.addEventListener('click', () => app.selectTrack(t.id));
       longPress(head, () => trackMenu(t.id));
@@ -114,7 +116,10 @@ export function createArrangeView() {
     }), audioTracks().length ? '' : h('div', { class: 'dim small pad' }, 'No tracks yet'));
   }
 
-  function clipKey(c, t, i) { return [c.start, c.length, c.offset, c.phase, c.rate, c.loop, c.reverse, c.fadeIn, c.fadeOut, c.gainDb, ppb(), i, t.color, c.name, trackH()].join('|'); }
+  function clipKey(c, t, i) {
+    const data = c.kind === 'notes' ? JSON.stringify(c.notes) + c.contentLength : c.kind === 'pattern' ? c.pattern + JSON.stringify(t.instrument.patterns[c.pattern]) + (t.instrument.swing || 0) : '';
+    return [c.start, c.length, c.offset, c.phase, c.rate, c.loop, c.reverse, c.fadeIn, c.fadeOut, c.gainDb, ppb(), i, t.color, c.name, trackH(), data].join('|');
+  }
 
   function renderClips() {
     const seen = new Set();
@@ -148,6 +153,8 @@ export function createArrangeView() {
   }
 
   function updateClipEl(rec, c, t, ti) {
+    if (t.type === 'instrument') return updateNoteClipEl(rec, c, t, ti);
+    rec.el.classList.remove('notes');
     const s = samples.get(c.sampleId);
     const x = c.start * ppb(), w = Math.max(6, c.length * ppb()), y = ti * trackH() + 3, hh = trackH() - 6;
     Object.assign(rec.el.style, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
@@ -170,6 +177,48 @@ export function createArrangeView() {
     rec.fadeSvg.innerHTML = (fi > 0 ? `<polygon points="0,0 ${fi},0 0,${hh}" />` : '') + (fo > 0 ? `<polygon points="${w - fo},0 ${w},0 ${w},${hh}" />` : '');
     rec.fadeIn.style.left = fi + 'px';
     rec.fadeOut.style.left = (w - fo) + 'px';
+  }
+
+  /** Instrument clips: a mini view of the notes (or drum hits), repeated when looped. */
+  function updateNoteClipEl(rec, c, t, ti) {
+    const x = c.start * ppb(), w = Math.max(6, c.length * ppb()), y = ti * trackH() + 3, hh = trackH() - 6;
+    Object.assign(rec.el.style, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
+    rec.el.classList.remove('missing'); rec.el.classList.add('notes');
+    rec.el.classList.toggle('looped', c.loop !== false);
+    const L = contentLength(t, c);
+    const count = c.kind === 'notes' ? c.notes.length : 0;
+    rec.label.textContent = c.name || (c.kind === 'pattern' ? `Pattern ${c.pattern}` : (count ? `${count} note${count > 1 ? 's' : ''}` : 'Empty: tap to add notes'));
+    rec.fadeSvg.innerHTML = '';
+    rec.canvas.style.width = Math.min(w, 4000) + 'px';
+    requestAnimationFrame(() => {
+      const cv = rec.canvas, dpr = Math.min(2, devicePixelRatio || 1);
+      const W = Math.max(1, Math.round(cv.clientWidth * dpr)), H = Math.max(1, Math.round(cv.clientHeight * dpr));
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
+      g.fillStyle = 'rgba(255,255,255,.85)';
+      const pxb = W / c.length, off = c.offset || 0, loop = c.loop !== false || c.kind === 'pattern';
+      let items, lo, hi;
+      if (c.kind === 'pattern') {
+        const pat = t.instrument.patterns[c.pattern]; if (!pat) return;
+        items = []; DRUM_PADS.forEach((pad, pi) => (pat.cells[pad.id] || []).forEach((cell, i) => { if (cell && cell.v) items.push({ pitch: pi, start: i * (pat.stepLen || 0.25), length: (pat.stepLen || 0.25) * 0.6, velocity: cell.v }); }));
+        lo = -0.5; hi = DRUM_PADS.length - 0.5;
+      } else {
+        items = c.notes; if (!items.length) return;
+        lo = Math.min(...items.map(n => n.pitch)) - 1; hi = Math.max(...items.map(n => n.pitch)) + 1;
+      }
+      const rowH = Math.max(1.5 * dpr, Math.min(6 * dpr, H / Math.max(1, hi - lo)));
+      const kMax = loop ? Math.ceil((c.length + off) / L) : 0, kMin = loop ? Math.floor(off / L) : 0;
+      for (let k = kMin; k <= kMax; k++) for (const n of items) {
+        if (loop && n.start >= L) continue;
+        const b = k * L + n.start - off;
+        if (b + n.length < 0 || b > c.length) continue;
+        const yy = H - ((n.pitch - lo) / (hi - lo)) * H - rowH / 2;
+        g.globalAlpha = 0.4 + 0.6 * (n.velocity ?? 0.8);
+        g.fillRect(Math.max(0, b * pxb), yy, Math.max(1.5, n.length * pxb), rowH);
+      }
+      g.globalAlpha = 1;
+      if (loop && L < c.length) { g.fillStyle = 'rgba(255,255,255,.35)'; for (let k = 1; k * L - off < c.length; k++) if (k * L - off > 0) g.fillRect((k * L - off) * pxb, 0, 1, H); }
+    });
   }
 
   function drawRuler() {
@@ -221,7 +270,8 @@ export function createArrangeView() {
     st.inspKey = selKey;
     if (!ids.length) { inspector.classList.add('hidden'); inspector.replaceChildren(); return; }
     inspector.classList.remove('hidden');
-    const { clip: c } = app.findClip(ids[0]);
+    const { clip: c, track: ct } = app.findClip(ids[0]);
+    if (ct.type === 'instrument') { renderNoteInspector(ids, c, ct); return; }
     const s = samples.get(c.sampleId);
     const advanced = svc.settings.mode === 'advanced';
     const multi = ids.length > 1;
@@ -251,6 +301,22 @@ export function createArrangeView() {
         h('button', { class: 'chip', onclick: () => clipMenu(ids[0]) }, '⋯ More'),
         h('button', { class: 'chip danger', title: 'Delete (Del)', onclick: () => deleteSelection() }, '🗑')),
       advanced && !multi ? h('div', { class: 'dim small insp-adv' }, `Start ${fmtBBT(c.start, bpb())} · length ${c.length.toFixed(2)} beats · offset ${(c.offset || 0).toFixed(3)} s`) : null,
+    ].filter(Boolean));
+  }
+
+  function renderNoteInspector(ids, c, t) {
+    const multi = ids.length > 1;
+    const pats = c.kind === 'pattern' ? Object.keys(t.instrument.patterns) : [];
+    inspector.replaceChildren(...[
+      h('div', { class: 'insp-title' }, h('span', { class: 'sw', style: { background: t.color } }), multi ? `${ids.length} clips` : (c.name || (c.kind === 'pattern' ? 'Drum pattern' : 'Note clip'))),
+      h('button', { class: 'chip on', onclick: () => svc.showView('keys') }, c.kind === 'pattern' ? '🥁 Edit pattern' : '🎹 Edit notes'),
+      c.kind === 'pattern' && !multi ? h('div', { class: 'seg' }, pats.map(n => h('button', { class: 'seg-btn' + (n === c.pattern ? ' on' : ''), onclick: () => app.edit('Choose pattern', p => { findIn(p, c.id).pattern = n; }) }, n))) : null,
+      c.kind === 'notes' ? h('button', { class: 'chip' + (c.loop !== false ? ' on' : ''), title: 'Repeat the notes to fill the clip', onclick: () => app.edit('Loop clip', p => { for (const id of ids) { const f = findIn(p, id); if (f && f.kind === 'notes') f.loop = c.loop === false; } }) }, '🔁 Loop') : null,
+      h('div', { class: 'insp-btns' },
+        h('button', { class: 'chip', title: 'Split at playhead (S)', onclick: () => splitAtPlayhead() }, '✂ Split'),
+        h('button', { class: 'chip', title: 'Duplicate (Ctrl+D)', onclick: () => duplicateSelection() }, '⧉ Copy'),
+        h('button', { class: 'chip', onclick: () => clipMenu(ids[0]) }, '⋯ More'),
+        h('button', { class: 'chip danger', title: 'Delete (Del)', onclick: () => deleteSelection() }, '🗑')),
     ].filter(Boolean));
   }
 
@@ -350,7 +416,9 @@ export function createArrangeView() {
         const delta = newLeadStart - lead.clip.start;
         const minStart = Math.min(...drag.orig.map(o => o.clip.start));
         const d = Math.max(-minStart, delta);
-        const canMoveTracks = drag.orig.every(o => o.trackIndex + dTrack >= 0 && o.trackIndex + dTrack < p.tracks.length);
+        const sort = t => t.type === 'audio' ? 'audio' : (t.instrument.kind === 'drums' ? 'drums' : 'notes');
+        const canMoveTracks = drag.orig.every(o => o.trackIndex + dTrack >= 0 && o.trackIndex + dTrack < p.tracks.length &&
+          sort(p.tracks[o.trackIndex + dTrack]) === sort(p.tracks[o.trackIndex])); // clips only move to the same kind of track
         for (const o of drag.orig) {
           const ti = canMoveTracks ? o.trackIndex + dTrack : o.trackIndex;
           // remove from current track, add to target
@@ -363,9 +431,15 @@ export function createArrangeView() {
         if (drag.mode === 'trimR') {
           let end = snap(o.start + o.length + dBeat);
           end = Math.max(o.start + minLen, end);
-          if (!o.loop && dur) end = Math.min(end, o.start + ((dur - (o.offset || 0)) / rate) / spbS);
+          if (!o.kind && !o.loop && dur) end = Math.min(end, o.start + ((dur - (o.offset || 0)) / rate) / spbS);
           c.length = end - o.start;
           c.fadeOut = Math.min(c.fadeOut || 0, c.length - (c.fadeIn || 0));
+        } else if (drag.mode === 'trimL' && o.kind) {
+          const end = o.start + o.length;
+          let start = Math.max(0, Math.min(snap(o.start + dBeat), end - minLen));
+          const looped = o.kind === 'pattern' || o.loop !== false;
+          if (!looped) start = Math.max(start, o.start - (o.offset || 0));
+          c.start = start; c.length = end - start; c.offset = (o.offset || 0) + (start - o.start);
         } else if (drag.mode === 'trimL') {
           const end = o.start + o.length;
           let start = snap(o.start + dBeat);
@@ -394,7 +468,11 @@ export function createArrangeView() {
   };
   clipLayer.addEventListener('pointerup', endDrag);
   clipLayer.addEventListener('pointercancel', endDrag);
-  clipLayer.addEventListener('dblclick', e => { const c = e.target.closest('.clip'); if (c) clipMenu(c.dataset.id); });
+  clipLayer.addEventListener('dblclick', e => {
+    const c = e.target.closest('.clip'); if (!c) return;
+    const f = app.findClip(c.dataset.id);
+    if (f && f.track.type === 'instrument') { app.selectClips([c.dataset.id]); svc.showView('keys'); } else clipMenu(c.dataset.id);
+  });
 
   // tap empty lane: select track, deselect clips, move playhead
   content.addEventListener('click', e => {
@@ -457,6 +535,36 @@ export function createArrangeView() {
   ruler.addEventListener('pointercancel', endR);
 
   /* ---------- actions ---------- */
+  function addTrackMenu() {
+    const pre = builtInPresets();
+    const addInst = preset => {
+      if (!preset) return;
+      app.edit('Add instrument track', p => {
+        const t = newTrack(p, 'instrument', preset.kind === 'drums' ? 'Drums' : preset.category, instrumentFromPreset(preset));
+        p.tracks.push(t); app.selection.trackId = t.id;
+      });
+      requestAnimationFrame(() => { lanes.scrollTop = lanes.scrollHeight; });
+    };
+    menuSheet('Add a track', [
+      { icon: '🎵', label: 'Audio track', hint: 'for samples and recordings', action: () => addTrack() },
+      { icon: '🎛️', label: 'Synth track', hint: pre.synth[0] ? 'starts as ' + pre.synth[0].name + '; change it in Keys' : '', action: () => addInst(pre.synth[0]) },
+      { icon: '🥁', label: 'Drum machine track', action: () => addInst(pre.drums[0]) },
+      { icon: '🎚️', label: 'Sampler track', action: () => addInst(pre.sampler[0]) },
+    ]);
+  }
+
+  /** "+" on a track: a sound for audio tracks, an empty clip for instrument tracks. */
+  function addToTrack(trackId) {
+    const t = app.track(trackId);
+    if (!t || t.type !== 'instrument') { pickSampleFor(trackId); return; }
+    const start = Math.max(0, snap(svc.transport.positionBeat, true));
+    const b = bpb();
+    const clip = newNoteClip(t, Math.floor(start / b) * b, b * 4);
+    app.edit('New clip', p => { p.tracks.find(x => x.id === t.id).clips.push(clip); });
+    app.selectClips([clip.id]);
+    toast(clip.kind === 'pattern' ? 'Empty pattern added. Tap "Edit pattern" to add drum hits.' : 'Empty clip added. Tap "Edit notes" to play or draw notes.', { ms: 3000 });
+  }
+
   function addTrack() {
     app.edit('Add track', p => { const t = newTrack(p, 'audio'); p.tracks.push(t); app.selection.trackId = t.id; });
     requestAnimationFrame(() => { lanes.scrollTop = lanes.scrollHeight; });
@@ -489,6 +597,24 @@ export function createArrangeView() {
     const f = app.findClip(id); if (!f) return;
     if (!app.selection.clips.has(id)) app.selectClips([id]);
     const c = f.clip;
+    if (f.track.type === 'instrument') {
+      menuSheet(c.name || (c.kind === 'pattern' ? 'Pattern ' + c.pattern : 'Note clip'), [
+        { icon: '🎹', label: c.kind === 'pattern' ? 'Edit pattern' : 'Edit notes', action: () => svc.showView('keys') },
+        { icon: '✂', label: 'Split at playhead', hint: 'S', action: () => splitAtPlayhead() },
+        { icon: '⧉', label: 'Duplicate', hint: 'Ctrl+D', action: () => duplicateSelection() },
+        { icon: '🔂', label: 'Repeat 4 times', action: () => repeatClip(id, 4) },
+        c.kind === 'notes' ? { icon: '🔁', label: c.loop !== false ? 'Stop looping the notes' : 'Loop the notes to fill the clip', action: () => app.edit('Loop clip', p => { const x = findIn(p, id); x.loop = c.loop === false; }) } : null,
+        c.kind === 'pattern' ? { icon: '✨', label: 'Make unique', hint: 'copy the pattern so edits only change this clip', action: () => app.edit('Make unique', p => {
+          const t = p.tracks.find(x => x.id === f.track.id), x = findIn(p, id);
+          const next = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find(l => !t.instrument.patterns[l]);
+          if (next) { t.instrument.patterns[next] = JSON.parse(JSON.stringify(t.instrument.patterns[x.pattern])); x.pattern = next; }
+        }) } : null,
+        { icon: '✏️', label: 'Rename clip', action: async () => { const n = await promptSheet({ title: 'Rename clip', value: c.name || '' }); if (n != null) app.edit('Rename clip', p => { findIn(p, id).name = n; }, 'meta'); } },
+        { separator: true },
+        { icon: '🗑', label: 'Delete', hint: 'Del', danger: true, action: () => deleteSelection() },
+      ]);
+      return;
+    }
     menuSheet(c.name || samples.get(c.sampleId)?.name || 'Clip', [
       { icon: '✂', label: 'Split at playhead', hint: 'S', action: () => splitAtPlayhead() },
       { icon: '⧉', label: 'Duplicate', hint: 'Ctrl+D', action: () => duplicateSelection() },
@@ -507,7 +633,7 @@ export function createArrangeView() {
     app.edit('Repeat clip', p => {
       for (const t of p.tracks) {
         const c = t.clips.find(x => x.id === id);
-        if (c) for (let k = 1; k <= n; k++) t.clips.push({ ...c, id: uid(), start: c.start + c.length * k });
+        if (c) for (let k = 1; k <= n; k++) t.clips.push({ ...JSON.parse(JSON.stringify(c)), id: uid(), start: c.start + c.length * k });
       }
     });
   }
@@ -527,7 +653,7 @@ export function createArrangeView() {
         for (const id of targets) {
           const i = t.clips.findIndex(c => c.id === id);
           if (i < 0) continue;
-          const parts = T.splitClip(t.clips[i], beat, spbS, sampleDur(t.clips[i]), uid);
+          const parts = t.type === 'instrument' ? splitNoteClip(t.clips[i], beat, uid) : T.splitClip(t.clips[i], beat, spbS, sampleDur(t.clips[i]), uid);
           if (!parts) continue;
           t.clips.splice(i, 1, ...parts); count++; newSel.push(parts[1].id);
         }
@@ -546,7 +672,7 @@ export function createArrangeView() {
     app.edit('Duplicate', p => {
       for (const f of found) {
         const t = p.tracks.find(x => x.id === f.track.id);
-        const c = { ...f.clip, id: uid(), start: f.clip.start + shift };
+        const c = { ...JSON.parse(JSON.stringify(f.clip)), id: uid(), start: f.clip.start + shift };
         t.clips.push(c); newIds.push(c.id);
       }
     });
@@ -599,7 +725,7 @@ export function createArrangeView() {
     const s = samples.get(sampleId);
     if (!s) return;
     let tid = trackId && app.track(trackId) ? trackId : app.selection.trackId;
-    if (!app.track(tid)) tid = null;
+    if (!app.track(tid) || app.track(tid).type !== 'audio') { const a = P().tracks.find(x => x.type === 'audio'); tid = a ? a.id : null; }
     const start = Math.max(0, snap(svc.transport.positionBeat, true));
     const spbS = T.spb(P());
     const lengthBeats = s.duration / spbS;

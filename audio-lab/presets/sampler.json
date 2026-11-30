@@ -1,0 +1,99 @@
+{
+ "format": 1,
+ "kind": "sampler",
+ "presets": [
+  {
+   "name": "Coin Bells",
+   "category": "Sampler",
+   "params": {
+    "zones": [
+     {
+      "sampleId": "starter-coin",
+      "root": 83,
+      "lo": 0,
+      "hi": 127
+     }
+    ],
+    "mode": "oneshot",
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.3,
+     "s": 1,
+     "r": 0.2
+    },
+    "gain": 0.6
+   }
+  },
+  {
+   "name": "Kick Bass",
+   "category": "Sampler",
+   "params": {
+    "zones": [
+     {
+      "sampleId": "starter-kick",
+      "root": 36,
+      "lo": 0,
+      "hi": 127
+     }
+    ],
+    "mode": "sustain",
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.3,
+     "s": 1,
+     "r": 0.15
+    },
+    "gain": 0.8
+   }
+  },
+  {
+   "name": "Tom Melodic",
+   "category": "Sampler",
+   "params": {
+    "zones": [
+     {
+      "sampleId": "starter-tom-low",
+      "root": 43,
+      "lo": 0,
+      "hi": 54
+     },
+     {
+      "sampleId": "starter-tom-high",
+      "root": 53,
+      "lo": 55,
+      "hi": 127
+     }
+    ],
+    "mode": "oneshot",
+    "gain": 0.8
+   }
+  },
+  {
+   "name": "Pad Sample (looped)",
+   "category": "Sampler",
+   "params": {
+    "zones": [
+     {
+      "sampleId": "starter-pad-loop-120",
+      "root": 57,
+      "lo": 0,
+      "hi": 127
+     }
+    ],
+    "mode": "sustain",
+    "loop": {
+     "on": true,
+     "start": 0.5,
+     "end": 1.9
+    },
+    "ampEnv": {
+     "a": 0.2,
+     "d": 0.5,
+     "s": 1,
+     "r": 0.8
+    },
+    "gain": 0.6
+   }
+  }
+ ]
+}

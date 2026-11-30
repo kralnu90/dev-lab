@@ -6,6 +6,8 @@ import { playClip } from './clipplayer.js';
 import * as T from './timeline.js';
 import { engine } from './audio.js';
 import { dbToGain } from '../util/format.js';
+import { createInstrument } from '../instruments/index.js';
+import { collectNoteEvents } from './notes.js';
 
 /**
  * @param {object} project
@@ -61,6 +63,18 @@ export async function renderProject(project, o) {
         playClip(ctx, graph.input(track.id), clip, buf, s, when, rel, cut - start);
       })());
     }
+  }
+  // instrument tracks: fresh instrument instances in the offline context
+  for (const track of p.tracks) {
+    if (track.type !== 'instrument' || !track.instrument) continue;
+    jobs.push((async () => {
+      const inst = createInstrument(ctx, graph.input(track.id), track.instrument, id => engine.getBuffer(id));
+      await inst.prepare();
+      const endB = o.loop ? o.toBeat : o.toBeat + tail / s;
+      for (const ev of collectNoteEvents(track, o.fromBeat, endB, o.loop ? o.toBeat : Infinity)) {
+        inst.playNote((ev.beat - o.fromBeat) * s, ev.pitch, ev.vel, ev.dur * s);
+      }
+    })());
   }
   await Promise.all(jobs);
 

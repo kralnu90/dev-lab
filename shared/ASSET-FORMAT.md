@@ -102,7 +102,23 @@ In IndexedDB the record also holds `blob` (the original file, e.g. the MP3 as im
 ```
 - Clip `start`/`length`/`fadeIn`/`fadeOut` are beats. `offset` is where in the file playback starts (seconds).
   Looped clips repeat the file from `offset` to its end; `phase` (seconds) is where in that loop the clip begins.
-- Track `type` will also be `"instrument"` (note clips: `{ notes: [{ pitch, start, length, velocity }] }`) and `"bus"` in later phases.
+- **Instrument tracks** (`"type": "instrument"`) add an `instrument` object and hold note or pattern clips:
+  ```json
+  { "type": "instrument", "name": "Bass",
+    "instrument": { "kind": "synth | drums | sampler", "preset": "Saw Bass", "params": { }, "macros": { "brightness": 0.6 },
+                    "swing": 0, "patterns": { "A": { "steps": 16, "stepLen": 0.25, "cells": { "kick": [{ "v": 0.9, "p": 1 }, null, …] } } } },
+    "clips": [
+      { "id": "uuid", "kind": "notes", "start": 0, "length": 16, "offset": 0, "loop": true, "contentLength": 16,
+        "notes": [{ "id": "uuid", "pitch": 57, "start": 0, "length": 0.5, "velocity": 0.8 }] },
+      { "id": "uuid", "kind": "pattern", "pattern": "A", "start": 16, "length": 16 }
+    ] }
+  ```
+  `params` are the full instrument settings (missing values fall back to the defaults in `js/instruments/*.js`);
+  `macros` are beginner knobs (0..1, 0.5 = the preset as saved) applied on top. Note `pitch` is MIDI (60 = middle C);
+  note `start`/`length` are beats inside the clip's content; looped clips repeat every `contentLength` beats.
+  `patterns` and `swing` exist only on drum machines; cells are per pad (`kick snare clap hatC hatO tomL tomH rim cymbal`),
+  `v` = velocity, `p` = chance to play (0..1).
+- Track `type` `"bus"` arrives in a later phase.
 
 **`.kdlaudio` file** = one JSON file for moving a song between devices:
 `{ "kdlaudio": 1, "kdl": 1, "type": "project", "tool": "audio-lab", "exported": "ISO date", "project": {…}, "samples": [ sample + "data" ] }`.

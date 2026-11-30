@@ -3,12 +3,14 @@
 
 import { MixGraph, loadWorklets } from './mixer.js';
 import { db } from '../storage/db.js';
+import { InstrumentHost } from './instruments-host.js';
 
 const listeners = new Set();
 
 export const engine = {
   ctx: null,
   graph: null,
+  instruments: null, // InstrumentHost
   monitor: null,      // master monitoring volume (Settings) - does NOT affect exports
   metroGain: null,
   previewGain: null,
@@ -37,6 +39,7 @@ export const engine = {
       this.metroGain.connect(ctx.destination);
       this.previewGain = ctx.createGain();
       this.previewGain.connect(ctx.destination);
+      this.instruments = new InstrumentHost(ctx, this.graph, id => this.getBuffer(id));
       ctx.onstatechange = () => listeners.forEach(f => f(ctx.state));
       listeners.forEach(f => f(ctx.state));
       return ctx;
