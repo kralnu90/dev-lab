@@ -9,6 +9,9 @@ import { samples } from '../storage/samples.js';
 import { newTrack, newNoteClip, TRACK_COLOURS } from '../storage/projects.js';
 import { splitNoteClip, contentLength, DRUM_PADS } from '../engine/notes.js';
 import { KINDS, builtInPresets, instrumentFromPreset } from '../instruments/index.js';
+import { openComp } from './comp.js';
+import { freezeTrack, unfreezeTrack } from './load.js';
+import { freezeStale } from '../engine/freeze.js';
 import { openEditor } from './editor.js';
 import { openFxRack } from './fx-rack.js';
 import { openAutomation } from './automation.js';
@@ -110,7 +113,7 @@ export function createArrangeView() {
       const head = h('div', { class: 'track-head' + (t.id === sel ? ' sel' : ''), style: { height: trackH() + 'px', '--tc': t.color }, dataset: { id: t.id } },
         h('div', { class: 'th-color' }),
         h('div', { class: 'th-main' },
-          h('div', { class: 'th-name' }, t.type === 'instrument' ? KINDS[t.instrument.kind].icon + ' ' : '', t.name),
+          h('div', { class: 'th-name' }, t.frozen && t.frozen.sampleId ? h('span', { class: 'frozen-badge' + (freezeStale(P(), t) ? ' stale' : ''), title: freezeStale(P(), t) ? 'Frozen, but out of date: refreeze or unfreeze (track menu)' : 'Frozen: plays as audio to save CPU. Unfreeze in the track menu to edit.' }, '🧊') : null, t.type === 'instrument' ? KINDS[t.instrument.kind].icon + ' ' : '', t.name),
           h('div', { class: 'th-btns' }, m, s,
             h('button', { class: 'ms-btn add', title: 'Add sound', 'aria-label': 'Add sound to ' + t.name, onclick: e => { e.stopPropagation(); addToTrack(t.id); } }, '+'),
             h('button', { class: 'ms-btn', title: 'Track menu', 'aria-label': 'Track menu', onclick: e => { e.stopPropagation(); trackMenu(t.id); } }, '⋯'))));
@@ -306,8 +309,9 @@ export function createArrangeView() {
         h('button', { class: 'chip', onclick: () => clipMenu(ids[0]) }, '⋯ More'),
         h('button', { class: 'chip danger', title: 'Delete (Del)', onclick: () => deleteSelection() }, '🗑')),
       !multi && c.takes && c.takes.length > 1 ? h('div', { class: 'insp-btns' }, h('span', { class: 'small dim' }, 'Takes'),
-        ...c.takes.map((tid, k) => h('button', { class: 'chip' + (c.sampleId === tid ? ' on' : ''), title: 'Use take ' + (k + 1), onclick: () => app.edit('Choose take', p => { const f = findIn(p, c.id); f.sampleId = tid; f.name = f.name ? f.name.replace(/take \d+/, 'take ' + (k + 1)) : f.name; }) }, String(k + 1))),
-        h('button', { class: 'chip', title: 'Hear this take', onclick: () => engine.previewSample(c.sampleId) }, '▶')) : null,
+        ...c.takes.map((tid, k) => h('button', { class: 'chip' + (c.sampleId === tid ? ' on' : ''), title: (c.comps || []).includes(tid) ? 'Use this comp' : 'Use take ' + (k + 1), onclick: () => app.edit('Choose take', p => { const f = findIn(p, c.id); f.sampleId = tid; f.name = f.name ? f.name.replace(/(take \d+|comp \d+)/, (c.comps || []).includes(tid) ? 'comp' : 'take ' + (k + 1)) : f.name; }) }, (c.comps || []).includes(tid) ? '★' + ((c.comps || []).indexOf(tid) + 1) : String(k + 1))),
+        h('button', { class: 'chip', title: 'Hear this take', onclick: () => engine.previewSample(c.sampleId) }, '▶'),
+        h('button', { class: 'chip', title: 'Build one take from the best parts of each', onclick: () => openComp(c.id) }, '✂ Comp')) : null,
       advanced && !multi ? h('div', { class: 'dim small insp-adv' }, `Start ${fmtBBT(c.start, bpb())} · length ${c.length.toFixed(2)} beats · offset ${(c.offset || 0).toFixed(3)} s`) : null,
     ].filter(Boolean));
   }
@@ -558,6 +562,7 @@ export function createArrangeView() {
       { icon: '🎛️', label: 'Synth track', hint: pre.synth[0] ? 'starts as ' + pre.synth[0].name + '; change it in Keys' : '', action: () => addInst(pre.synth[0]) },
       { icon: '🥁', label: 'Drum machine track', action: () => addInst(pre.drums[0]) },
       { icon: '🎚️', label: 'Sampler track', action: () => addInst(pre.sampler[0]) },
+      { icon: '🔔', label: 'FM synth track', hint: 'bells, electric piano, metallic sounds', action: () => addInst((pre.fm || [])[0]) },
     ]);
   }
 
@@ -587,6 +592,10 @@ export function createArrangeView() {
       { icon: '🎨', label: 'Colour', action: () => colourPicker(id) },
       { icon: '🎛', label: 'Effects & sends', action: () => openFxRack(id) },
       { icon: '📈', label: 'Automation', action: () => openAutomation(id) },
+      t.frozen && t.frozen.sampleId
+        ? { icon: '🔥', label: 'Unfreeze', hint: freezeStale(P(), t) ? 'out of date: unfreeze to hear your edits' : 'play live again so you can edit it', action: () => unfreezeTrack(id) }
+        : { icon: '🧊', label: 'Freeze track', hint: 'render to audio to save CPU on a busy phone', disabled: !t.clips.length, action: () => freezeTrack(id) },
+      t.frozen && t.frozen.sampleId && freezeStale(P(), t) ? { icon: '♻', label: 'Refreeze', hint: 'render again with your latest edits', action: () => freezeTrack(id) } : null,
       { icon: '⬆️', label: 'Move up', disabled: i === 0, action: () => app.edit('Move track', p => { const [x] = p.tracks.splice(i, 1); p.tracks.splice(i - 1, 0, x); }) },
       { icon: '⬇️', label: 'Move down', disabled: i === P().tracks.length - 1, action: () => app.edit('Move track', p => { const [x] = p.tracks.splice(i, 1); p.tracks.splice(i + 1, 0, x); }) },
       { icon: '⧉', label: 'Duplicate track', action: () => app.edit('Duplicate track', p => { const c = JSON.parse(JSON.stringify(p.tracks[i])); c.id = uid(); c.name += ' copy'; c.clips.forEach(x => { x.id = uid(); }); p.tracks.splice(i + 1, 0, c); }) },

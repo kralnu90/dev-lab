@@ -11,7 +11,7 @@ export class InstrumentHost {
   sync(project) {
     const seen = new Set();
     for (const t of project.tracks) {
-      if (t.type !== 'instrument' || !t.instrument) continue;
+      if (t.type !== 'instrument' || !t.instrument || (t.frozen && t.frozen.sampleId)) continue; // frozen tracks play audio instead
       seen.add(t.id);
       const def = t.instrument;
       const key = JSON.stringify([def.kind, def.params, def.macros]);

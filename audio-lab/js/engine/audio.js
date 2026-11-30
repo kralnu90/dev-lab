@@ -34,7 +34,9 @@ export const engine = {
       this.worklet = await loadWorklets(ctx);
       this.graph = new MixGraph(ctx, { worklet: this.worklet, meters: true });
       this.monitor = ctx.createGain();
-      this.graph.output.connect(this.monitor);
+      this.phone = makePhoneSpeaker(ctx);
+      this.graph.output.connect(this.phone.input);
+      this.phone.output.connect(this.monitor);
       this.monitor.connect(ctx.destination);
       this.metroGain = ctx.createGain();
       this.metroGain.connect(ctx.destination);
@@ -61,6 +63,14 @@ export const engine = {
     await this.init();
     if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch (e) {} }
     return this.ctx.state === 'running';
+  },
+
+  /** "Phone speaker" check: hear the mix through a small-speaker simulation (monitoring only, never exported). */
+  phoneSpeaker: false,
+  setPhoneSpeaker(on) {
+    this.phoneSpeaker = !!on;
+    if (this.phone) this.phone.set(this.phoneSpeaker);
+    listeners.forEach(f => f(this.ctx ? this.ctx.state : 'none'));
   },
 
   setVolumes({ master = 1, metronome = 0.7, preview = 0.8 }) {
@@ -121,6 +131,29 @@ export const engine = {
     if (this.preview) { try { this.preview.src.stop(); } catch (e) {} this.preview = null; }
   },
 };
+
+/**
+ * Small phone speaker simulation: mono, almost no bass (tiny speakers can't move air below ~400 Hz),
+ * a boxy mid boost, rolled-off highs and a little crunch when pushed. Switch crossfades so it never clicks.
+ */
+function makePhoneSpeaker(ctx) {
+  const input = ctx.createGain(), output = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+  const mono = ctx.createGain(); mono.channelCount = 1; mono.channelCountMode = 'explicit';
+  const hp1 = ctx.createBiquadFilter(), hp2 = ctx.createBiquadFilter(), peak = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), sh = ctx.createWaveShaper(), trim = ctx.createGain();
+  hp1.type = hp2.type = 'highpass'; hp1.frequency.value = hp2.frequency.value = 420; hp1.Q.value = 0.9; hp2.Q.value = 0.6;
+  peak.type = 'peaking'; peak.frequency.value = 2200; peak.Q.value = 1.1; peak.gain.value = 5;
+  lp.type = 'lowpass'; lp.frequency.value = 7500; lp.Q.value = 0.7;
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; curve[i] = Math.tanh(x * 1.6) / Math.tanh(1.6); }
+  sh.curve = curve; trim.gain.value = 0.9;
+  input.connect(dry); dry.connect(output);
+  input.connect(mono); mono.connect(hp1); hp1.connect(hp2); hp2.connect(peak); peak.connect(lp); lp.connect(sh); sh.connect(trim); trim.connect(wet); wet.connect(output);
+  wet.gain.value = 0;
+  return {
+    input, output,
+    set(on) { const t = ctx.currentTime; dry.gain.setTargetAtTime(on ? 0 : 1, t, 0.02); wet.gain.setTargetAtTime(on ? 1 : 0, t, 0.02); },
+  };
+}
 
 /** decodeAudioData with old-Safari callback fallback. */
 export function decode(ctx, arrayBuffer) {

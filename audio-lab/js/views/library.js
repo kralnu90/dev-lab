@@ -9,8 +9,10 @@ import { svc } from '../services.js';
 import { buildCredits, licenceLevel, licenceAdvice } from '../util/credits.js';
 import { fmtTime, escapeHTML, slug } from '../util/format.js';
 import { openEditor } from './editor.js';
+import { importAssetFile, sendToSoundLab } from '../storage/handoff.js';
+import { openVariations } from './variations.js';
 
-export const ACCEPT = 'audio/*,.wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,.webm';
+export const ACCEPT = 'audio/*,.wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,.webm,.json';
 
 const FILTERS = [
   ['all', 'All'], ['fav', '★ Favourites'], ['one-shot', 'One-shots'], ['loop', 'Loops'], ['ambience', 'Ambience'],
@@ -55,6 +57,7 @@ export function createLibraryView() {
       if (st.q && !(s.name.toLowerCase().includes(st.q) || (s.tags || []).some(t => t.includes(st.q)) ||
         (s.licence?.author || '').toLowerCase().includes(st.q) || (s.licence?.source || '').toLowerCase().includes(st.q))) return false;
       if (st.tag && !(s.tags || []).includes(st.tag)) return false;
+      if (s.origin === 'freeze') return false; // temporary track-freeze renders are not library sounds
       if ((s.origin === 'take') !== (st.filter === 'takes')) return false; // takes live under their own filter
       switch (st.filter) {
         case 'fav': return !!s.favourite;
@@ -149,6 +152,12 @@ export function createLibraryView() {
 
 export async function importFlow(files) {
   if (!files) files = await pickFiles({ accept: ACCEPT, multiple: true });
+  // Sound Lab sound effects (.json sfx assets) import straight in: they are your own work
+  const assets = files.filter(f => f && /\.json$/i.test(f.name));
+  for (const f of assets) {
+    try { const rec = await importAssetFile(f); toast(`Imported "${rec.name}" from Sound Lab`, { type: 'ok' }); }
+    catch (e) { toast(e.message || String(e), { type: 'warn', ms: 6000 }); }
+  }
   files = files.filter(f => f && (f.type.startsWith('audio/') || /\.(wav|mp3|ogg|oga|opus|flac|m4a|aac|webm)$/i.test(f.name)));
   if (!files.length) return [];
   const prog = toast(`Reading ${files.length} file${files.length > 1 ? 's' : ''}…`, { ms: 60000 });
@@ -255,7 +264,10 @@ export function openDetails(id) {
         h('button', { class: 'btn ghost', onclick: () => engine.previewSample(id).catch(e => toast(String(e.message || e), { type: 'error' })) }, '▶ Preview'),
         h('button', { class: 'btn ghost', onclick: () => { svc.addSampleToArrangement(id); sh.close(); } }, '+ Add to Arrange'),
         h('button', { class: 'btn ghost', onclick: () => { sh.close(); openEditor(id); } }, '✂ Edit'),
-        h('button', { class: 'btn ghost', onclick: () => downloadSample(id) }, '⤓ Download')),
+        h('button', { class: 'btn ghost', onclick: () => downloadSample(id) }, '⤓ Download'),
+        h('button', { class: 'btn ghost', onclick: () => { sh.close(); openVariations(id); } }, '🎲 Variations'),
+        // the reverse handoff only shows once Sound Lab is built and marked ready in the launcher
+        window.KDL && (KDL.TOOLS || []).some(t => t.id === 'sound-lab' && t.ready) ? h('button', { class: 'btn ghost', onclick: async () => { try { await sendToSoundLab(id); toast('Sent: open Sound Lab and it will be waiting there.', { type: 'ok' }); } catch (e) { toast(e.message, { type: 'warn', ms: 6000 }); } } }, '🔊 Send to Sound Lab') : null),
       h('p', { class: 'small' }, `${fmtTime(s0.duration, 2)} · ${s0.sampleRate} Hz · ${s0.channels > 1 ? 'stereo' : 'mono'} · ${s0.origin || 'import'}`),
       h('div', { class: 'form' },
         h('label', { class: 'form-row' }, h('span', {}, 'Name'), name),

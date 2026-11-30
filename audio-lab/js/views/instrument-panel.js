@@ -42,6 +42,15 @@ const SCHEMA = {
     ['style', 'Kit style', 'select', [['analog', 'Electronic'], ['acoustic', 'Rock'], ['8bit', '8-bit'], ['orch', 'Orchestral']]],
     ['crush.bits', 'Bitcrush (0 = off)', 'int', 0, 15], ['crush.rate', 'Sample-rate reduce', 'int', 1, 16], ['gain', 'Volume', 'lin', 0, 1.5, '%'],
   ],
+  fm: [
+    { group: 'Carrier (the note you hear)' }, ['carrier.wave', 'Wave', 'select', [['sine', 'Sine'], ['triangle', 'Triangle']]], ['carrier.ratio', 'Ratio', 'log', 0.25, 8, 'x'], ['carrier.detune', 'Detune', 'lin', -50, 50, 'c'],
+    { group: 'Modulator (adds the overtones)' }, ['mod.wave', 'Wave', 'select', [['sine', 'Sine'], ['triangle', 'Triangle'], ['square', 'Square'], ['saw', 'Saw']]],
+    ['mod.ratio', 'Ratio (whole numbers = musical, in-between = bell/metal)', 'log', 0.125, 16, 'x'], ['mod.fixed', 'Fixed frequency (0 = follow the note)', 'lin', 0, 2000, 'Hz'],
+    ['index', 'Depth (brightness)', 'lin', 0, 20, ''], ['velIndex', 'Harder playing = brighter', 'lin', 0, 1, '%'],
+    ...ENV('indexEnv', 'Depth envelope'), ...ENV('ampEnv', 'Volume envelope'),
+    { group: 'Tone & playing' }, ['tone', 'Tone filter', 'log', 300, 20000, 'Hz'], ['vibrato.rate', 'Vibrato speed', 'log', 0.1, 12, 'Hz'], ['vibrato.depth', 'Vibrato depth', 'lin', 0, 60, 'c'],
+    ['mode', 'Mode', 'select', [['poly', 'Poly (chords)'], ['mono', 'Mono (one note)']]], ['voices', 'Voices', 'int', 1, 16], ['gain', 'Volume', 'lin', 0, 1, '%'],
+  ],
   sampler: [
     ['mode', 'Mode', 'select', [['sustain', 'Sustain (hold to play)'], ['oneshot', 'One-shot (always plays to the end)']]],
     ['tune', 'Tune', 'int', -24, 24], ['cutoff', 'Brightness filter', 'log', 60, 20000, 'Hz'],

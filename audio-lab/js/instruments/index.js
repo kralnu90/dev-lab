@@ -1,17 +1,19 @@
 // Instrument registry: defaults, beginner macro knobs, preset loading, instance creation.
-// A track's instrument: { kind: 'synth'|'drums'|'sampler', preset, params, macros, swing?, patterns? }
+// A track's instrument: { kind: 'synth'|'drums'|'sampler'|'fm', preset, params, macros, swing?, patterns? }
 // `params` are the full settings (Advanced view edits these). `macros` (0..1, 0.5 = as the preset) are
 // layered on top at play time, so moving a macro back to the middle always gets the preset sound back.
 
 import { Synth, SYNTH_DEFAULTS } from './synth.js';
 import { DrumMachine, DRUM_DEFAULTS, newDrumInstrument } from './drums.js';
 import { Sampler, SAMPLER_DEFAULTS } from './sampler.js';
+import { FMSynth, FM_DEFAULTS } from './fm.js';
 import { DRUM_PADS } from '../engine/notes.js';
 
 export const KINDS = {
   synth: { label: 'Synth', icon: '🎛️', defaults: SYNTH_DEFAULTS },
   drums: { label: 'Drum machine', icon: '🥁', defaults: DRUM_DEFAULTS },
   sampler: { label: 'Sampler', icon: '🎚️', defaults: SAMPLER_DEFAULTS },
+  fm: { label: 'FM synth', icon: '🔔', defaults: FM_DEFAULTS },
 };
 
 export const MACROS = {
@@ -35,6 +37,13 @@ export const MACROS = {
     { id: 'attack', label: 'Attack', hint: 'instant ↔ fade in' },
     { id: 'length', label: 'Length', hint: 'short ↔ long tail' },
     { id: 'tune', label: 'Tune', hint: '−1 ↔ +1 octave' },
+  ],
+  fm: [
+    { id: 'brightness', label: 'Brightness', hint: 'soft ↔ clangy' },
+    { id: 'length', label: 'Length', hint: 'short ↔ long ring' },
+    { id: 'metal', label: 'Metal', hint: 'musical ↔ metallic' },
+    { id: 'strike', label: 'Strike', hint: 'soft ↔ hard attack' },
+    { id: 'wobble', label: 'Wobble', hint: 'steady ↔ vibrato' },
   ],
 };
 
@@ -88,6 +97,23 @@ export function effectiveParams(inst) {
     p.ampEnv.r = clamp(p.ampEnv.r * oct(m('length'), 4), 0.005, 8);
     p.ampEnv.d = clamp(p.ampEnv.d * oct(m('length'), 4), 0.01, 8);
     p.tune = (p.tune || 0) + Math.round((m('tune') - 0.5) * 24);
+  } else if (kind === 'fm') {
+    const br = m('brightness');
+    p.index = clamp(p.index * oct(br, 4), 0, 30);
+    p.tone = clamp(p.tone * oct(br, 3), 300, 20000);
+    const ln = m('length');
+    p.ampEnv.d = clamp(p.ampEnv.d * oct(ln, 4), 0.01, 10); p.ampEnv.r = clamp(p.ampEnv.r * oct(ln, 3), 0.005, 8);
+    p.indexEnv.d = clamp(p.indexEnv.d * oct(ln, 3), 0.01, 10);
+    const mt = m('metal');
+    if (mt !== 0.5) { // push the ratio away from whole numbers → inharmonic, bell/metal overtones
+      const r = p.mod.ratio;
+      p.mod.ratio = clamp(mt > 0.5 ? r + (mt - 0.5) * 2 * 0.414 * Math.max(1, r) : Math.round(r) + (r - Math.round(r)) * mt * 2, 0.125, 16);
+    }
+    const st = m('strike');
+    p.indexEnv.a = clamp(p.indexEnv.a * oct(st, -4), 0.0005, 2); p.ampEnv.a = clamp(p.ampEnv.a * oct(st, -4), 0.0005, 2);
+    p.velIndex = clamp(p.velIndex + (st - 0.5) * 0.6, 0, 1);
+    const wb = m('wobble');
+    p.vibrato = { ...p.vibrato, depth: wb > 0.5 ? Math.max(p.vibrato.depth, (wb - 0.5) * 60) : p.vibrato.depth * wb * 2 };
   }
   return p;
 }
@@ -96,12 +122,13 @@ export function createInstrument(ctx, dest, inst, getBuffer) {
   const p = effectiveParams(inst);
   if (inst.kind === 'drums') return new DrumMachine(ctx, dest, p, getBuffer);
   if (inst.kind === 'sampler') return new Sampler(ctx, dest, p, getBuffer);
+  if (inst.kind === 'fm') return new FMSynth(ctx, dest, p);
   return new Synth(ctx, dest, p);
 }
 
 /* ---------- presets ---------- */
 let presetCache = null;
-const PRESET_FILES = { synth: 'synth.json', drums: 'drums.json', sampler: 'sampler.json' };
+const PRESET_FILES = { synth: 'synth.json', drums: 'drums.json', sampler: 'sampler.json', fm: 'fm.json' };
 
 /** Built-in presets: { synth: [...], drums: [...], sampler: [...] } */
 export async function loadPresets() {
@@ -116,7 +143,7 @@ export async function loadPresets() {
   presetCache = out;
   return out;
 }
-export const builtInPresets = () => presetCache || { synth: [], drums: [], sampler: [] };
+export const builtInPresets = () => presetCache || { synth: [], drums: [], sampler: [], fm: [] };
 /** For tests (Node has no fetch for local files). */
 export function setPresets(obj) { presetCache = obj; }
 

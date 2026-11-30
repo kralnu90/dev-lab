@@ -276,8 +276,65 @@ function caveBed(seed = 31) {
   return out.map(c => crossfadeLoop(c, L));
 }
 
+/* ---------------- ambience one-shots (for the ambience builder) ---------------- */
+function birdChirp(seed = 41) {
+  const r = rng(seed), out = new Float32Array(N(1.1));
+  let t0 = 0.02;
+  const syll = 3 + Math.floor(r() * 3);
+  for (let k = 0; k < syll; k++) {
+    const len = 0.05 + r() * 0.07, f0 = 2800 + r() * 1800, f1 = f0 * (0.6 + r() * 0.9), n = N(len);
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i / n, f = f0 + (f1 - f0) * x + 300 * Math.sin(TAU * 38 * x);
+      ph += TAU * f / SR;
+      const e = Math.sin(Math.PI * x) ** 2;
+      const j = N(t0) + i; if (j < out.length) out[j] += Math.sin(ph) * e * 0.6 + Math.sin(ph * 2) * e * 0.08;
+    }
+    t0 += len + 0.03 + r() * 0.08;
+  }
+  return out;
+}
+function waterDrip(seed = 43) {
+  const r = rng(seed), out = new Float32Array(N(0.6)), f0 = 1100 + r() * 500;
+  let ph = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / SR, f = f0 * (1 + 1.4 * Math.exp(-t * 55));
+    ph += TAU * f / SR;
+    out[i] = Math.sin(ph) * Math.exp(-t * 22) * (1 - Math.exp(-t * 900)) * 0.7;
+  }
+  const lp = new Biquad('lowpass', 5000, 0.7);
+  for (let i = 0; i < out.length; i++) out[i] = lp.run(out[i]);
+  return out;
+}
+function distantThunder(seed = 47) {
+  const r = rng(seed), L = N(5);
+  return [0, 1].map(side => {
+    const o = new Float32Array(L), lp = new Biquad('lowpass', 180, 0.8), lp2 = new Biquad('lowpass', 420, 0.6);
+    for (let i = 0; i < L; i++) {
+      const t = i / SR;
+      const env = (1 - Math.exp(-t * 6)) * Math.exp(-t * 0.9) * (1 + 0.6 * Math.sin(TAU * 1.3 * t + side) * Math.exp(-t));
+      const crack = t < 0.6 ? lp2.run(r() * 2 - 1) * Math.exp(-t * 9) * 1.5 : 0;
+      o[i] = (lp.run(r() * 2 - 1) * 3 * env + crack) * 0.7;
+    }
+    return o;
+  });
+}
+function woodCreak(seed = 53) {
+  const r = rng(seed), L = N(0.9), out = new Float32Array(L), bp = new Biquad('bandpass', 900, 6);
+  let ph = 0, f = 140;
+  for (let i = 0; i < L; i++) {
+    const t = i / SR, x = t / 0.9;
+    f += (r() - 0.5) * 6; f = Math.max(80, Math.min(260, f));
+    ph += f / SR;
+    const pulse = (ph % 1) < 0.08 ? 1 : 0;
+    out[i] = bp.run(pulse * (0.7 + r() * 0.6)) * Math.sin(Math.PI * x) ** 0.7 * 3;
+  }
+  return out;
+}
+
 /* ---------------- catalogue ---------------- */
-// Each entry: id, name, tags, bpm (if a loop), loop (seamless), make() → Float32Array | Float32Array[]
+// Each entry: id, name, tags, bpm (if a loop), loop (seamless), since (starter pack version that added it), make() → Float32Array | Float32Array[]
+export const STARTER_VERSION = 2;
 export const CATALOGUE = [
   { id: 'kick', name: 'Kick', tags: ['drums', 'kick', 'one-shot'], make: () => kick() },
   { id: 'snare', name: 'Snare', tags: ['drums', 'snare', 'one-shot'], make: () => snare() },
@@ -299,6 +356,10 @@ export const CATALOGUE = [
   { id: 'arp-loop-120', name: 'Chip arp loop 120', tags: ['loop', 'chiptune', 'melody'], bpm: 120, loop: true, make: () => arpLoop() },
   { id: 'wind-bed', name: 'Wind ambience bed', tags: ['ambience', 'loop', 'outdoor'], loop: true, make: () => windBed() },
   { id: 'cave-bed', name: 'Cave drips ambience bed', tags: ['ambience', 'loop', 'dungeon'], loop: true, make: () => caveBed() },
+  { id: 'bird-chirp', name: 'Bird chirp', tags: ['fx', 'nature', 'one-shot'], since: 2, make: () => birdChirp() },
+  { id: 'water-drip', name: 'Water drip', tags: ['fx', 'nature', 'dungeon', 'one-shot'], since: 2, make: () => waterDrip() },
+  { id: 'thunder', name: 'Distant thunder', tags: ['fx', 'nature', 'weather', 'one-shot'], since: 2, make: () => distantThunder() },
+  { id: 'creak', name: 'Wood creak', tags: ['fx', 'foley', 'one-shot'], since: 2, make: () => woodCreak() },
 ];
 
 export const STARTER_LICENCE = {

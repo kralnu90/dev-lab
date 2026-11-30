@@ -10,6 +10,7 @@ import * as T from '../engine/timeline.js';
 import { DRUM_PADS, padByNote, contentLength } from '../engine/notes.js';
 import { newTrack, newNoteClip } from '../storage/projects.js';
 import { KINDS, builtInPresets, instrumentFromPreset } from '../instruments/index.js';
+import { unfreezeTrack } from './load.js';
 import { createKeyboard } from './keyboard.js';
 import { createPianoRoll } from './pianoroll.js';
 import { createDrumGrid } from './drumgrid.js';
@@ -354,6 +355,7 @@ export function createKeysView() {
     put(bar, 
       sel,
       t ? h('button', { class: 'tool-btn primary', onclick: () => openInstrumentPanel(t.id), title: 'Sound and presets' }, h('span', { class: 'ti' }, KINDS[t.instrument.kind].icon), h('span', {}, t.instrument.preset || 'Sound')) : h('button', { class: 'tool-btn primary', onclick: () => newInstrumentTrack() }, h('span', { class: 'ti' }, '＋'), h('span', {}, 'Instrument')),
+      t && t.frozen && t.frozen.sampleId ? h('button', { class: 'tool-btn frozen-btn', title: 'This track is frozen (playing as audio). Tap to unfreeze it so you can play and edit.', onclick: () => { unfreezeTrack(t.id); renderAll(); } }, h('span', { class: 'ti' }, '🧊'), h('span', {}, 'Unfreeze')) : null,
       recBtn,
       isDrums() ? null : scaleBtn,
       isDrums() ? null : h('button', { class: 'tool-btn toggle' + (k.chords ? ' on' : ''), onclick: () => { saveKs({ chords: !k.chords }); renderAll(); }, title: 'Chord helper' }, h('span', { class: 'ti' }, '🎼'), h('span', {}, 'Chords')),
@@ -454,6 +456,7 @@ export function createKeysView() {
     const clip = { id: uid(), kind: 'notes', start, length: bpb * 4, offset: 0, loop: true, contentLength: bpb * 4, notes };
     app.edit('Insert progression', q => { const tt = q.tracks.find(x => x.id === t.id); tt.clips = tt.clips.filter(c => c.start + c.length <= start || c.start >= start + bpb * 4); tt.clips.push(clip); });
     app.selectClips([clip.id]);
+    svc.emit('progression', { trackId: t.id, name: pr.name });
     toast(`"${pr.name}" added at bar ${start / bpb + 1}. It suits ${pr.scale} keys best.`, { ms: 3000 });
   }
 
@@ -609,6 +612,7 @@ export function createKeysView() {
       { icon: '👾', label: 'Chiptune lead', action: () => make('synth', presets.synth.find(p => p.name === 'Chip Lead')) },
       { icon: '🥁', label: 'Drum machine', action: () => make('drums', presets.drums[0]) },
       { icon: '🎚️', label: 'Sampler', hint: 'plays a Library sound across the keys', action: () => make('sampler', presets.sampler[0]) },
+      { icon: '🔔', label: 'FM synth: bells & electric piano', hint: 'bright, clangy, metallic sounds', action: () => make('fm', (presets.fm || [])[0]) },
     ]);
   }
 
@@ -656,7 +660,11 @@ export function createKeysView() {
     renderQueued = true;
     requestAnimationFrame(() => { renderQueued = false; if (!el.isConnected) return; renderBar(); renderMain(); if (d && (d.kind === 'meta' || d.kind === 'load' || d.kind === 'undo')) renderBottom(); });
   });
-  app.on('selection', () => { if (el.isConnected && !st.rec) { renderBar(); renderMain(); } });
+  app.on('selection', () => {
+    const sel = app.track(app.selection.trackId);
+    if (sel && sel.type === 'instrument' && !st.rec) st.trackId = sel.id; // follow the track selected anywhere (Arrange, tutorial…)
+    if (el.isConnected && !st.rec) { renderBar(); renderMain(); }
+  });
   window.addEventListener('resize', () => { if (el.isConnected) renderBottom(); });
   let lastClipId = null;
 

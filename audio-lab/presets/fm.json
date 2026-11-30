@@ -1,0 +1,390 @@
+{
+ "format": 1,
+ "kind": "fm",
+ "presets": [
+  {
+   "name": "Tubular Bell",
+   "category": "Bells",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 3.5,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 4,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 2.5,
+     "s": 0.05,
+     "r": 1.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 4,
+     "s": 0,
+     "r": 2.5
+    },
+    "tone": 14000
+   }
+  },
+  {
+   "name": "Glass Bell",
+   "category": "Bells",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 5.19,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 2.5,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 1.2,
+     "s": 0.1,
+     "r": 1
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 2.5,
+     "s": 0,
+     "r": 1.8
+    },
+    "tone": 16000
+   }
+  },
+  {
+   "name": "Music Box",
+   "category": "Bells",
+   "params": {
+    "carrier": {
+     "ratio": 2,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 7,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 1.5,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.4,
+     "s": 0,
+     "r": 0.4
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 1.1,
+     "s": 0,
+     "r": 0.8
+    },
+    "tone": 12000,
+    "velIndex": 0.4
+   }
+  },
+  {
+   "name": "Electric Piano",
+   "category": "Keys",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 1,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 2.2,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.9,
+     "s": 0.15,
+     "r": 0.4
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 2.2,
+     "s": 0.25,
+     "r": 0.5
+    },
+    "tone": 9000,
+    "velIndex": 0.8,
+    "vibrato": {
+     "rate": 4.5,
+     "depth": 3
+    }
+   }
+  },
+  {
+   "name": "Tine Piano",
+   "category": "Keys",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 14,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 0.9,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.15,
+     "s": 0,
+     "r": 0.2
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 1.8,
+     "s": 0.3,
+     "r": 0.5
+    },
+    "tone": 11000,
+    "velIndex": 0.9
+   }
+  },
+  {
+   "name": "Marimba",
+   "category": "Mallets",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 4,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 1.8,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.08,
+     "s": 0,
+     "r": 0.1
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.5,
+     "s": 0,
+     "r": 0.3
+    },
+    "tone": 8000
+   }
+  },
+  {
+   "name": "Vibes",
+   "category": "Mallets",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 4,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 1.2,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.3,
+     "s": 0.05,
+     "r": 0.4
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 2.5,
+     "s": 0.1,
+     "r": 1.2
+    },
+    "tone": 10000,
+    "vibrato": {
+     "rate": 5.5,
+     "depth": 8
+    }
+   }
+  },
+  {
+   "name": "FM Bass",
+   "category": "Bass",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 1,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 3.5,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.25,
+     "s": 0.2,
+     "r": 0.15
+    },
+    "ampEnv": {
+     "a": 0.002,
+     "d": 0.4,
+     "s": 0.7,
+     "r": 0.12
+    },
+    "tone": 4000,
+    "mode": "mono",
+    "voices": 1,
+    "gain": 0.55
+   }
+  },
+  {
+   "name": "Metal Clang",
+   "category": "Metallic",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 1.414,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 8,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.6,
+     "s": 0.05,
+     "r": 0.5
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 1.5,
+     "s": 0,
+     "r": 1
+    },
+    "tone": 15000
+   }
+  },
+  {
+   "name": "Gong",
+   "category": "Metallic",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 1.4,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 5,
+    "indexEnv": {
+     "a": 0.15,
+     "d": 3,
+     "s": 0.3,
+     "r": 2
+    },
+    "ampEnv": {
+     "a": 0.005,
+     "d": 6,
+     "s": 0,
+     "r": 4
+    },
+    "tone": 9000,
+    "vibrato": {
+     "rate": 0.7,
+     "depth": 6
+    }
+   }
+  },
+  {
+   "name": "Sci-fi Blip",
+   "category": "FX",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "triangle",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 0.5,
+     "wave": "square",
+     "fixed": 0
+    },
+    "index": 6,
+    "indexEnv": {
+     "a": 0.001,
+     "d": 0.12,
+     "s": 0,
+     "r": 0.1
+    },
+    "ampEnv": {
+     "a": 0.001,
+     "d": 0.2,
+     "s": 0,
+     "r": 0.1
+    },
+    "tone": 12000
+   }
+  },
+  {
+   "name": "Brassy Lead",
+   "category": "Lead",
+   "params": {
+    "carrier": {
+     "ratio": 1,
+     "wave": "sine",
+     "detune": 0
+    },
+    "mod": {
+     "ratio": 1,
+     "wave": "sine",
+     "fixed": 0
+    },
+    "index": 3,
+    "indexEnv": {
+     "a": 0.06,
+     "d": 0.3,
+     "s": 0.6,
+     "r": 0.2
+    },
+    "ampEnv": {
+     "a": 0.04,
+     "d": 0.3,
+     "s": 0.8,
+     "r": 0.2
+    },
+    "tone": 7000,
+    "vibrato": {
+     "rate": 5,
+     "depth": 10
+    },
+    "mode": "mono",
+    "voices": 1
+   }
+  }
+ ]
+}

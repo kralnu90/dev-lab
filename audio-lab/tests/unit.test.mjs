@@ -294,7 +294,7 @@ test('split note clip keeps notes on both sides via offset', () => {
 
 /* ---------- Phase 2: presets & templates ---------- */
 const presets = {};
-for (const k of ['synth', 'drums', 'sampler']) presets[k] = JSON.parse(fs.readFileSync(new URL(`../presets/${k}.json`, import.meta.url))).presets.map(x => ({ ...x, kind: k, builtIn: true }));
+for (const k of ['synth', 'drums', 'sampler', 'fm']) presets[k] = JSON.parse(fs.readFileSync(new URL(`../presets/${k}.json`, import.meta.url))).presets.map(x => ({ ...x, kind: k, builtIn: true }));
 I.setPresets(presets);
 test('at least 30 presets, every one valid at macro extremes', () => {
   const total = presets.synth.length + presets.drums.length + presets.sampler.length;
@@ -401,6 +401,156 @@ test('generated reverb spaces: finite, decaying, all five', () => {
     const q = Math.floor(ch[0].length / 4); let a = 0, b = 0;
     for (let i = 0; i < q; i++) { a += ch[0][i] ** 2; b += ch[0][ch[0].length - q + i] ** 2; }
     ok(a > b * 10, k + ' decays');
+  }
+});
+
+/* ---------- Phase 4 ---------- */
+const Z = await import('../js/util/zip.js');
+const OG = await import('../js/util/compress.js');
+const PI = await import('../js/util/pitch.js');
+const GT = await import('../js/engine/gametools.js');
+const LY = await import('../js/engine/layers.js');
+const CP = await import('../js/engine/comp.js');
+const LDM = await import('../js/engine/load.js');
+const FZ = await import('../js/engine/freeze.js');
+const SF = await import('../../shared/sfx-render.js');
+const { buildTemplate } = await import('../js/storage/templates.js');
+const { normalizeProject } = await import('../js/storage/projects.js');
+test('zip: stored files round-trip with correct CRCs', async () => {
+  eq(Z.crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'CRC-32 check value');
+});
+await (async () => {
+  try {
+    const blob = await Z.makeZip([{ name: 'a.txt', data: 'hello' }, { name: 'a.txt', data: new Uint8Array([1, 2, 3]) }, { name: 'b.wav', data: encodeWAV([new Float32Array(100)], 44100, 16) }]);
+    const u8 = new Uint8Array(await blob.arrayBuffer());
+    const files = Z.readZip(u8);
+    eq(files.length, 3); eq(files[0].name, 'a.txt'); eq(files[1].name, 'a_2.txt', 'duplicate names made unique');
+    ok(files.every(f => f.crcOk), 'crc ok'); eq(new TextDecoder().decode(files[0].bytes), 'hello');
+    eq(new DataView(u8.buffer).getUint32(u8.length - 22, true), 0x06054b50, 'end of central directory');
+    pass++; results.push('  ✓ zip: three files, unique names, CRCs and directory');
+  } catch (e) { fail++; results.push('  ✗ zip async\n      ' + e.stack); }
+})();
+test('Ogg: CRC, page structure, OpusHead/OpusTags, granule = exact length', () => {
+  eq(OG.oggCrc(new TextEncoder().encode('123456789')), 0x89A1897F, 'Ogg CRC check value');
+});
+await (async () => {
+  try {
+    const packets = Array.from({ length: 300 }, (_, i) => ({ data: new Uint8Array(100 + (i % 7) * 60).fill(i & 255), samples: 960 }));
+    const blob = OG.oggOpusFile(packets, { channels: 2, preSkip: 312, inputRate: 44100, totalSamples: 287000, comments: ['LOOPSTART=0'] });
+    const pages = OG.readOgg(new Uint8Array(await blob.arrayBuffer()));
+    ok(pages.every(p => p.crcOk), 'every page CRC valid');
+    eq(pages[0].flags & 2, 2, 'BOS'); eq(pages[pages.length - 1].flags & 4, 4, 'EOS');
+    eq(new TextDecoder().decode(pages[0].packets[0].subarray(0, 8)), 'OpusHead');
+    eq(pages[0].packets[0][10] | (pages[0].packets[0][11] << 8), 312, 'pre-skip');
+    eq(new TextDecoder().decode(pages[1].packets[0].subarray(0, 8)), 'OpusTags');
+    const audio = pages.slice(2).flatMap(p => p.packets);
+    eq(audio.length, 300, 'all packets back'); eq(audio[17].length, packets[17].data.length);
+    eq(pages[pages.length - 1].granule, 312 + 287000, 'end trimming to the exact length');
+    ok(pages.slice(2, -1).every((p, i, a) => i === 0 || p.granule > a[i - 1].granule), 'granules increase');
+    pass++; results.push('  ✓ Ogg Opus muxer: pages, CRCs, headers, packets, exact end granule');
+  } catch (e) { fail++; results.push('  ✗ Ogg async\n      ' + e.stack); }
+})();
+test('resample 44.1 → 48 kHz keeps a sine at the same pitch', () => {
+  const x = new Float32Array(4410).map((_, i) => Math.sin(2 * Math.PI * 441 * i / 44100));
+  const y = OG.resample(x, 44100, 48000);
+  eq(y.length, 4800);
+  const r = PI.detectPitch(y.subarray(1000, 4000), 48000); near(r.freq, 441, 1);
+});
+test('tuner: YIN finds pitches within 1 cent-ish, ignores silence and noise', () => {
+  for (const f of [82.41, 110, 196, 329.63, 440, 880]) {
+    const sr = 48000, b = new Float32Array(4096).map((_, i) => 0.5 * Math.sin(2 * Math.PI * f * i / sr) + 0.2 * Math.sin(4 * Math.PI * f * i / sr));
+    const r = PI.detectPitch(b, sr); ok(r, 'found ' + f);
+    near(1200 * Math.log2(r.freq / f), 0, 3, 'cents at ' + f);
+  }
+  eq(PI.detectPitch(new Float32Array(4096), 48000), null, 'silence');
+  let s = 1; const noise = new Float32Array(4096).map(() => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; });
+  const rn = PI.detectPitch(noise, 48000); ok(!rn || rn.clarity < 0.75, 'noise has no clear pitch');
+  const n = PI.noteFromFreq(445); eq(n.name, 'A'); eq(n.octave, 4); near(n.cents, 20, 1);
+});
+test('variation plan: seeded, spread out, inside the ranges', () => {
+  const a = GT.planVariations(6, { pitch: 2, volume: 3, filter: 0.5, seed: 9 }), b = GT.planVariations(6, { pitch: 2, volume: 3, filter: 0.5, seed: 9 });
+  eq(JSON.stringify(a), JSON.stringify(b), 'same seed = same plan');
+  ok(a.every(v => Math.abs(v.pitch) <= 2 && Math.abs(v.gainDb) <= 3), 'within ranges');
+  const ps = a.map(v => v.pitch).sort((x, y) => x - y);
+  ok(ps.slice(1).every((p, i) => p - ps[i] > 0.15), 'pitches spread out, no near-duplicates');
+  ok(GT.planVariations(4, { filter: 0, seed: 2 }).every(v => !v.filter.type), 'tone off = no filter');
+});
+test('ambience plan: density, wrap-safe times, seeded', () => {
+  const ev = GT.planAmbience(60, [{ density: 12, volume: [-12, -6], pan: 0.5, pitch: 1, duration: 0.5 }, { density: 2, duration: 4 }], 3);
+  const a = ev.filter(e => e.layer === 0).length, b = ev.filter(e => e.layer === 1).length;
+  ok(a >= 7 && a <= 18, 'about 12 per minute, got ' + a); ok(b >= 1 && b <= 5, 'about 2, got ' + b);
+  ok(ev.every(e => e.time >= 0 && e.time < 60 && e.gainDb >= -12 - 1e-9), 'inside the loop');
+  ok(ev.every((e, i) => i === 0 || e.time >= ev[i - 1].time), 'sorted');
+  eq(JSON.stringify(ev), JSON.stringify(GT.planAmbience(60, [{ density: 12, volume: [-12, -6], pan: 0.5, pitch: 1, duration: 0.5 }, { density: 2, duration: 4 }], 3)));
+  near(GT.fitLength(30, 8), 32, 1e-9); near(GT.fitLength(3, 8), 8, 1e-9);
+});
+test('adaptive layers: stack and crossfade gains', () => {
+  eq(JSON.stringify(LY.layerGains(0, 3, 'stack')), JSON.stringify([1, 0, 0]));
+  eq(JSON.stringify(LY.layerGains(1, 3, 'stack')), JSON.stringify([1, 1, 1]));
+  const m = LY.layerGains(0.5, 3, 'stack'); eq(m[1], 1); eq(m[2], 0);
+  const x = LY.layerGains(0.25, 3, 'crossfade'); near(x[0] ** 2 + x[1] ** 2, 1, 1e-6, 'equal power'); eq(x[2], 0);
+  eq(JSON.stringify(LY.layerGains(1, 3, 'crossfade')), JSON.stringify([0, 0, 1]));
+});
+test('Adaptive Battle template: 3 layers, all tracks assigned, layer-set JSON', () => {
+  const p = normalizeProject(buildTemplate('adaptive'));
+  const by = LY.tracksByLayer(p);
+  eq(by.calm.length, 2); eq(by.tension.length, 2); eq(by.combat.length, 2); eq(by.always.length, 0);
+  ok(p.tracks.some(t => t.instrument.kind === 'fm'), 'uses the FM synth');
+  ok(p.tracks.every(t => t.clips.length && t.clips.every(c => c.length === 16)), 'every track has a 4-bar clip');
+  const j = LY.layerSetJSON(p, { calm: 'c.wav', tension: 't.wav', combat: 'x.wav' });
+  eq(j.layers.map(l => l.name).join(), 'Calm,Tension,Combat'); eq(j.layers[2].file, 'x.wav'); eq(j.base, null); eq(j.mode, 'stack');
+});
+test('take comping: paint segments, equal-power joins, exact copies away from joins', () => {
+  const len = 44100;
+  let segs = [{ from: 0, to: len, take: 0 }];
+  segs = CP.paintSegment(segs, 10000, 20000, 1, len);
+  eq(segs.length, 3); eq(segs[1].take, 1); eq(segs[1].from, 10000);
+  segs = CP.paintSegment(segs, 15000, 30000, 1, len);
+  eq(segs.length, 3, 'merged with the neighbour of the same take'); eq(segs[1].to, 30000);
+  const t0 = [new Float32Array(len).fill(0.5)], t1 = [new Float32Array(len).fill(-0.25)];
+  const out = CP.renderComp([t0, t1], segs, 441)[0];
+  eq(out[5000], 0.5); eq(out[20000], -0.25); eq(out[40000], 0.5);
+  ok(out[10000] < 0.5 && out[10000] > -0.25, 'blended at the join');
+  ok(out.every(Number.isFinite));
+});
+test('CPU estimate: frozen tracks are cheaper, reverb is heavy', () => {
+  const p = normalizeProject(buildTemplate('adaptive'));
+  const a = LDM.estimateLoad(p, {}, 0);
+  p.tracks[0].fx = [{ id: 'r', type: 'reverb', on: true, params: {} }];
+  const b = LDM.estimateLoad(p, {}, 0); ok(b.units > a.units + 5, 'reverb adds a lot');
+  p.tracks[0].frozen = { sampleId: 'x' };
+  const c = LDM.estimateLoad(p, { [p.tracks[0].id]: 10 }, 0); ok(c.units < b.units, 'frozen = cheaper');
+  const twelve = { tracks: Array.from({ length: 12 }, (_, i) => ({ id: 't' + i, name: 'T', type: 'audio', fx: [{ type: 'eq' }, { type: 'compressor' }] })), buses: [], master: { fx: [] } };
+  const d = LDM.estimateLoad(twelve, {}, 12); ok(d.percent < 75, 'the brief\'s 12 tracks × 2 effects is comfortably inside the budget: ' + d.percent + '%');
+});
+test('freeze: render copy keeps only that track, baked pan/fx, and goes stale on edits', () => {
+  const p = normalizeProject(buildTemplate('adaptive'));
+  const t = p.tracks[1]; t.volumeDb = -9; t.sends = { 'bus-reverb': 0.5 }; t.automation = [{ target: 'volume', on: true, points: [{ beat: 0, value: -3 }] }, { target: 'pan', on: true, points: [{ beat: 0, value: 0.5 }] }];
+  const fp = FZ.freezeProject(p, t.id);
+  eq(fp.tracks.length, 1); eq(fp.tracks[0].volumeDb, 0, 'fader stays live'); eq(JSON.stringify(fp.tracks[0].sends), '{}');
+  eq(fp.tracks[0].automation.length, 1, 'only non-volume lanes baked'); eq(fp.master.limiter.on, false);
+  t.frozen = { sampleId: 's', start: 0, length: 20, hash: FZ.freezeHash(p, t) };
+  eq(FZ.freezeStale(p, t), false); t.volumeDb = 0; eq(FZ.freezeStale(p, t), false, 'volume changes are fine');
+  t.clips[0].notes.push({ id: 'n', pitch: 60, start: 0, length: 1, velocity: 0.5 }); eq(FZ.freezeStale(p, t), true, 'note edits make it stale');
+  const clips = T.audioClipsOf(t); eq(clips.length, 1); eq(clips[0].sampleId, 's');
+  eq(T.clipsStartingIn(p, 0, 0.1).some(a => a.track === t), true, 'scheduler plays the frozen audio');
+});
+test('Sound Lab SFX renderer: length, finite, slides and silence at the end', () => {
+  const a = SF.renderSfx({ wave: 'square', freq: 600, freqEnd: 1200, attack: 0.01, sustain: 0.05, decay: 0.1 }, 44100);
+  eq(a.length, Math.round(0.16 * 44100)); ok(a.every(Number.isFinite)); ok(Math.max(...a.map(Math.abs)) > 0.1, 'audible');
+  ok(Math.abs(a[a.length - 1]) < 0.02, 'decays to silence');
+  for (const w of ['saw', 'sine', 'triangle', 'noise']) ok(SF.renderSfx({ wave: w, crush: 0.5, highpass: 200, lowpass: 3000 }).every(Number.isFinite), w);
+});
+test('starter pack v2: ambience one-shots exist and are listed in licences.json', () => {
+  const lic = JSON.parse(fs.readFileSync(new URL('../starter-pack/licences.json', import.meta.url)));
+  for (const id of ['bird-chirp', 'water-drip', 'thunder', 'creak']) { ok(CATALOGUE.find(e => e.id === id && e.since === 2), id); ok(lic.files.some(f => f.id === id), id + ' licence'); }
+});
+test('FM synth presets valid and macros stay in range', () => {
+  const fm = presets.fm; ok(fm.length >= 10, 'at least 10 FM presets');
+  for (const pr of fm) for (const v of [0, 0.5, 1]) {
+    const inst = { kind: 'fm', params: pr.params, macros: { brightness: v, length: v, metal: v, strike: v, wobble: v } };
+    const e = I.effectiveParams(inst);
+    ok(e.index >= 0 && e.index <= 30 && e.mod.ratio > 0 && e.ampEnv.d > 0 && Number.isFinite(e.tone), pr.name + ' @' + v);
   }
 });
 

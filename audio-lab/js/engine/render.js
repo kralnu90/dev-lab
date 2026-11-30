@@ -21,7 +21,8 @@ import { normalizeLoudness } from '../util/dsp.js';
  *   fadeOutSec         short fade at the end (ignored for loops)
  *   normalizePeakDb    e.g. -1 → scale so the loudest sample hits -1 dBFS (null = off)
  *   mono               downmix to one channel
- *   trackIds           optional subset of tracks to include (others muted) - used for stems later
+ *   trackIds           optional subset of tracks to include (others muted; mute/solo ignored) - stems, layers, bounce
+ *   limiter            false → master limiter off (stems, so they add up exactly to the mix)
  * @returns {Promise<{channels: Float32Array[], sampleRate: number, length: number, peak: number}>}
  */
 export async function renderProject(project, o) {
@@ -41,9 +42,11 @@ export async function renderProject(project, o) {
   // OfflineAudioContext length is fixed at creation; we created it with headroom (1024 ≥ lat).
 
   let p = project;
-  if (o.trackIds) {
+  if (o.trackIds || o.limiter === false) {
     p = JSON.parse(JSON.stringify(project));
-    for (const t of p.tracks) if (!o.trackIds.includes(t.id)) { t.mute = true; t.solo = false; }
+    // a subset (stems, layers, bounce): exactly the chosen tracks play, whatever mute/solo say
+    if (o.trackIds) for (const t of p.tracks) { t.solo = false; t.mute = !o.trackIds.includes(t.id); }
+    if (o.limiter === false) p.master.limiter = { ...p.master.limiter, on: false };
   }
 
   const graph = new MixGraph(ctx, { worklet, meters: false });
@@ -56,8 +59,7 @@ export async function renderProject(project, o) {
   const cut = o.loop ? toSec : Infinity;
   const jobs = [];
   for (const track of p.tracks) {
-    if (track.type !== 'audio') continue;
-    for (const clip of track.clips) {
+    for (const clip of T.audioClipsOf(track)) {
       const { start, end } = T.clipSec(p, clip);
       if (end <= fromSec || start >= toSec + (o.loop ? 0 : tail)) continue;
       jobs.push((async () => {
@@ -70,7 +72,7 @@ export async function renderProject(project, o) {
   }
   // instrument tracks: fresh instrument instances in the offline context
   for (const track of p.tracks) {
-    if (track.type !== 'instrument' || !track.instrument) continue;
+    if (track.type !== 'instrument' || !track.instrument || T.isFrozen(track)) continue;
     jobs.push((async () => {
       const inst = createInstrument(ctx, graph.input(track.id), track.instrument, id => engine.getBuffer(id));
       await inst.prepare();

@@ -20,6 +20,14 @@ import { createKeysView } from './views/keys.js';
 import { createRecorderView } from './views/recorder.js';
 import { loadPresets } from './instruments/index.js';
 import { TEMPLATES, buildTemplate } from './storage/templates.js';
+import { createGameView } from './views/game.js';
+import { createTutorial } from './views/tutorial.js';
+import { createLoadMeter } from './engine/load.js';
+import { openLoad } from './views/load.js';
+import { openTuner } from './views/tuner.js';
+import { openScope } from './views/scope.js';
+import { checkHandoff, HANDOFF_IN } from './storage/handoff.js';
+import { cleanupFreezes } from './engine/freeze.js';
 
 const store = KDL.store('audio-lab');
 const DEFAULTS = {
@@ -39,6 +47,7 @@ const views = {
   keys: createKeysView(),
   mixer: createMixerView(),
   record: createRecorderView(),
+  game: createGameView(),
 };
 const viewsEl = $('#views');
 let current = null;
@@ -56,8 +65,9 @@ function showView(id) {
   updateRotateHint();
 }
 svc.showView = showView;
+svc.refreshView = () => { if (current) current.show(); };
 svc.openHelp = openHelp;
-svc.openExport = openExport;
+svc.openExport = opts => openExport(opts);
 svc.openTemplates = () => openTemplates();
 svc.importFiles = files => importFlow(files);
 svc.addSampleToArrangement = (sampleId, trackId) => {
@@ -76,11 +86,17 @@ const els = {
 };
 $('#projBtn').onclick = () => openProjectsPanel();
 $('#exportBtn').onclick = () => openExport();
+const tutorial = createTutorial();
+svc.startTutorial = () => tutorial.start();
 $('#menuBtn').onclick = () => menuSheet('Audio Lab', [
   { icon: '📁', label: 'Projects', hint: 'new, open, import, export', action: () => openProjectsPanel() },
   { icon: '📄', label: 'New song from a template', hint: 'Battle Loop, Town Theme…', action: () => openTemplates() },
   { icon: '📲', label: 'Install Audio Lab as an app', hint: 'home-screen icon, works offline', action: () => installApp() },
-  { icon: '⤓', label: 'Export', action: () => openExport() },
+  { icon: '⤓', label: 'Export', hint: 'mix, stems, layer set, marker regions, WAV or Opus', action: () => openExport() },
+  { icon: '🎓', label: 'Tutorial', hint: 'beat → bassline → record → mix → export', action: () => tutorial.start() },
+  { icon: '🎯', label: 'Tuner', action: () => openTuner() },
+  { icon: '📊', label: 'Spectrum & waveform', action: () => openScope() },
+  { icon: '🧊', label: 'CPU & freeze tracks', action: () => openLoad() },
   { icon: '⚙️', label: 'Settings', action: () => openSettings() },
   { icon: '❓', label: 'Help & shortcuts', action: () => openHelp(current ? current.id : 'arrange') },
   { icon: '⭐', label: 'About & credits', action: () => openAbout() },
@@ -188,9 +204,37 @@ function frame(now) {
     if (txt !== lastPosText) { els.pos.textContent = txt; lastPosText = txt; }
     els.time.textContent = fmtTime(sec, 1);
     if (current && current.frame) current.frame(now);
+    if (now - lastCpu > 500) { lastCpu = now; updateCpu(); }
   }
   requestAnimationFrame(frame);
 }
+let lastCpu = 0;
+const cpuFill = $('#cpuFill'), cpuTxt = $('#cpuTxt'), cpuBtn = $('#cpuBtn');
+cpuBtn.onclick = () => openLoad();
+function updateCpu() {
+  if (!svc.loadMeter && engine.ctx) svc.loadMeter = createLoadMeter(engine, transport);
+  if (!svc.loadMeter) return;
+  const r = svc.loadMeter.read(app.project);
+  const pc = r.measured ? Math.round(Math.max(r.measured.average, r.percent / 100) * 100) : r.percent;
+  cpuFill.style.width = pc + '%';
+  cpuBtn.classList.toggle('mid', pc >= 60 && pc < 85); cpuBtn.classList.toggle('high', pc >= 85);
+  cpuTxt.textContent = `${r.voices} v`;
+  cpuBtn.title = `Estimated load ${pc}% · ${r.voices} instrument voices · ${r.clips} clips. Tap for details and track freeze.`;
+}
+
+/* ---------- phone speaker check ---------- */
+const phoneBtn = $('#phoneBtn');
+svc.updatePhoneButtons = () => {
+  phoneBtn.classList.toggle('on', engine.phoneSpeaker); phoneBtn.setAttribute('aria-pressed', engine.phoneSpeaker);
+  const g = document.getElementById('phoneBtnGame'); if (g) g.classList.toggle('on', engine.phoneSpeaker);
+  const st = document.getElementById('phoneState'); if (st) st.textContent = engine.phoneSpeaker ? 'On' : 'Off';
+};
+phoneBtn.onclick = async () => {
+  await engine.init();
+  engine.setPhoneSpeaker(!engine.phoneSpeaker);
+  svc.updatePhoneButtons();
+  toast(engine.phoneSpeaker ? '📱 Phone speaker check on (monitoring only, exports are not affected)' : 'Phone speaker check off', { ms: 2500 });
+};
 
 /* ---------- audio unlock ("Tap to start audio") ---------- */
 const gate = $('#gate');
@@ -260,7 +304,7 @@ function openTemplates() {
         const p = buildTemplate(t.id);
         try { await projects.save(p); } catch (e) { toast(e.message, { type: 'error' }); }
         await openProject(p);
-        showView(t.id === 'empty' ? 'library' : 'keys');
+        showView(t.id === 'empty' ? 'library' : t.id === 'adaptive' ? 'game' : 'keys');
         if (t.id !== 'empty') toast(`"${t.name}" ready. Press ▶ to hear it, then play along in Keys.`, { ms: 4000 });
       } }, h('span', { class: 'ico' }, t.icon), h('strong', {}, t.name), h('small', {}, t.desc)))),
     ],
@@ -334,21 +378,36 @@ async function boot() {
   requestAnimationFrame(frame);
   document.body.classList.remove('booting');
 
-  if (!svc.settings.starterInstalled) {
-    const t = toast('Building your starter pack of sounds…', { ms: 120000 });
+  const STARTER = 2; // starter-pack version (v2 added ambience one-shots: bird, drip, thunder, creak)
+  if (!svc.settings.starterInstalled || (svc.settings.starterVersion || 1) < STARTER) {
+    const upgrade = svc.settings.starterInstalled;
+    const t = toast(upgrade ? 'Adding new starter sounds…' : 'Building your starter pack of sounds…', { ms: 120000 });
     try {
-      const n = await installStarterPack((i, total) => { t.firstChild.textContent = `Building your starter pack… ${i}/${total}`; });
-      svc.settings.starterInstalled = true; svc.saveSettings();
-      if (n) toast(`Added ${n} starter sounds to your Library (all made by Audio Lab, free to use).`, { type: 'ok', ms: 5000 });
+      const n = await installStarterPack((i, total) => { t.firstChild.textContent = `Building starter sounds… ${i}/${total}`; }, upgrade ? (svc.settings.starterVersion || 1) : 0);
+      svc.settings.starterInstalled = true; svc.settings.starterVersion = STARTER; svc.saveSettings();
+      if (n) toast(upgrade ? `Added ${n} new starter sounds (for the ambience builder).` : `Added ${n} starter sounds to your Library (all made by Audio Lab, free to use).`, { type: 'ok', ms: 5000 });
     } catch (e) {
       toast('Could not build the starter pack: ' + (e.message || e), { type: 'error', ms: 8000 });
     } finally { t.remove(); }
   }
-  if (firstRun) setTimeout(() => toast('Welcome! Tap a sound to hear it, then + to add it to your song.', { ms: 6000 }), 800);
+  if (firstRun) setTimeout(() => toast('Welcome! Tap a sound to hear it, then + to add it to your song. New here? Try ☰ → Tutorial.', { ms: 6000 }), 800);
   requestPersist();
+  pickUpHandoff();
+  window.addEventListener('storage', e => { if (e.key === HANDOFF_IN && e.newValue) pickUpHandoff(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pickUpHandoff(); });
+  tutorial.render();
+  try { const n = await cleanupFreezes(await projects.all()); if (n) console.info(`Removed ${n} unused freeze renders`); } catch (e) { console.warn(e); }
+}
+
+/** Sounds sent from Sound Lab ("Send to Audio Lab") arrive through localStorage. */
+async function pickUpHandoff() {
+  try {
+    const got = await checkHandoff();
+    if (got.length) toast(`🔊 ${got.length === 1 ? `"${got[0].name}"` : got.length + ' sounds'} arrived from Sound Lab`, { type: 'ok', ms: 5000, action: { label: 'Show', fn: () => showView('library') } });
+  } catch (e) { toast('Could not import from Sound Lab: ' + (e.message || e), { type: 'warn', ms: 6000 }); }
 }
 
 boot().catch(e => { console.error(e); toast('Audio Lab failed to start: ' + (e.message || e), { type: 'error', ms: 15000 }); });
 
 // for automated tests / debugging in the console
-window.AudioLab = { app, engine, transport, samples, projects, views, saveNow: () => { dirty = true; return saveNow(); } };
+window.AudioLab = { app, engine, transport, samples, projects, views, svc, tutorial, saveNow: () => { dirty = true; return saveNow(); } };

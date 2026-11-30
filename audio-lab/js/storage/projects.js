@@ -14,7 +14,7 @@ export function newTrack(project, type = 'audio', name, instrument) {
     id: uid(), type, name: name || `${type === 'audio' ? 'Audio' : 'Track'} ${n + 1}`,
     color: TRACK_COLOURS[n % TRACK_COLOURS.length],
     volumeDb: 0, pan: 0, mute: false, solo: false, clips: [],
-    fx: [], sends: {}, automation: [], output: 'master',
+    fx: [], sends: {}, automation: [], output: 'master', layer: null, frozen: null,
   };
   if (type === 'instrument') t.instrument = instrument;
   return t;
@@ -34,6 +34,7 @@ export function newProject(name = 'My Song') {
     tracks: [],
     master: { volumeDb: 0, limiter: { on: true, ceilingDb: -1 }, fx: [], automation: [] },
     buses: [],
+    adaptive: { layers: [{ id: 'calm', name: 'Calm', color: '#2fd3a0' }, { id: 'tension', name: 'Tension', color: '#ffb547' }, { id: 'combat', name: 'Combat', color: '#ff6b8b' }], mode: 'stack' },
     loop: { on: false, start: 0, end: 16 },
     markers: [],
     playhead: 0,
@@ -54,8 +55,10 @@ export function normalizeProject(p) {
   out.markers = Array.isArray(p.markers) ? p.markers : [];
   out.buses = (Array.isArray(p.buses) ? p.buses : []).map(b => ({ volumeDb: 0, pan: 0, mute: false, solo: false, fx: [], automation: [], ...b }));
   out.master.fx = out.master.fx || []; out.master.automation = out.master.automation || [];
+  out.adaptive = { ...d.adaptive, ...(p.adaptive || {}) };
+  if (!Array.isArray(out.adaptive.layers) || !out.adaptive.layers.length) out.adaptive.layers = d.adaptive.layers;
   out.tracks = (Array.isArray(p.tracks) ? p.tracks : []).map((t, i) => ({
-    ...newTrack(null, t.type || 'audio'), color: TRACK_COLOURS[i % TRACK_COLOURS.length], fx: [], sends: {}, automation: [], output: 'master', ...t,
+    ...newTrack(null, t.type || 'audio'), color: TRACK_COLOURS[i % TRACK_COLOURS.length], fx: [], sends: {}, automation: [], output: 'master', layer: null, frozen: null, ...t,
     clips: (t.clips || []).map(c => (t.type === 'instrument'
       ? { offset: 0, loop: true, ...c, ...(c.kind === 'notes' ? { notes: c.notes || [], contentLength: c.contentLength || c.length } : {}) }
       : { gainDb: 0, fadeIn: 0, fadeOut: 0, rate: 1, offset: 0, phase: 0, loop: false, reverse: false, ...c })),
@@ -110,7 +113,9 @@ export async function exportKdlaudio(project) {
     const { blob, ...meta } = s;
     list.push({ ...meta, peaks: s.peaks ? { ...s.peaks, data: Array.from(s.peaks.data) } : null, data: await blobToBase64(blob) });
   }
-  const file = { kdlaudio: 1, kdl: 1, type: 'project', tool: 'audio-lab', exported: new Date().toISOString(), project, samples: list };
+  // frozen renders are temporary and not included: tracks come back unfrozen (their real clips and instruments are kept)
+  const proj = { ...project, tracks: project.tracks.map(t => ({ ...t, frozen: null })) };
+  const file = { kdlaudio: 1, kdl: 1, type: 'project', tool: 'audio-lab', exported: new Date().toISOString(), project: proj, samples: list };
   return new Blob([JSON.stringify(file)], { type: 'application/json' });
 }
 

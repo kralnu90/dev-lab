@@ -1,5 +1,5 @@
 // Effect units: EQ, compressor, reverb, delay, chorus, flanger, phaser, distortion, bitcrusher,
-// filter (with tempo-synced wobble), tremolo/auto-pan and limiter. Each has a parameter schema
+// filter (with tempo-synced wobble), tremolo/auto-pan, gate and limiter. Each has a parameter schema
 // (for the UI), presets and a bypass (on/off). "Make it sound like…" presets chain several effects.
 //
 // An effect def in a project: { id, type, on, params }. A unit: { input, output, set(params, env, skip),
@@ -237,6 +237,30 @@ export const FX = {
         },
         audioParams: { depth: { param: depth.gain, map: v => v * 0.5 } },
         dispose() { try { lfo.stop(); } catch (e) {} },
+      };
+    },
+  },
+  gate: {
+    label: 'Gate', icon: '🚪', desc: 'Silences the gaps: cuts hiss, room noise or drum spill when the sound is quiet.',
+    params: [
+      S('threshold', 'Threshold (opens above)', 'lin', -80, 0, { unit: 'dB', beginner: true, auto: true }),
+      S('release', 'Release (fade when closing)', 'log', 0.005, 2, { unit: 's', beginner: true }),
+      S('hold', 'Hold open', 'log', 0.001, 1, { unit: 's' }), S('attack', 'Attack (opening speed)', 'log', 0.0002, 0.1, { unit: 's' }),
+      S('range', 'Closed level', 'lin', -80, 0, { unit: 'dB' }),
+    ],
+    defaults: { threshold: -40, release: 0.12, hold: 0.05, attack: 0.002, range: -80 },
+    presets: { 'Clean up a recording': { threshold: -45, release: 0.15, hold: 0.08 }, 'Tight drums': { threshold: -30, release: 0.05, hold: 0.02 }, 'Gentle (reduce, not mute)': { threshold: -40, range: -12, release: 0.2 }, 'Choppy trance gate': { threshold: -20, release: 0.01, hold: 0.001, attack: 0.0005 } },
+    create(ctx) {
+      if (!hasWorklets(ctx)) { const g = ctx.createGain(); return { input: g, output: g, set() {}, audioParams: {}, unsupported: true }; }
+      const node = new AudioWorkletNode(ctx, 'kdl-gate', { outputChannelCount: [2] });
+      let open = 1;
+      node.port.onmessage = e => { open = e.data; };
+      const P = id => node.parameters.get(id);
+      return {
+        input: node, output: node,
+        set(p, env, skip) { if (!skip.has('threshold')) P('threshold').value = p.threshold; P('release').value = p.release; P('hold').value = p.hold; P('attack').value = p.attack; P('range').value = p.range; },
+        audioParams: { threshold: { param: P('threshold'), map: v => v } },
+        reduction: () => 20 * Math.log10(Math.max(1e-4, open)),
       };
     },
   },

@@ -24,7 +24,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
-| `audio-lab/` | Audio Lab – music & mixing | Phase 3 of 4: + recording, effects, sends, automation, loudness, audio editor |
+| `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
 
 ## How the repo is laid out
@@ -54,6 +54,7 @@ node audio-lab/tests/unit.test.mjs   # WAV encoder, undo, scheduler maths, limit
 node audio-lab/tests/e2e.cjs         # Phase 1 click-through in headless Chromium, desktop + phone layouts
 node audio-lab/tests/e2e-phase2.cjs  # Phase 2: template → drums → record with scale lock → quantise → export loop
 node audio-lab/tests/e2e-phase3.cjs  # Phase 3 (fake mic): record → edit → slice → reverb send → filter sweep → loudness export
+node audio-lab/tests/e2e-phase4.cjs  # Phase 4: Adaptive Battle → layer blend → export layer set + loop JSON, stems, regions, Opus, tools
 ```
 
 ## Commits

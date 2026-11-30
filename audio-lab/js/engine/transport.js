@@ -177,7 +177,7 @@ export class Transport {
 
   async _preload(p) {
     const jobs = [];
-    for (const t of p.tracks) for (const c of t.clips) if (c.sampleId) jobs.push(engine.getBuffer(c.sampleId, !!c.reverse).catch(e => console.warn(e)));
+    for (const t of p.tracks) for (const c of T.audioClipsOf(t)) if (c.sampleId) jobs.push(engine.getBuffer(c.sampleId, !!c.reverse).catch(e => console.warn(e)));
     jobs.push(engine.instruments.prepareAll().catch(e => console.warn(e)));
     await Promise.all(jobs);
   }
@@ -229,7 +229,7 @@ export class Transport {
     }
     const s = T.spb(p);
     for (const track of p.tracks) {
-      if (track.type !== 'instrument') continue;
+      if (track.type !== 'instrument' || T.isFrozen(track)) continue;
       const inst = engine.instruments.get(track.id);
       if (!inst) continue;
       for (const ev of collectNoteEvents(track, fromSong / s, toSong / s, cutSong / s)) {

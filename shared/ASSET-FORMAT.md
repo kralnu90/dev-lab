@@ -134,21 +134,53 @@ In IndexedDB the record also holds `blob` (the original file, e.g. the MP3 as im
 `{ "kdlaudio": 1, "kdl": 1, "type": "project", "tool": "audio-lab", "exported": "ISO date", "project": {…}, "samples": [ sample + "data" ] }`.
 Importing never overwrites: the project always comes in as a new copy; samples whose `id` already exists are skipped.
 
-### `stem` (planned, Phase 4)
+- **v0.5.0 additions:** `"instrument": { "kind": "fm" }` (2-operator FM synth); effect type `"gate"`;
+  track `"layer": "<layer id>" | null` (adaptive music layer; null = always on);
+  track `"frozen": { "sampleId", "start": 0, "length": beats, "hash", "at" } | null` (temporary render, dropped from `.kdlaudio`);
+  audio clips with takes may have `"comps": ["sampleId"]` (comped takes) and `"comp": { "takeIds": [], "segments": [{ "from": s, "to": s, "take": index }] }`;
+  project `"adaptive": { "layers": [{ "id": "calm", "name": "Calm", "color": "#2fd3a0" }, …], "mode": "stack" | "crossfade" }`.
 
-One WAV per track or group, plus a JSON listing them so the game can fade layers:
+### Multi-file exports (v0.5.0): stems, layer set, marker regions
+
+Audio Lab writes one **`track` asset** per export with `data.kind` saying which set it is; the audio files sit next to it
+(or in one `.zip` together with the JSON). Every file in a stem/layer set is exactly the same length in samples, so they can be
+started together and stay in sync. The master limiter is left out of stems/layers so they add up to the mix; one shared gain
+(`gainDb`) is applied to all of them, capped so they never clip when played together.
+
 ```json
-{ "kdl": 1, "type": "stem", "tool": "audio-lab", "name": "Battle Theme – drums",
-  "data": { "file": "battle-theme_drums_120bpm.wav", "trackIds": ["uuid"], "layer": "Combat",
-            "bpm": 120, "loop": { "startSample": 0, "endSample": 352800 }, "parent": "track asset id" } }
+{ "kdl": 1, "type": "track", "tool": "audio-lab", "name": "Adaptive Battle",
+  "data": { "kind": "layers", "bpm": 140, "timeSignature": [4, 4], "key": { "root": "A", "scale": "minor" },
+            "lengthSamples": 302400, "durationSec": 6.857143, "gainDb": -2.1,
+            "loop": { "startSample": 0, "endSample": 302400, "startSec": 0, "endSec": 6.857143, "seamless": true },
+            "layers": { "mode": "stack",
+                        "layers": [{ "id": "calm", "name": "Calm", "order": 0, "file": "adaptive-battle_loop_140bpm_calm.wav", "trackIds": ["uuid"], "tracks": ["Pad", "Bells"] }, …],
+                        "base": null, "howToBlend": "Start every file at the same moment and loop them together…" },
+            "stems": [{ "name": "Calm", "file": "…", "trackIds": [], "tracks": [], "layer": "Calm", "peakDbfs": -6.2 }],
+            "credits": { "text": "…", "markdown": "…", "count": 0 }, "project": { "id": "uuid", "name": "Adaptive Battle" } } }
 ```
+- `kind: "stems"`: same shape with `stems` (one per track, or per group bus with `"by": "groups"`) and no `layers`.
+- `kind: "regions"`: `regions: [{ "name": "Victory", "file": "…", "startBeat": 4, "endBeat": 8, "durationSec", "lengthSamples", "loop": null | { "startSample", "endSample" } }]`.
+- **Blending in a game (stack mode):** keep layer 0 at full volume and fade layer *k* in over intensity
+  `[(k−1)/(n−1), k/(n−1)]` with an equal-power curve (`sin(x·π/2)`). Crossfade mode: only neighbouring layers overlap.
+- **Compressed files:** `.ogg` = Opus in Ogg (48 kHz), written by Audio Lab's own Ogg writer from the browser's WebCodecs
+  encoder; loop exports carry `LOOPSTART=0` / `LOOPLENGTH=<samples at 48 kHz>` comment tags. Browsers without WebCodecs Opus
+  fall back to MediaRecorder (`.webm`/`.ogg`/`.m4a`, recorded in real time, length approximate). WAV stays the reference for perfect loops.
+- Variation sets add an `sfx` asset: `{ "variations": ["coin_var01.wav", …], "source": "Coin pickup", "settings": [{ "pitch": 1.2, "gainDb": -0.5, "filter": { "type": "lowpass", "freq": 9000 } }], "howToUse": "Pick one at random each time." }`.
 
-### Sound Lab → Audio Lab handoff (contract, draft; to be built in Phase 4)
+### Sound Lab ↔ Audio Lab handoff (v0.5.0: Audio Lab side built)
 
-Sound Lab exports `sfx` assets. Audio Lab will import them in two ways:
-1. **File:** the user picks a Sound Lab `.json` (`type: "sfx"`). If `data.audio` (base64 WAV) is present it is imported as-is;
-   otherwise `data.params` (synth parameters) are re-rendered by Sound Lab's renderer module.
-2. **"Send to Audio Lab" button:** the sending tool writes the asset to localStorage key `kdl:handoff:audio-lab`
-   (`{ "asset": { …sfx asset… }, "sent": "ISO date" }`). On open, Audio Lab imports it into the Library with
-   licence `Own work`, origin `sound-lab`, then deletes the key. The reverse direction uses `kdl:handoff:sound-lab`
-   with a `sample`-shaped asset. Keep payloads under ~3 MB (localStorage limit); larger audio should go via the file route.
+Sound Lab exports `sfx` assets. Audio Lab imports them in two ways:
+1. **File:** pick a Sound Lab `.json` (`type: "sfx"`) in Library → Import or Game → Import from Sound Lab (also drag & drop).
+   If `data.audio` (base64 WAV/OGG, optionally a `data:` URL) is present it is imported as-is; otherwise `data.params`
+   are rendered with the shared renderer **`shared/sfx-render.js`** (`renderSfx(params, sampleRate)` → mono Float32Array).
+2. **"Send to Audio Lab":** the sending tool writes `{ "asset": { …sfx asset… }, "sent": "ISO date" }` (or `{ "assets": [ … ] }`)
+   to localStorage key `kdl:handoff:audio-lab`. Audio Lab picks it up on start, when it becomes visible, and on the `storage`
+   event, imports it into the Library (licence `Own work`, source `Sound Lab`, origin `sound-lab`), then deletes the key.
+   The reverse direction uses `kdl:handoff:sound-lab` with a `sample` asset (`data.audio` base64 WAV, `mime`, `durationSec`,
+   `sampleRate`, `channels`, `licence`, `tags`); Audio Lab shows its "Send to Sound Lab" button once Sound Lab is marked ready.
+   Keep payloads under ~3 MB (localStorage limit); larger audio goes via the file route.
+
+**SFX synth parameters** (`data.params`, all optional): `wave` (`square|saw|triangle|sine|noise`), `freq` Hz, `freqEnd` Hz or null
+(slide), `slideCurve`, `duty` (0.05–0.95), `attack`/`sustain`/`decay` seconds, `punch` 0–1, `vibratoDepth` semitones,
+`vibratoRate` Hz, `arpAt` seconds + `arpSemitones`, `lowpass`/`highpass` Hz, `crush` 0–1, `volume` 0–1.
+Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab should use the same module so both tools sound identical.

@@ -114,9 +114,10 @@ export async function saveChannels(channels, sampleRate, meta) {
 }
 
 /** Generate the starter pack (in a worker when possible so the UI stays smooth). */
-export async function installStarterPack(onProgress) {
+/** sinceVersion: only add sounds introduced after that starter-pack version (so deleted old ones stay deleted). */
+export async function installStarterPack(onProgress, sinceVersion = 0) {
   const { CATALOGUE, STARTER_LICENCE } = await import('../../starter-pack/generate.js');
-  const todo = CATALOGUE.filter(e => !samples.has('starter-' + e.id));
+  const todo = CATALOGUE.filter(e => (e.since || 1) > sinceVersion && !samples.has('starter-' + e.id));
   if (!todo.length) return 0;
   const results = await renderInWorker(todo.map(e => e.id), onProgress).catch(async () => {
     const { renderStarter } = await import('../../starter-pack/generate.js');

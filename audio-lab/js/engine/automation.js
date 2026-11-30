@@ -38,11 +38,13 @@ export function automatableTargets(owner, isMaster = false) {
 }
 
 export const activeLanes = owner => (owner.automation || []).filter(l => l.on !== false && l.points && l.points.length);
+/** Lanes the live graph plays: a frozen track has its pan and effects baked in, so only volume stays live. */
+const playLanes = owner => activeLanes(owner).filter(l => !(owner.frozen && owner.frozen.sampleId) || l.target === 'volume');
 
 /** Keys of automated targets: used so the mixer doesn't fight the automation. */
 export function automatedKeys(project) {
   const keys = new Set();
-  const add = (id, o) => { for (const l of activeLanes(o)) keys.add(id + '|' + l.target); };
+  const add = (id, o) => { for (const l of playLanes(o)) keys.add(id + '|' + l.target); };
   for (const t of project.tracks) add(t.id, t);
   for (const b of project.buses || []) add(b.id, b);
   add('master', project.master);
@@ -52,7 +54,7 @@ export function automatedKeys(project) {
 /** All owners with lanes: [{ id, owner, lanes }]. */
 function owners(project) {
   const out = [];
-  for (const t of project.tracks) { const l = activeLanes(t); if (l.length) out.push({ id: t.id, owner: t, lanes: l }); }
+  for (const t of project.tracks) { const l = playLanes(t); if (l.length) out.push({ id: t.id, owner: t, lanes: l }); }
   for (const b of project.buses || []) { const l = activeLanes(b); if (l.length) out.push({ id: b.id, owner: b, lanes: l }); }
   const lm = activeLanes(project.master); if (lm.length) out.push({ id: 'master', owner: project.master, lanes: lm });
   return out;

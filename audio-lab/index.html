@@ -30,10 +30,12 @@
     <div class="pos" aria-live="off"><span id="tPos">1.1.1</span><small id="tTime">0:00.0</small></div>
   </div>
   <div class="hdr-right">
+    <button class="cpu-pill" id="cpuBtn" title="Estimated CPU load and voices. Tap for details and track freeze." aria-label="CPU and voices"><span class="cpu-bar"><span class="cpu-fill" id="cpuFill"></span></span><span class="cpu-txt" id="cpuTxt">0 v</span></button>
+    <button class="icon-btn phone-btn" id="phoneBtn" aria-label="Phone speaker check" aria-pressed="false" title="Phone speaker check: hear the mix like a small phone speaker (monitoring only)">📱</button>
     <button class="icon-btn install-btn hidden" id="installBtn" title="Install Audio Lab as an app">📲<span class="lbl"> Install</span></button>
     <button class="icon-btn" id="undoBtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
     <button class="icon-btn" id="redoBtn" aria-label="Redo" title="Redo (Shift+Ctrl+Z)" disabled>↷</button>
-    <button class="icon-btn export-btn" id="exportBtn" title="Export WAV">⤓<span class="lbl"> Export</span></button>
+    <button class="icon-btn export-btn" id="exportBtn" title="Export (WAV, stems, layers, Opus)">⤓<span class="lbl"> Export</span></button>
     <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
   </div>
 </header>
@@ -45,6 +47,7 @@
     <button data-view="keys"><span class="ni">🎹</span><span class="nl">Keys</span></button>
     <button data-view="mixer"><span class="ni">🎚️</span><span class="nl">Mixer</span></button>
     <button data-view="record"><span class="ni">🎙️</span><span class="nl">Record</span></button>
+    <button data-view="game"><span class="ni">🎮</span><span class="nl">Game</span></button>
   </nav>
   <div class="al-main">
     <div class="rotate-hint hidden" id="rotateHint"><span>↻ Turn your phone sideways for the best experience</span><button class="icon-btn" aria-label="Dismiss">✕</button></div>

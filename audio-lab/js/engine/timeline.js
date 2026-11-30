@@ -23,12 +23,23 @@ export function clipSec(project, clip) {
   return { start: clip.start * s, end: (clip.start + clip.length) * s, len: clip.length * s };
 }
 
+/** A frozen track plays one rendered audio clip instead of its own clips/instrument. */
+export const isFrozen = track => !!(track && track.frozen && track.frozen.sampleId);
+export function frozenClip(track) {
+  const f = track.frozen;
+  return { id: 'frozen-' + track.id, sampleId: f.sampleId, start: f.start || 0, length: f.length, offset: 0, phase: 0, gainDb: 0, fadeIn: 0, fadeOut: 0, rate: 1, loop: false, reverse: false, frozen: true };
+}
+/** The audio clips a track plays (its own clips, or the frozen render). Instrument tracks have none unless frozen. */
+export function audioClipsOf(track) {
+  if (isFrozen(track)) return [frozenClip(track)];
+  return track.type === 'audio' ? track.clips : [];
+}
+
 /** Clips whose start lies in [fromSec, toSec). */
 export function clipsStartingIn(project, fromSec, toSec) {
   const out = [];
   for (const track of project.tracks) {
-    if (track.type !== 'audio') continue;
-    for (const clip of track.clips) {
+    for (const clip of audioClipsOf(track)) {
       const { start } = clipSec(project, clip);
       if (start >= fromSec - 1e-9 && start < toSec - 1e-9) out.push({ track, clip, start });
     }
@@ -40,8 +51,7 @@ export function clipsStartingIn(project, fromSec, toSec) {
 export function clipsActiveAt(project, sec) {
   const out = [];
   for (const track of project.tracks) {
-    if (track.type !== 'audio') continue;
-    for (const clip of track.clips) {
+    for (const clip of audioClipsOf(track)) {
       const { start, end } = clipSec(project, clip);
       if (start < sec - 1e-9 && end > sec + 1e-9) out.push({ track, clip, start });
     }

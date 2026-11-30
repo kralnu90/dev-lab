@@ -90,7 +90,7 @@ export function openFxRack(ownerId) {
     menuSheet('Add an effect', Object.entries(FX).map(([type, def]) => ({
       icon: def.icon, label: def.label, hint: def.desc,
       action: () => { const f = newFx(type); edit('Add ' + def.label, o => { o.fx = (o.fx || []).concat([f]); }); render(); openFxEditor(ownerId, f.id, render); },
-    })).concat([{ icon: '🚪', label: 'Gate', hint: 'Coming in Phase 4', disabled: true }]));
+    })));
   }
   function soundsLikeMenu() {
     menuSheet('Make it sound like…', SOUNDS_LIKE.map(sl => ({
@@ -135,7 +135,8 @@ export function openFxEditor(ownerId, fxId, onChange) {
       r.addEventListener('dblclick', () => { app.edit(sp.label, q => { find(q).params[sp.id] = def.defaults[sp.id]; }, 'mix'); render(); });
       return h('div', { class: 'row' }, h('label', {}, sp.label, sp.auto ? h('small', { class: 'dim' }, ' · can automate') : null), r, out);
     };
-    const gr = def.label === 'Compressor' ? h('div', { class: 'gr-row' }, h('span', { class: 'small' }, 'Squashing'), h('div', { class: 'gr-bar' }, h('div', { class: 'gr-bar-fill' })), h('span', { class: 'small val gr-val' }, '0 dB')) : null;
+    const isGate = f.type === 'gate', grScale = isGate ? 60 : 20;
+    const gr = def.label === 'Compressor' || isGate ? h('div', { class: 'gr-row' }, h('span', { class: 'small' }, isGate ? 'Closed by' : 'Squashing'), h('div', { class: 'gr-bar' }, h('div', { class: 'gr-bar-fill' })), h('span', { class: 'small val gr-val' }, '0 dB')) : null;
     body.replaceChildren(...[
       h('p', { class: 'small' }, def.desc),
       unit && unit.unsupported ? h('p', { class: 'warn small' }, 'This browser cannot run this effect (it needs AudioWorklet), so it is bypassed.') : null,
@@ -154,7 +155,7 @@ export function openFxEditor(ownerId, fxId, onChange) {
       const u = engine.graph && engine.graph.fxUnit(ownerId, fxId);
       const red = u && u.reduction ? Math.abs(u.reduction()) : 0;
       const fill = body.querySelector('.gr-bar-fill'), val = body.querySelector('.gr-val');
-      if (fill) fill.style.width = Math.min(100, red / 20 * 100) + '%';
+      if (fill) fill.style.width = Math.min(100, red / grScale * 100) + '%';
       if (val) val.textContent = '−' + red.toFixed(1) + ' dB';
     }, 80);
   }

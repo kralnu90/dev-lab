@@ -69,17 +69,27 @@ const HELP = {
       'Recordings stay on this device. Nothing is uploaded.',
     ],
   },
+  game: {
+    title: 'Game audio help',
+    tips: [
+      'Adaptive layers: put each track in a layer (Calm, Tension, Combat…) or leave it "Always on". Press ▶ Play loop and move Intensity to hear how the game would blend them.',
+      'Stack mode adds layers as things get tense; Crossfade plays one at a time. Export the layer set to get one WAV per layer, all the same length, plus a JSON for your game code.',
+      'Stems: one file per track or group bus. Batch export: every marker region as its own file (great for a set of jingles).',
+      '🎲 Variations makes several slightly different copies of a sound effect. 🌲 Ambience builds a long seamless background loop with random birds, drips or thunder.',
+      '📱 Phone speaker check lets you hear the mix like a small phone speaker. 🧊 Freeze heavy tracks if playback stutters on your phone.',
+    ],
+  },
 };
 
 export function openHelp(viewId) {
   const hlp = HELP[viewId] || HELP.arrange;
-  sheet({
+  const s = sheet({
     title: hlp.title,
     body: [
       h('ol', { class: 'help-list' }, hlp.tips.map(t => h('li', {}, t))),
       h('div', { class: 'btn-row left' },
         h('button', { class: 'btn ghost', onclick: () => openWhereToFind() }, '🔎 Where to find CC0 sounds'),
-        h('button', { class: 'btn ghost', onclick: () => toast('The step-by-step tutorial arrives with the instruments, so it can teach the whole flow (beat → bassline → record → mix → export).', { ms: 6000 }) }, '🎓 Tutorial')),
+        h('button', { class: 'btn ghost', onclick: () => { s.close(); svc.startTutorial && svc.startTutorial(); } }, '🎓 Tutorial')),
       h('h3', {}, 'Keyboard shortcuts'),
       h('table', { class: 'shortcuts' }, SHORTCUTS.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, v)))),
     ],
