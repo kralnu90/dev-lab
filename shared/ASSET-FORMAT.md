@@ -32,3 +32,97 @@ Rules:
 - Use `KDL.makeAsset(type, name, data)` from `shared/lab.js` to build the wrapper.
 
 This is a draft; fill in each `data` shape properly as each tool is built.
+
+---
+
+## Audio Lab data shapes (v1)
+
+Audio Lab keeps audio in IndexedDB (`kdl-audio-lab` database, stores `samples`, `projects`, `recordings`, `presets`)
+and refers to audio **by sample id**, so projects stay small and editable until export.
+All times in projects are in **beats** (one count of the time signature); offsets inside audio files are in **seconds**.
+
+### `track` (exported next to every WAV, made with `KDL.makeAsset('track', name, data, { tool: 'audio-lab' })`)
+
+```json
+{
+  "kdl": 1, "type": "track", "tool": "audio-lab", "name": "Battle Theme", "id": "uuid", "created": "ISO date",
+  "data": {
+    "file": "battle-theme_loop_120bpm.wav",
+    "format": { "container": "wav", "bitDepth": 16, "sampleRate": 44100, "channels": 2 },
+    "bpm": 120, "timeSignature": [4, 4], "key": { "root": "C", "scale": "major" },
+    "durationSec": 8.0, "lengthSamples": 352800,
+    "range": { "kind": "loop", "startBeat": 0, "endBeat": 16 },
+    "loop": { "startSample": 0, "endSample": 352800, "startSec": 0, "endSec": 8.0, "seamless": true },
+    "markers": [{ "name": "Intro", "beat": 0, "sec": 0 }],
+    "layers": [],
+    "peakDbfs": -1.2,
+    "credits": { "text": "…", "markdown": "…", "count": 2 },
+    "project": { "id": "uuid", "name": "Battle Theme" }
+  }
+}
+```
+- `loop` is `null` for non-loop exports. Loop WAVs also carry a standard RIFF `smpl` chunk with the same loop points.
+- `layers` is filled by adaptive-layer exports (Phase 4): `[{ "name": "Combat", "file": "…_combat.wav", "trackIds": [] }]`.
+- Game code: play the WAV, loop from `loop.startSample` to `loop.endSample`, use `bpm`/`markers` to sync events.
+
+### `sample` (a Library entry; exported inside `.kdlaudio` files)
+
+```json
+{
+  "id": "uuid", "name": "Kick", "mime": "audio/wav",
+  "duration": 0.55, "sampleRate": 44100, "channels": 1,
+  "bpm": 120, "bpmSource": "estimate | manual | known | null",
+  "tags": ["drums"], "favourite": false,
+  "licence": { "source": "Freesound", "author": "someone", "licence": "CC0 | CC-BY | Own work | Own recording | Other | Kralnu original (generated)", "url": "", "notes": "" },
+  "peaks": { "spp": 256, "sampleRate": 44100, "data": "Int8Array of min,max pairs" },
+  "origin": "import | starter | recording | bounce | sound-lab",
+  "created": 1700000000000, "modified": 1700000000000
+}
+```
+In IndexedDB the record also holds `blob` (the original file, e.g. the MP3 as imported). In `.kdlaudio` files `blob` is replaced by `data` (base64) and `peaks.data` is a plain array.
+
+### `project` (an Audio Lab song)
+
+```json
+{
+  "kind": "audio-lab-project", "format": 1, "id": "uuid", "name": "My Song",
+  "bpm": 120, "timeSig": [4, 4], "key": { "root": "C", "scale": "major" },
+  "tracks": [{
+    "id": "uuid", "type": "audio", "name": "Drums", "color": "#7c5cff",
+    "volumeDb": 0, "pan": 0, "mute": false, "solo": false,
+    "clips": [{ "id": "uuid", "sampleId": "uuid", "start": 0, "length": 8,
+                "offset": 0, "phase": 0, "gainDb": 0, "fadeIn": 0, "fadeOut": 0.5,
+                "rate": 1, "loop": false, "reverse": false, "name": null }]
+  }],
+  "master": { "volumeDb": 0, "limiter": { "on": true, "ceilingDb": -1 } },
+  "loop": { "on": true, "start": 0, "end": 16 },
+  "markers": [{ "id": "uuid", "name": "Loop A", "beat": 16 }],
+  "view": { "pxPerBeat": 40, "scrollX": 0, "snap": true, "grid": "auto" }
+}
+```
+- Clip `start`/`length`/`fadeIn`/`fadeOut` are beats. `offset` is where in the file playback starts (seconds).
+  Looped clips repeat the file from `offset` to its end; `phase` (seconds) is where in that loop the clip begins.
+- Track `type` will also be `"instrument"` (note clips: `{ notes: [{ pitch, start, length, velocity }] }`) and `"bus"` in later phases.
+
+**`.kdlaudio` file** = one JSON file for moving a song between devices:
+`{ "kdlaudio": 1, "kdl": 1, "type": "project", "tool": "audio-lab", "exported": "ISO date", "project": {…}, "samples": [ sample + "data" ] }`.
+Importing never overwrites: the project always comes in as a new copy; samples whose `id` already exists are skipped.
+
+### `stem` (planned, Phase 4)
+
+One WAV per track or group, plus a JSON listing them so the game can fade layers:
+```json
+{ "kdl": 1, "type": "stem", "tool": "audio-lab", "name": "Battle Theme – drums",
+  "data": { "file": "battle-theme_drums_120bpm.wav", "trackIds": ["uuid"], "layer": "Combat",
+            "bpm": 120, "loop": { "startSample": 0, "endSample": 352800 }, "parent": "track asset id" } }
+```
+
+### Sound Lab → Audio Lab handoff (contract, draft; to be built in Phase 4)
+
+Sound Lab exports `sfx` assets. Audio Lab will import them in two ways:
+1. **File:** the user picks a Sound Lab `.json` (`type: "sfx"`). If `data.audio` (base64 WAV) is present it is imported as-is;
+   otherwise `data.params` (synth parameters) are re-rendered by Sound Lab's renderer module.
+2. **"Send to Audio Lab" button:** the sending tool writes the asset to localStorage key `kdl:handoff:audio-lab`
+   (`{ "asset": { …sfx asset… }, "sent": "ISO date" }`). On open, Audio Lab imports it into the Library with
+   licence `Own work`, origin `sound-lab`, then deletes the key. The reverse direction uses `kdl:handoff:sound-lab`
+   with a `sample`-shaped asset. Keep payloads under ~3 MB (localStorage limit); larger audio should go via the file route.

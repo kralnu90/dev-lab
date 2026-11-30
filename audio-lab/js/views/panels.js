@@ -1,0 +1,180 @@
+// Settings, About/Credits, Help, Tempo panels, plus the honest "coming soon" Keys and Record views.
+
+import { h, sheet, toast, twoTap } from '../ui.js';
+import { app } from '../state.js';
+import { svc } from '../services.js';
+import { engine } from '../engine/audio.js';
+import { db } from '../storage/db.js';
+import { openWhereToFind } from './library.js';
+
+export const SHORTCUTS = [
+  ['Space', 'Play / stop'], ['Home', 'Back to start'], ['L', 'Loop on/off'], ['M', 'Metronome on/off'],
+  ['Ctrl/Cmd + Z', 'Undo'], ['Shift + Ctrl/Cmd + Z', 'Redo'], ['Ctrl/Cmd + D', 'Duplicate selected clips'],
+  ['Delete / Backspace', 'Delete selected clips'], ['S', 'Split clip at playhead'], ['+ / −', 'Zoom in / out'],
+  ['Shift + click', 'Select several clips'], ['Ctrl + mouse wheel', 'Zoom the timeline'],
+  ['R', 'Record (arrives with the Recorder)'], ['Q', 'Quantise (arrives with the piano roll)'],
+  ['A–K / W–U, Z / X', 'Piano keys, octave down/up (arrive with Keys)'],
+];
+
+const HELP = {
+  library: {
+    title: 'Library help',
+    tips: [
+      'Tap a sound to hear it. Tap again to stop. The ★ marks favourites.',
+      'Import WAV, MP3, OGG, FLAC or M4A files with Import, or drag them onto the page on a computer.',
+      'Fill in where each sound came from when you import. The Credits button then writes your game credits for you.',
+      'Green badge = free to use (CC0 or your own). Yellow = needs credit (CC-BY). Red = check the licence before using it.',
+      'Tap + on a sound to drop it on the selected track at the playhead.',
+    ],
+  },
+  arrange: {
+    title: 'Arrange help',
+    tips: [
+      'Tap 🎵 Add sound (or + on a track) to place a sound at the playhead. Drag clips to move them, even onto another track.',
+      'Drag a clip\'s left or right edge to trim it. Drag the small squares at the top corners to fade in or out.',
+      'Drag across the top strip of the ruler to set a loop region; tap it to turn looping on or off. Tap the lower ruler to move the playhead.',
+      'Long-press a clip (or right-click) for more: split, repeat, loop, reverse. Pinch, or use − / +, to zoom.',
+      'Snap keeps clips on the beat. Turn it off for free placement.',
+    ],
+  },
+  mixer: {
+    title: 'Mixer help',
+    tips: [
+      'Each track has a volume fader (in dB), pan (left/right), Mute (M) and Solo (S). Solo plays only the soloed tracks.',
+      'Aim for the master meter to peak around −6 to −3 dB. Red at the top means a clip was too loud.',
+      'The master limiter is on by default. It catches loud peaks so exports never distort.',
+      'Double-tap a fader or pan control to reset it.',
+      'Loudness (LUFS) metering, effects and sends are coming in a later update.',
+    ],
+  },
+  keys: { title: 'Keys help', tips: ['The piano, piano roll and instruments arrive in the next update (Phase 2).'] },
+  record: { title: 'Record help', tips: ['Microphone recording and quick sample capture arrive in Phase 3.'] },
+};
+
+export function openHelp(viewId) {
+  const hlp = HELP[viewId] || HELP.arrange;
+  sheet({
+    title: hlp.title,
+    body: [
+      h('ol', { class: 'help-list' }, hlp.tips.map(t => h('li', {}, t))),
+      h('div', { class: 'btn-row left' },
+        h('button', { class: 'btn ghost', onclick: () => openWhereToFind() }, '🔎 Where to find CC0 sounds'),
+        h('button', { class: 'btn ghost', onclick: () => toast('The step-by-step tutorial arrives with the instruments, so it can teach the whole flow (beat → bassline → record → mix → export).', { ms: 6000 }) }, '🎓 Tutorial')),
+      h('h3', {}, 'Keyboard shortcuts'),
+      h('table', { class: 'shortcuts' }, SHORTCUTS.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, v)))),
+    ],
+  });
+}
+
+export function openSettings() {
+  const S = svc.settings;
+  const lab = window.KDL ? KDL.getSettings() : { previewVolume: 0.8 };
+  const range = (label, value, onInput, hint) => {
+    const inp = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value, 'aria-label': label });
+    inp.oninput = () => onInput(+inp.value);
+    return h('div', { class: 'row' }, h('label', {}, label, hint ? h('small', { class: 'dim block' }, hint) : null), inp);
+  };
+  const select = (label, value, options, onChange) => {
+    const sel = h('select', { class: 'field compact', 'aria-label': label }, options.map(([v, l]) => h('option', { value: v }, l)));
+    sel.value = value; sel.onchange = () => onChange(sel.value);
+    return h('div', { class: 'row' }, h('label', {}, label), sel);
+  };
+  const toggle = (label, value, onChange, hint) => {
+    const c = h('input', { type: 'checkbox', checked: value });
+    c.onchange = () => onChange(c.checked);
+    return h('div', { class: 'row' }, h('label', {}, label, hint ? h('small', { class: 'dim block' }, hint) : null), c);
+  };
+  const apply = () => { svc.saveSettings(); engine.setVolumes({ master: S.masterVolume, metronome: S.metronomeVolume, preview: (window.KDL ? KDL.getSettings().previewVolume : 0.8) }); };
+  const resetBtn = h('button', { class: 'btn danger' });
+  twoTap(resetBtn, 'Reset', 'Tap again to erase', async () => {
+    try {
+      svc.transport.stop();
+      await db.clearAll();
+      KDL.store('audio-lab').clearAll();
+      toast('Audio Lab data erased. Reloading…');
+      setTimeout(() => location.reload(), 600);
+    } catch (e) { toast('Reset failed: ' + e.message, { type: 'error' }); }
+  });
+  sheet({
+    title: 'Settings',
+    body: [
+      range('Master volume', S.masterVolume, v => { S.masterVolume = v; apply(); }, 'How loud Audio Lab plays on this device. Does not change exports.'),
+      range('Metronome volume', S.metronomeVolume, v => { S.metronomeVolume = v; apply(); }),
+      select('Metronome sound', S.metronomeSound, [['beep', 'Beep'], ['wood', 'Woodblock'], ['tick', 'Tick']], v => { S.metronomeSound = v; apply(); }),
+      range('Preview volume', lab.previewVolume, v => { const l = KDL.getSettings(); l.previewVolume = v; KDL.saveSettings(l); apply(); }, 'Shared with the whole lab'),
+      toggle('Sync previews to song tempo', !!S.syncPreview, v => { S.syncPreview = v; apply(); }, 'Loops with a known BPM play at the song\'s speed (pitch changes too)'),
+      select('Mode', S.mode, [['beginner', 'Beginner'], ['advanced', 'Advanced']], v => { S.mode = v; apply(); app.emit('selection'); }),
+      h('div', { class: 'row' }, h('label', {}, 'Latency offset & input device', h('small', { class: 'dim block' }, 'These arrive with the Recorder (Phase 3).'))),
+      h('div', { class: 'row' }, h('label', {}, 'Theme', h('small', { class: 'dim block' }, 'Follows the Dev Lab theme.'))),
+      h('div', { class: 'row' }, h('label', {}, 'Reset Audio Lab data', h('small', { class: 'dim block' }, 'Deletes every song, sound and setting in Audio Lab on this device. Export anything you want to keep first.')), resetBtn),
+    ],
+  });
+}
+
+export function openAbout() {
+  sheet({
+    title: 'About Audio Lab',
+    body: [
+      h('p', {}, h('strong', {}, 'Audio Lab'), ` v${window.KDL ? KDL.VERSION : ''} · part of the Kralnu Dev Lab`),
+      h('p', {}, 'Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.'),
+      h('p', {}, h('strong', {}, 'Kralnu Games'), h('br'), h('a', { href: 'https://kralnugames.com', target: '_blank', rel: 'noopener' }, 'kralnugames.com'), h('br'), 'hello@kralnugames.com'),
+      h('h3', {}, 'Sounds and libraries'),
+      h('p', {}, 'Starter pack: every sound is synthesised from scratch by Audio Lab itself (Kralnu original, CC0). No third-party audio is bundled.'),
+      h('p', {}, 'Third-party code: none. Audio Lab uses only the browser\'s built-in Web Audio API.'),
+      h('h3', {}, 'Privacy'),
+      h('p', {}, 'Your songs, sounds and recordings stay on this device. Audio Lab never uploads anything.'),
+      h('p', {}, 'Free forever, no ads. If you enjoy it you can ', h('a', { href: 'https://ko-fi.com/kralnu90', target: '_blank', rel: 'noopener' }, 'support Kralnu Games on Ko-fi'), '.'),
+    ],
+  });
+}
+
+/** Tempo & time signature panel with tap tempo. */
+export function openTempo() {
+  const p = app.project;
+  const bpm = h('input', { class: 'field big-num', type: 'number', min: 20, max: 300, step: 0.1, value: p.bpm, 'aria-label': 'BPM' });
+  const sig = h('select', { class: 'field compact', 'aria-label': 'Time signature' }, [[2, 4], [3, 4], [4, 4], [5, 4], [6, 8], [7, 8]].map(([a, b]) => h('option', { value: a + '/' + b }, a + '/' + b)));
+  sig.value = p.timeSig.join('/');
+  const taps = [];
+  const tapBtn = h('button', { class: 'btn big tap', onclick: () => {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
+    taps.push(now); if (taps.length > 8) taps.shift();
+    if (taps.length >= 2) {
+      const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+      bpm.value = Math.round(60000 / avg * 10) / 10; commit();
+    }
+    tapBtn.textContent = taps.length < 2 ? 'Keep tapping…' : `TAP (${taps.length})`;
+  } }, 'TAP');
+  const commit = () => {
+    const v = Math.min(300, Math.max(20, parseFloat(bpm.value) || p.bpm));
+    const [a, b] = sig.value.split('/').map(Number);
+    app.edit('Tempo', q => { q.bpm = v; q.timeSig = [a, b]; });
+  };
+  bpm.onchange = commit; sig.onchange = commit;
+  const nudge = d => { bpm.value = Math.min(300, Math.max(20, (parseFloat(bpm.value) || p.bpm) + d)); commit(); };
+  sheet({
+    title: 'Tempo',
+    body: [
+      h('div', { class: 'tempo-row' },
+        h('button', { class: 'btn ghost', onclick: () => nudge(-1) }, '−'), bpm, h('button', { class: 'btn ghost', onclick: () => nudge(1) }, '+'), h('span', {}, 'BPM')),
+      tapBtn,
+      h('p', { class: 'small' }, 'Tap the button in time with the music to find its tempo. Between 20 and 300 BPM.'),
+      h('div', { class: 'row' }, h('label', {}, 'Time signature'), sig),
+      h('p', { class: 'small' }, 'Changing tempo keeps clips on the same bars and beats. Audio is not time-stretched, so long loops recorded at another tempo will drift. Use a clip\'s Speed (Advanced mode) or the "Sync previews" setting to match.'),
+      h('p', { class: 'small dim' }, `Handy: at ${p.bpm} BPM one beat lasts ${(60000 / p.bpm).toFixed(0)} ms, an eighth note ${(30000 / p.bpm).toFixed(0)} ms.`),
+    ],
+  });
+}
+
+/** Honest placeholder views for features arriving in later phases. */
+export function createComingView(id, icon, title, phase, items) {
+  const el = h('section', { class: 'view coming-view', 'aria-label': title },
+    h('div', { class: 'coming' },
+      h('div', { class: 'big' }, icon),
+      h('h2', {}, title),
+      h('span', { class: 'badge' }, `Arrives in ${phase}`),
+      h('p', {}, 'This part of Audio Lab is not built yet. Here is what it will do:'),
+      h('ul', {}, items.map(i => h('li', {}, i))),
+      h('p', { class: 'small dim' }, 'Meanwhile you can import sounds in the Library, arrange them, mix and export.')));
+  return { id, el, show() {} };
+}

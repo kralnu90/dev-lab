@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -9,7 +9,7 @@
     { id: 'studio-art',      icon: '🖌️', name: 'Studio Art',      sub: 'Painting & concept art', ready: false },
     { id: 'tileset-creator', icon: '🧱', name: 'Tileset Creator', sub: 'Tiles & tilemaps',       ready: false },
     { id: 'sound-lab',       icon: '🔊', name: 'Sound Lab',       sub: 'SFX & simple loops',     ready: false },
-    { id: 'audio-lab',       icon: '🎚️', name: 'Audio Lab',       sub: 'Music & mixing',         ready: false },
+    { id: 'audio-lab',       icon: '🎚️', name: 'Audio Lab',       sub: 'Music & mixing',         ready: true  },
     { id: 'storyboard',      icon: '🎬', name: 'Storyboard',      sub: 'Scenes & cutscenes',     ready: false },
   ];
 

@@ -1,0 +1,31 @@
+{
+  "pack": "Kralnu Audio Lab starter pack",
+  "approach": "Procedurally generated. Every sound is synthesised from scratch in the browser by starter-pack/generate.js on first launch, then saved to the Library as WAV. No downloaded, recorded or third-party audio is bundled.",
+  "licence": "CC0 1.0 Universal (public domain dedication)",
+  "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "author": "Kralnu Games",
+  "creditRequired": false,
+  "markedInLibraryAs": "Kralnu original (generated)",
+  "files": [
+    { "id": "kick", "name": "Kick" },
+    { "id": "snare", "name": "Snare" },
+    { "id": "clap", "name": "Clap" },
+    { "id": "hat-closed", "name": "Hi-hat closed" },
+    { "id": "hat-open", "name": "Hi-hat open" },
+    { "id": "tom-low", "name": "Tom low" },
+    { "id": "tom-high", "name": "Tom high" },
+    { "id": "rim", "name": "Rimshot" },
+    { "id": "crash", "name": "Crash cymbal" },
+    { "id": "riser", "name": "Riser (4 s)" },
+    { "id": "impact", "name": "Impact boom" },
+    { "id": "downlifter", "name": "Downlifter" },
+    { "id": "coin", "name": "Coin pickup" },
+    { "id": "ui-click", "name": "UI click" },
+    { "id": "drum-loop-120", "name": "Drum loop 120" },
+    { "id": "bass-loop-120", "name": "Bass loop 120 (A minor)" },
+    { "id": "pad-loop-120", "name": "Pad loop 120 (Am F C G)" },
+    { "id": "arp-loop-120", "name": "Chip arp loop 120" },
+    { "id": "wind-bed", "name": "Wind ambience bed" },
+    { "id": "cave-bed", "name": "Cave drips ambience bed" }
+  ]
+}

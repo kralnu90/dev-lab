@@ -4,31 +4,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#12131a">
+<meta name="description" content="Audio Lab: make, arrange, mix and export game-ready audio in your browser.">
 <title>Audio Lab · Kralnu Dev Lab</title>
 <link rel="manifest" href="../manifest.json">
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="stylesheet" href="../shared/lab.css">
+<link rel="stylesheet" href="css/audio-lab.css">
 </head>
-<body>
-<header class="topbar">
-  <a class="icon-btn" href="../" style="display:flex;align-items:center;text-decoration:none;color:inherit" aria-label="Back to lab">←</a>
-  <h1>🎚️ Audio Lab</h1>
+<body class="al-app booting">
+<header class="al-header">
+  <div class="hdr-left">
+    <a class="icon-btn" href="../" aria-label="Back to the Dev Lab" title="Back to the Dev Lab">←</a>
+    <button class="proj-btn" id="projBtn" title="Projects"><span id="projName">Audio Lab</span><span class="save-state" id="saveState" title="Saved">✓</span><span class="caret">▾</span></button>
+  </div>
+  <div class="transport" role="toolbar" aria-label="Transport">
+    <button class="t-btn" id="tStart" aria-label="Back to start" title="Back to start (Home)">⏮</button>
+    <button class="t-btn play" id="tPlay" aria-label="Play" title="Play / stop (Space)">▶</button>
+    <button class="t-btn rec" id="tRec" aria-label="Record" title="Record (coming in Phase 3)">●</button>
+    <button class="t-btn" id="tLoop" aria-label="Loop" aria-pressed="false" title="Loop on/off (L)">🔁</button>
+    <button class="t-btn" id="tMetro" aria-label="Metronome" aria-pressed="false" title="Metronome (M)">♩</button>
+    <button class="t-btn bpm" id="tBpm" title="Tempo and tap tempo">120 <small>BPM</small></button>
+    <div class="pos" aria-live="off"><span id="tPos">1.1.1</span><small id="tTime">0:00.0</small></div>
+  </div>
+  <div class="hdr-right">
+    <button class="icon-btn" id="undoBtn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+    <button class="icon-btn" id="redoBtn" aria-label="Redo" title="Redo (Shift+Ctrl+Z)" disabled>↷</button>
+    <button class="icon-btn export-btn" id="exportBtn" title="Export WAV">⤓<span class="lbl"> Export</span></button>
+    <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
+  </div>
 </header>
-<main class="placeholder">
-  <div class="ico">🎚️</div>
-  <h2>Audio Lab</h2>
-  <p>Music arranging and mixing.</p>
-  <span class="badge">Coming soon</span>
-  <p><strong>Planned:</strong></p>
-  <ul><li>Step sequencer / pattern grid</li><li>Instruments and tempo</li><li>Mix volumes and export WAV</li><li>Saves as a <code>track</code> asset</li></ul>
-</main>
+
+<div class="al-body">
+  <nav class="al-nav" id="nav" aria-label="Views">
+    <button data-view="library"><span class="ni">🎧</span><span class="nl">Library</span></button>
+    <button data-view="arrange"><span class="ni">🎞️</span><span class="nl">Arrange</span></button>
+    <button data-view="keys"><span class="ni">🎹</span><span class="nl">Keys</span></button>
+    <button data-view="mixer"><span class="ni">🎚️</span><span class="nl">Mixer</span></button>
+    <button data-view="record"><span class="ni">🎙️</span><span class="nl">Record</span></button>
+  </nav>
+  <div class="al-main">
+    <div class="rotate-hint hidden" id="rotateHint"><span>↻ Turn your phone sideways for the best experience</span><button class="icon-btn" aria-label="Dismiss">✕</button></div>
+    <main id="views" class="al-views"></main>
+  </div>
+</div>
+
+<div class="gate hidden" id="gate"><button class="btn">🔈 Tap to start audio</button></div>
 <div class="version" id="versionTag"></div>
+<noscript><p style="padding:20px">Audio Lab needs JavaScript turned on.</p></noscript>
+
 <script src="../shared/lab.js"></script>
-<script>
-  // Placeholder: the real tool replaces this page. Use KDL.store('audio-lab') for saves.
-  const save = KDL.store('audio-lab');
-  document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;
-  KDL.registerSW('../');
-</script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
