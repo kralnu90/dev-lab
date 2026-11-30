@@ -325,6 +325,85 @@ test('at least 30 presets, every one valid at macro extremes', () => {
   });
 }
 
+/* ---------- Phase 3: loudness, DSP, automation, reverb ---------- */
+const LD = await import('../js/util/loudness.js');
+const DS = await import('../js/util/dsp.js');
+const AU = await import('../js/engine/automation.js');
+const IR = await import('../js/engine/reverb-ir.js');
+const sine = (sec, f, a, sr = 48000) => Float32Array.from({ length: Math.round(sec * sr) }, (_, i) => a * Math.sin(2 * Math.PI * f * i / sr));
+test('LUFS: full-scale 997 Hz sine in one channel = −3.01 LUFS (BS.1770 reference)', () => {
+  const m = LD.measureLoudness([sine(5, 997, 1)], 48000);
+  near(m.integrated, -3.01, 0.05, 'integrated');
+  near(LD.measureLoudness([sine(5, 997, 0.1), sine(5, 997, 0.1)], 48000).integrated, -20.0, 0.1, 'stereo −20 dBFS sine ≈ −20 LUFS');
+  eq(LD.measureLoudness([new Float32Array(48000 * 3)], 48000).integrated, -Infinity, 'silence is gated out');
+});
+test('normalise to loudness target and keep peaks under −1 dBFS', () => {
+  const x = sine(4, 440, 0.05, 44100);
+  const r = DS.normalizeLoudness([x, x], 44100, -15);
+  near(LD.measureLoudness(r.channels, 44100).integrated, -15, 0.3, 'hits target');
+  ok(DS.peakOf(r.channels) <= 0.8913 + 1e-6, 'peak limited');
+});
+test('auto-trim silence, normalise peak, remove DC, mono, swap', () => {
+  const sr = 44100, x = new Float32Array(sr * 2);
+  for (let i = sr / 2; i < sr; i++) x[i] = 0.3 * Math.sin(i / 10);
+  const t = DS.autoTrim([x], sr, -45);
+  ok(!t.empty && t.channels[0].length < sr * 0.62 && t.channels[0].length > sr * 0.49, 'trimmed length ' + t.channels[0].length);
+  near(DS.peakOf(DS.normalizePeak([x], -1)), Math.pow(10, -1 / 20), 1e-3);
+  const dc = DS.removeDC([Float32Array.from({ length: sr }, (_, i) => 0.4 + 0.1 * Math.sin(i / 20))]);
+  let m = 0; for (let i = sr / 2; i < sr; i++) m += dc[0][i]; ok(Math.abs(m / (sr / 2)) < 0.01, 'mean removed');
+  eq(DS.toMono([x, x]).length, 1); eq(DS.swapChannels([new Float32Array([1]), new Float32Array([2])])[0][0], 2);
+});
+test('cut / paste / fades / reverse keep lengths right', () => {
+  const x = [Float32Array.from({ length: 100 }, (_, i) => i)];
+  eq(DS.deleteRange(x, 10, 20)[0].length, 90); eq(DS.insertAt(x, 50, [new Float32Array(5)])[0].length, 105);
+  eq(DS.reverse(x)[0][0], 99); eq(DS.fade(x, 'in', 0, 10, 'linear')[0][0], 0); eq(x[0][5], 5, 'originals untouched (undo-safe)');
+});
+test('time stretch and pitch shift: lengths and pitch', () => {
+  const sr = 22050, x = sine(1, 300, 0.5, sr);
+  const st = DS.timeStretch([x], sr, 1.5);
+  near(st[0].length, Math.round(x.length * 1.5), 2, 'stretched length');
+  const ps = DS.pitchShift([x], sr, 12);
+  eq(ps[0].length, x.length, 'pitch shift keeps length');
+  let zc = 0; const y = ps[0]; for (let i = sr * 0.2; i < sr * 0.8; i++) if (y[i - 1] <= 0 && y[i] > 0) zc++;
+  near(zc / 0.6, 600, 40, 'an octave up (~600 Hz)');
+  eq(DS.resample([x], 2)[0].length, x.length * 2);
+});
+test('seamless loop tool: crossfade turns a clicking seam into a clean one', () => {
+  const sr = 44100, x = sine(1.2, 220, 0.5, sr);
+  const s0 = 4410, e0 = 4410 + 10000; // not a whole number of cycles → click
+  eq(DS.loopQuality([x], s0, e0, sr).level, 'click');
+  const zs = DS.nearestZeroCrossing([x], s0), ze = DS.nearestZeroCrossing([x], e0);
+  ok(Math.abs(x[zs]) < 0.02 && Math.abs(x[ze]) < 0.02, 'zero crossings found');
+  const xf = DS.loopCrossfade([x], s0, e0, Math.round(sr * 0.02));
+  ok(DS.loopQuality(xf, s0, e0, sr).level !== 'click', 'crossfaded seam is clean: ' + JSON.stringify(DS.loopQuality(xf, s0, e0, sr)));
+});
+test('slicing finds the hits of the starter drum loop', () => {
+  const e = CATALOGUE.find(c => c.id === 'drum-loop-120');
+  const r = renderStarter(e);
+  const hits = DS.detectTransients(r.channels, r.sampleRate, 0.5);
+  ok(hits.length >= 8 && hits.length <= 32, 'hits ' + hits.length);
+  eq(DS.gridSlices(1000, 4).join(), '0,250,500,750');
+});
+test('automation: value interpolation and ready-made shapes', () => {
+  const pts = [{ beat: 0, value: 200 }, { beat: 8, value: 8000 }, { beat: 16, value: 200 }];
+  eq(AU.valueAt(pts, -1), 200); eq(AU.valueAt(pts, 4), 4100); eq(AU.valueAt(pts, 20), 200); eq(AU.valueAt([], 2), null);
+  const sw = AU.shapePoints('sweep', 0, 16, { min: 30, max: 20000, log: true, def: 2000 });
+  eq(sw.length, 3); ok(sw[1].value > sw[0].value, 'sweep goes up then down');
+  const tr = { id: 't', volumeDb: 0, pan: 0, fx: [{ id: 'f', type: 'filter', params: {} }], automation: [{ target: 'fx:f:cutoff', on: true, points: pts }] };
+  ok(AU.automatableTargets(tr).some(t => t.target === 'fx:f:cutoff'), 'filter cutoff can be automated');
+  eq(AU.targetInfo(tr, 'fx:f:cutoff').log, true);
+  ok(AU.automatedKeys({ tracks: [tr], buses: [], master: {} }).has('t|fx:f:cutoff'), 'mixer knows it is automated');
+});
+test('generated reverb spaces: finite, decaying, all five', () => {
+  for (const k of ['room', 'hall', 'cave', 'cathedral', 'forest']) {
+    const ch = IR.makeIRChannels(k, 22050);
+    ok(ch.length === 2 && ch[0].every(Number.isFinite), k + ' finite');
+    const q = Math.floor(ch[0].length / 4); let a = 0, b = 0;
+    for (let i = 0; i < q; i++) { a += ch[0][i] ** 2; b += ch[0][ch[0].length - q + i] ** 2; }
+    ok(a > b * 10, k + ' decays');
+  }
+});
+
 console.log(results.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

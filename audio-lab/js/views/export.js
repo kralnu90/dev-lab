@@ -11,10 +11,12 @@ import { encodeWAV } from '../util/wav.js';
 import { buildCredits } from '../util/credits.js';
 import { samples } from '../storage/samples.js';
 import { fmtTime, slug, gainToDb } from '../util/format.js';
+import { LOUDNESS_TARGETS, measureLoudness } from '../util/loudness.js';
 
 export function openExport() {
   const p = app.project;
-  const prefs = Object.assign({ range: 'song', bits: 16, rate: 44100, channels: 'stereo', fade: true, normalize: false, json: true }, svc.settings.exportPrefs || {});
+  const prefs = Object.assign({ range: 'song', bits: 16, rate: 44100, channels: 'stereo', fade: true, level: 'off', json: true }, svc.settings.exportPrefs || {});
+  if (prefs.normalize && !prefs.level) prefs.level = 'peak';
   const hasLoop = p.loop.end > p.loop.start;
   if (prefs.range === 'loop' && !hasLoop) prefs.range = 'song';
 
@@ -28,6 +30,11 @@ export function openExport() {
     return h('label', { class: 'check-row' }, c, h('span', {}, label, hint ? h('small', {}, hint) : null));
   };
   const info = h('div', { class: 'export-info' });
+  const levelSel = h('select', { class: 'field compact', 'aria-label': 'Level' },
+    h('option', { value: 'off' }, 'As mixed'), h('option', { value: 'peak' }, 'Peak to −1 dB'),
+    ...LOUDNESS_TARGETS.map(t => h('option', { value: t.id }, `${t.label} (${t.lufs} LUFS)`)));
+  levelSel.value = prefs.level;
+  levelSel.onchange = () => { prefs.level = levelSel.value; };
   const result = h('div', { class: 'export-result' });
   const go = h('button', { class: 'btn big', onclick: () => run() }, '⤓ Export WAV');
   const fadeRow = check('Add a short fade-out at the end', 'fade', 'Off automatically for loops so they repeat seamlessly');
@@ -66,7 +73,8 @@ export function openExport() {
       const out = await renderProject(p, {
         fromBeat: r.from, toBeat: r.to, sampleRate: prefs.rate, loop: r.loop,
         tailSec: r.loop ? 2 : 0, fadeOutSec: prefs.fade && !r.loop ? 0.05 : 0,
-        normalizePeakDb: prefs.normalize ? -1 : null, mono: prefs.channels === 'mono',
+        normalizePeakDb: prefs.level === 'peak' ? -1 : null, mono: prefs.channels === 'mono',
+        normalizeLufs: (LOUDNESS_TARGETS.find(t => t.id === prefs.level) || {}).lufs ?? null,
       });
       const ms = performance.now() - t0;
       const wav = encodeWAV(out.channels, out.sampleRate, prefs.bits, r.loop ? { loopStart: 0, loopEnd: out.length } : {});
@@ -79,10 +87,11 @@ export function openExport() {
         setTimeout(() => downloadBlob(new Blob([JSON.stringify(asset, null, 2)], { type: 'application/json' }), filename('json')), 400);
       }
       const peakDb = gainToDb(out.peak);
+      const lufs = measureLoudness(out.channels, out.sampleRate).integrated;
       result.replaceChildren(
         h('div', { class: 'ok-box' },
           h('div', {}, `✅ Exported ${wavName}${asset ? ' + .json' : ''}`),
-          h('div', { class: 'small dim' }, `Peak ${out.peak > 0 ? peakDb.toFixed(1) + ' dBFS' : 'silent'} ${out.peak <= 1 ? '· no clipping' : '· ⚠ clipped'} · rendered in ${(ms / 1000).toFixed(1)} s`),
+          h('div', { class: 'small dim' }, `Peak ${out.peak > 0 ? peakDb.toFixed(1) + ' dBFS' : 'silent'} ${out.peak <= 1 ? '· no clipping' : '· ⚠ clipped'} · loudness ${Number.isFinite(lufs) ? lufs.toFixed(1) + ' LUFS' : '–'} · rendered in ${(ms / 1000).toFixed(1)} s`),
           h('div', { class: 'btn-row left' },
             h('button', { class: 'btn ghost', onclick: () => auditionBlob(out) }, '▶ Listen'),
             r.loop ? h('button', { class: 'btn ghost', onclick: () => auditionBlob(out, true) }, '🔁 Listen looped') : null,
@@ -108,10 +117,10 @@ export function openExport() {
         radio('bits', [[16, '16-bit'], [24, '24-bit']], prefs.bits, v => { prefs.bits = +v; }),
         radio('rate', [[44100, '44.1 kHz'], [48000, '48 kHz']], prefs.rate, v => { prefs.rate = +v; }),
         radio('ch', [['stereo', 'Stereo'], ['mono', 'Mono']], prefs.channels, v => { prefs.channels = v; })),
-      h('p', { class: 'small' }, '16-bit / 44.1 kHz is perfect for games. Mono halves the file size and is fine for most sound effects. Compressed formats (OGG/Opus) are coming in a later update.'),
+      h('p', { class: 'small' }, '16-bit / 44.1 kHz is perfect for games. Mono halves the file size and is fine for most sound effects. Compressed formats (OGG/Opus) are coming in Phase 4.'),
       h('h3', {}, 'Options'),
       fadeRow,
-      check('Normalise the peak to −1 dB', 'normalize', 'Makes quiet mixes louder. Loudness (LUFS) targets come later.'),
+      h('div', { class: 'row' }, h('label', {}, 'Level', h('small', { class: 'dim block' }, 'Normalise to a game loudness target (LUFS), or just raise the peak. The limiter keeps it from clipping.')), levelSel),
       check('Also save a Kralnu asset JSON', 'json', 'BPM, key, length, loop points and credits for your game code'),
       info, go, result,
     ],
@@ -133,6 +142,7 @@ function makeAssetJSON(p, r, out, prefs, wavName) {
     markers: p.markers.filter(m => m.beat >= r.from && m.beat <= r.to).map(m => ({ name: m.name, beat: m.beat - r.from, sec: +T.beatToSec(p, m.beat - r.from).toFixed(6) })),
     layers: [],
     peakDbfs: out.peak > 0 ? +gainToDb(out.peak).toFixed(2) : null,
+    loudnessLufs: (() => { const v = measureLoudness(out.channels, out.sampleRate).integrated; return Number.isFinite(v) ? +v.toFixed(2) : null; })(),
     credits: { text: credits.text, markdown: credits.markdown, count: credits.count },
     project: { id: p.id, name: p.name },
   };

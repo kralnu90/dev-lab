@@ -75,7 +75,7 @@ All times in projects are in **beats** (one count of the time signature); offset
   "tags": ["drums"], "favourite": false,
   "licence": { "source": "Freesound", "author": "someone", "licence": "CC0 | CC-BY | Own work | Own recording | Other | Kralnu original (generated)", "url": "", "notes": "" },
   "peaks": { "spp": 256, "sampleRate": 44100, "data": "Int8Array of min,max pairs" },
-  "origin": "import | starter | recording | bounce | sound-lab",
+  "origin": "import | starter | recording | take | edit | slice | bounce | sound-lab",
   "created": 1700000000000, "modified": 1700000000000
 }
 ```
@@ -118,7 +118,17 @@ In IndexedDB the record also holds `blob` (the original file, e.g. the MP3 as im
   note `start`/`length` are beats inside the clip's content; looped clips repeat every `contentLength` beats.
   `patterns` and `swing` exist only on drum machines; cells are per pad (`kick snare clap hatC hatO tomL tomH rim cymbal`),
   `v` = velocity, `p` = chance to play (0..1).
-- Track `type` `"bus"` arrives in a later phase.
+- **Mixer extras (v0.4.0)** on every track, bus and the master:
+  ```json
+  { "fx": [{ "id": "uuid", "type": "eq | compressor | reverb | delay | chorus | flanger | phaser | distortion | bitcrusher | filter | tremolo | limiter",
+             "on": true, "params": { "cutoff": 1200 }, "name": "optional label" }],
+    "automation": [{ "id": "uuid", "target": "volume | pan | fx:<fxId>:<paramId>", "on": true,
+                     "points": [{ "beat": 0, "value": 200 }, { "beat": 8, "value": 8000 }] }] }
+  ```
+  Tracks also have `"sends": { "<busId>": 0.4 }` (post-fader level 0..1) and `"output": "master" | "<busId>"` (group routing).
+  The project has `"buses": [{ "id": "bus-reverb", "name": "Reverb", "volumeDb": 0, "pan": 0, "mute": false, "fx": [], "automation": [] }]`
+  (return buses for sends, or group buses). Automation values are in natural units: dB for volume, −1..1 for pan, the effect's own units otherwise.
+- **Audio clips** from the recorder can have `"takes": ["sampleId", …]`; `sampleId` is the take in use.
 
 **`.kdlaudio` file** = one JSON file for moving a song between devices:
 `{ "kdlaudio": 1, "kdl": 1, "type": "project", "tool": "audio-lab", "exported": "ISO date", "project": {…}, "samples": [ sample + "data" ] }`.

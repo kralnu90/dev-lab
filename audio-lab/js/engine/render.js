@@ -8,6 +8,8 @@ import { engine } from './audio.js';
 import { dbToGain } from '../util/format.js';
 import { createInstrument } from '../instruments/index.js';
 import { collectNoteEvents } from './notes.js';
+import { automatedKeys, automationStart, automationSchedule } from './automation.js';
+import { normalizeLoudness } from '../util/dsp.js';
 
 /**
  * @param {object} project
@@ -45,8 +47,10 @@ export async function renderProject(project, o) {
   }
 
   const graph = new MixGraph(ctx, { worklet, meters: false });
-  graph.sync(p, true);
+  graph.sync(p, true, automatedKeys(p));
   graph.output.connect(ctx.destination);
+  automationStart(graph, p, o.fromBeat, 0);
+  automationSchedule(graph, p, o.fromBeat, o.toBeat + tail / T.spb(p), 0, T.spb(p));
 
   const s = T.spb(p);
   const cut = o.loop ? toSec : Infinity;
@@ -110,6 +114,11 @@ export async function renderProject(project, o) {
     const pk = peakOf(chans);
     if (pk > 1e-6) { const g = dbToGain(o.normalizePeakDb) / pk; chans.forEach(ch => { for (let i = 0; i < ch.length; i++) ch[i] *= g; }); }
   }
+  let loudness = null;
+  if (o.normalizeLufs != null) {
+    const r = normalizeLoudness(chans, sr, o.normalizeLufs, lim.on ? lim.ceilingDb : -1);
+    chans = r.channels; loudness = { before: r.before, target: o.normalizeLufs, gainDb: r.gainDb };
+  }
   if (o.fadeOutSec > 0 && !o.loop) {
     const f = Math.min(length, Math.round(o.fadeOutSec * sr));
     chans.forEach(ch => { for (let i = 0; i < f; i++) ch[length - f + i] *= Math.pow(1 - i / f, 2); });
@@ -117,7 +126,7 @@ export async function renderProject(project, o) {
   // Folding loop tails can push peaks above the ceiling: gentle safety limit if so.
   if (lim.on && peakOf(chans) > ceiling) softLimitInPlace(chans, ceiling, sr, !!o.loop);
 
-  return { channels: chans, sampleRate: sr, length, peak: peakOf(chans) };
+  return { channels: chans, sampleRate: sr, length, peak: peakOf(chans), loudness };
 }
 
 export function peakOf(chans) {

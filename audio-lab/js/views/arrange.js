@@ -3,11 +3,15 @@
 
 import { h, sheet, toast, menuSheet, longPress, drawPeaks, promptSheet, confirmSheet } from '../ui.js';
 import { app } from '../state.js';
+import { engine } from '../engine/audio.js';
 import { svc } from '../services.js';
 import { samples } from '../storage/samples.js';
 import { newTrack, newNoteClip, TRACK_COLOURS } from '../storage/projects.js';
 import { splitNoteClip, contentLength, DRUM_PADS } from '../engine/notes.js';
 import { KINDS, builtInPresets, instrumentFromPreset } from '../instruments/index.js';
+import { openEditor } from './editor.js';
+import { openFxRack } from './fx-rack.js';
+import { openAutomation } from './automation.js';
 import * as T from '../engine/timeline.js';
 import { uid, clamp, fmtDb, fmtBBT } from '../util/format.js';
 
@@ -298,8 +302,12 @@ export function createArrangeView() {
         h('button', { class: 'chip' + (c.reverse ? ' on' : ''), onclick: () => app.edit('Reverse', p => { for (const id of ids) { const f = findIn(p, id); if (f) f.reverse = !c.reverse; } }) }, '⇆ Reverse'),
         h('button', { class: 'chip', title: 'Split at playhead (S)', onclick: () => splitAtPlayhead() }, '✂ Split'),
         h('button', { class: 'chip', title: 'Duplicate (Ctrl+D)', onclick: () => duplicateSelection() }, '⧉ Copy'),
+        h('button', { class: 'chip', onclick: () => openEditor(c.sampleId), title: 'Edit the audio' }, '✂ Edit'),
         h('button', { class: 'chip', onclick: () => clipMenu(ids[0]) }, '⋯ More'),
         h('button', { class: 'chip danger', title: 'Delete (Del)', onclick: () => deleteSelection() }, '🗑')),
+      !multi && c.takes && c.takes.length > 1 ? h('div', { class: 'insp-btns' }, h('span', { class: 'small dim' }, 'Takes'),
+        ...c.takes.map((tid, k) => h('button', { class: 'chip' + (c.sampleId === tid ? ' on' : ''), title: 'Use take ' + (k + 1), onclick: () => app.edit('Choose take', p => { const f = findIn(p, c.id); f.sampleId = tid; f.name = f.name ? f.name.replace(/take \d+/, 'take ' + (k + 1)) : f.name; }) }, String(k + 1))),
+        h('button', { class: 'chip', title: 'Hear this take', onclick: () => engine.previewSample(c.sampleId) }, '▶')) : null,
       advanced && !multi ? h('div', { class: 'dim small insp-adv' }, `Start ${fmtBBT(c.start, bpb())} · length ${c.length.toFixed(2)} beats · offset ${(c.offset || 0).toFixed(3)} s`) : null,
     ].filter(Boolean));
   }
@@ -577,6 +585,8 @@ export function createArrangeView() {
       { icon: '🎵', label: 'Add sound here', action: () => pickSampleFor(id) },
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename track', value: t.name }); if (n) app.edit('Rename track', p => { p.tracks[i].name = n; }, 'meta'); } },
       { icon: '🎨', label: 'Colour', action: () => colourPicker(id) },
+      { icon: '🎛', label: 'Effects & sends', action: () => openFxRack(id) },
+      { icon: '📈', label: 'Automation', action: () => openAutomation(id) },
       { icon: '⬆️', label: 'Move up', disabled: i === 0, action: () => app.edit('Move track', p => { const [x] = p.tracks.splice(i, 1); p.tracks.splice(i - 1, 0, x); }) },
       { icon: '⬇️', label: 'Move down', disabled: i === P().tracks.length - 1, action: () => app.edit('Move track', p => { const [x] = p.tracks.splice(i, 1); p.tracks.splice(i + 1, 0, x); }) },
       { icon: '⧉', label: 'Duplicate track', action: () => app.edit('Duplicate track', p => { const c = JSON.parse(JSON.stringify(p.tracks[i])); c.id = uid(); c.name += ' copy'; c.clips.forEach(x => { x.id = uid(); }); p.tracks.splice(i + 1, 0, c); }) },
@@ -623,6 +633,7 @@ export function createArrangeView() {
       { icon: '⇆', label: c.reverse ? 'Play forwards' : 'Reverse', action: () => app.edit('Reverse', p => { findIn(p, id).reverse = !c.reverse; }) },
       { icon: '✏️', label: 'Rename clip', action: async () => { const n = await promptSheet({ title: 'Rename clip', value: c.name || samples.get(c.sampleId)?.name || '' }); if (n != null) app.edit('Rename clip', p => { findIn(p, id).name = n; }, 'meta'); } },
       { icon: '↺', label: 'Reset gain and fades', action: () => app.edit('Reset clip', p => { const x = findIn(p, id); x.gainDb = 0; x.fadeIn = 0; x.fadeOut = 0; x.rate = 1; }) },
+      { icon: '✂', label: 'Edit the audio', hint: 'trim, normalise, loop tool, slice…', action: () => openEditor(c.sampleId) },
       { icon: '🎧', label: 'Show sound in Library', action: () => svc.showView('library') },
       { separator: true },
       { icon: '🗑', label: 'Delete', hint: 'Del', danger: true, action: () => deleteSelection() },

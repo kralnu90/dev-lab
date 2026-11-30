@@ -45,7 +45,8 @@ const HELP = {
       'Aim for the master meter to peak around −6 to −3 dB. Red at the top means a clip was too loud.',
       'The master limiter is on by default. It catches loud peaks so exports never distort.',
       'Double-tap a fader or pan control to reset it.',
-      'Loudness (LUFS) metering, effects and sends are coming in a later update.',
+      'FX on each strip adds effects (EQ, compressor, reverb, delay, filter…) or a whole "Make it sound like…" chain, and sends to the shared Reverb and Delay buses.',
+      '📈 draws automation: a filter sweep, a fade, a pan move. The master strip shows loudness in LUFS (tap it for an explanation). ⤵ Bounce renders tracks to a new sample.',
     ],
   },
   keys: {
@@ -58,7 +59,16 @@ const HELP = {
       '👣 Step lets you enter notes one at a time without playing in time. 🔀 Arp turns held chords into arpeggios. Tap the instrument button to change sound, presets and the simple knobs.',
     ],
   },
-  record: { title: 'Record help', tips: ['Microphone recording and quick sample capture arrive in Phase 3.'] },
+  record: {
+    title: 'Record help',
+    tips: [
+      '⚡ Quick sample: press ●, make the sound, press ■. Audio Lab trims the silence and sets the level. Name it and it goes into your Library (licence "Own recording").',
+      '🎞 Onto a track: records at the playhead after a count-in, with the song playing. Turn looping on to punch in on the loop region: every pass becomes a take, and you pick the best in Arrange.',
+      'Watch the input meter: it should move well but never light the red clip light. Lower the input gain if it does.',
+      'Calibrate latency once (⚙ Input settings) so recordings line up with the beat. Bluetooth headphones add a big delay; wired is better.',
+      'Recordings stay on this device. Nothing is uploaded.',
+    ],
+  },
 };
 
 export function openHelp(viewId) {
@@ -118,7 +128,7 @@ export function openSettings() {
       range('Preview volume', lab.previewVolume, v => { const l = KDL.getSettings(); l.previewVolume = v; KDL.saveSettings(l); apply(); }, 'Shared with the whole lab'),
       toggle('Sync previews to song tempo', !!S.syncPreview, v => { S.syncPreview = v; apply(); }, 'Loops with a known BPM play at the song\'s speed (pitch changes too)'),
       select('Mode', S.mode, [['beginner', 'Beginner'], ['advanced', 'Advanced']], v => { S.mode = v; apply(); app.emit('selection'); }),
-      h('div', { class: 'row' }, h('label', {}, 'Latency offset & input device', h('small', { class: 'dim block' }, 'These arrive with the Recorder (Phase 3).'))),
+      h('div', { class: 'row' }, h('label', {}, 'Latency offset & input device', h('small', { class: 'dim block' }, `Set in Record → ⚙ Input settings. Now: ${S.latencyMs != null ? S.latencyMs + ' ms (measured)' : 'not calibrated'}.`))),
       h('div', { class: 'row' }, h('label', {}, 'Theme', h('small', { class: 'dim block' }, 'Follows the Dev Lab theme.'))),
       h('div', { class: 'row' }, h('label', {}, 'Reset Audio Lab data', h('small', { class: 'dim block' }, 'Deletes every song, sound and setting in Audio Lab on this device. Export anything you want to keep first.')), resetBtn),
     ],

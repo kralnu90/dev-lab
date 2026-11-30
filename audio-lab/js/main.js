@@ -17,6 +17,7 @@ import { openExport } from './views/export.js';
 import { openProjects } from './views/projects.js';
 import { openSettings, openAbout, openHelp, openTempo, createComingView } from './views/panels.js';
 import { createKeysView } from './views/keys.js';
+import { createRecorderView } from './views/recorder.js';
 import { loadPresets } from './instruments/index.js';
 import { TEMPLATES, buildTemplate } from './storage/templates.js';
 
@@ -37,11 +38,7 @@ const views = {
   arrange: createArrangeView(),
   keys: createKeysView(),
   mixer: createMixerView(),
-  record: createComingView('record', '🎙️', 'Record', 'Phase 3', [
-    'Record your voice, an instrument or foley with your microphone (stays on this device)',
-    'Input meter with clip warning, count-in, takes, punch in/out and latency calibration',
-    'Quick sample capture: record → auto-trim → normalise → name → straight into the Library',
-    'Bounce tracks or the whole mix to a new sample']),
+  record: createRecorderView(),
 };
 const viewsEl = $('#views');
 let current = null;
@@ -94,6 +91,7 @@ els.play.onclick = () => togglePlay();
 els.start.onclick = () => { if (transport.playing) transport.seek(0); else transport.stop(0); };
 els.rec.onclick = () => recordNotes();
 function recordNotes() {
+  if (current === views.record) { views.record.toggle(); return; }
   if (current !== views.keys) showView('keys');
   views.keys.toggleRecord();
 }
@@ -134,7 +132,7 @@ function updateHeader() {
   els.redo.title = app.history.canRedo() ? 'Redo: ' + app.history.redoStack[app.history.redoStack.length - 1].label : 'Nothing to redo';
 }
 transport.on(() => {
-  els.rec.classList.toggle('on', !!views.keys.recording);
+  els.rec.classList.toggle('on', !!views.keys.recording || !!views.record.recording);
   els.play.classList.toggle('on', transport.playing);
   els.play.textContent = transport.playing ? '■' : '▶';
   els.play.setAttribute('aria-label', transport.playing ? 'Stop' : 'Play');
@@ -161,7 +159,7 @@ async function saveNow() {
 }
 app.on('project', d => {
   const kind = d && d.kind;
-  if (engine.graph) { engine.graph.sync(app.project); engine.instruments.sync(app.project); }
+  engine.syncProject(app.project);
   if (kind === 'load') { transport.stop(0); return updateHeader(); }
   dirty = true; els.save.textContent = '•'; els.save.title = 'Unsaved changes';
   autosave();
@@ -211,7 +209,7 @@ engine.onState(state => {
 });
 function applyVolumes() {
   engine.setVolumes({ master: svc.settings.masterVolume, metronome: svc.settings.metronomeVolume, preview: KDL.getSettings().previewVolume });
-  if (engine.graph && app.project) { engine.graph.sync(app.project, true); engine.instruments.sync(app.project); }
+  if (app.project) engine.syncProject(app.project, true);
 }
 
 /* ---------- keyboard shortcuts ---------- */

@@ -8,12 +8,13 @@ import { app } from '../state.js';
 import { svc } from '../services.js';
 import { buildCredits, licenceLevel, licenceAdvice } from '../util/credits.js';
 import { fmtTime, escapeHTML, slug } from '../util/format.js';
+import { openEditor } from './editor.js';
 
 export const ACCEPT = 'audio/*,.wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,.webm';
 
 const FILTERS = [
   ['all', 'All'], ['fav', '★ Favourites'], ['one-shot', 'One-shots'], ['loop', 'Loops'], ['ambience', 'Ambience'],
-  ['project', 'Used in this song'], ['credit', 'Needs credit (CC-BY)'], ['check', 'Check licence'],
+  ['project', 'Used in this song'], ['credit', 'Needs credit (CC-BY)'], ['check', 'Check licence'], ['takes', 'Recording takes'],
 ];
 const SORTS = [['new', 'Newest'], ['name', 'Name A–Z'], ['dur', 'Length'], ['bpm', 'BPM']];
 
@@ -54,6 +55,7 @@ export function createLibraryView() {
       if (st.q && !(s.name.toLowerCase().includes(st.q) || (s.tags || []).some(t => t.includes(st.q)) ||
         (s.licence?.author || '').toLowerCase().includes(st.q) || (s.licence?.source || '').toLowerCase().includes(st.q))) return false;
       if (st.tag && !(s.tags || []).includes(st.tag)) return false;
+      if ((s.origin === 'take') !== (st.filter === 'takes')) return false; // takes live under their own filter
       switch (st.filter) {
         case 'fav': return !!s.favourite;
         case 'one-shot': case 'loop': case 'ambience': return sampleKind(s) === st.filter;
@@ -252,6 +254,7 @@ export function openDetails(id) {
       h('div', { class: 'btn-row left' },
         h('button', { class: 'btn ghost', onclick: () => engine.previewSample(id).catch(e => toast(String(e.message || e), { type: 'error' })) }, '▶ Preview'),
         h('button', { class: 'btn ghost', onclick: () => { svc.addSampleToArrangement(id); sh.close(); } }, '+ Add to Arrange'),
+        h('button', { class: 'btn ghost', onclick: () => { sh.close(); openEditor(id); } }, '✂ Edit'),
         h('button', { class: 'btn ghost', onclick: () => downloadSample(id) }, '⤓ Download')),
       h('p', { class: 'small' }, `${fmtTime(s0.duration, 2)} · ${s0.sampleRate} Hz · ${s0.channels > 1 ? 'stereo' : 'mono'} · ${s0.origin || 'import'}`),
       h('div', { class: 'form' },

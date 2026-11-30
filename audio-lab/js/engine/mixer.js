@@ -3,9 +3,11 @@
 // master: master in → fader → limiter → out → [meters L/R]
 
 import { dbToGain } from '../util/format.js';
+import { FxChain } from './effects.js';
 
 export const LIMITER_URL = new URL('./worklets/limiter.js', import.meta.url).href;
 export const BITCRUSH_URL = new URL('./worklets/bitcrush.js', import.meta.url).href;
+const MORE_WORKLETS = ['loudness.js', 'recorder.js'].map(f => new URL('./worklets/' + f, import.meta.url).href);
 const workletCtxs = new WeakSet();
 
 /** Load the worklets (limiter, bitcrusher) into a context. Returns true if available. */
@@ -14,6 +16,7 @@ export async function loadWorklets(ctx) {
   try {
     await ctx.audioWorklet.addModule(LIMITER_URL);
     await ctx.audioWorklet.addModule(BITCRUSH_URL);
+    for (const u of MORE_WORKLETS) await ctx.audioWorklet.addModule(u);
     workletCtxs.add(ctx);
     return true;
   } catch (e) { console.warn('Worklets unavailable, using fallbacks', e); return false; }
@@ -59,61 +62,109 @@ function makeLimiter(ctx, worklet) {
 }
 
 export class MixGraph {
+  /**
+   * track/bus strip: input → insert FX → pan → fader → mute → post ─→ master (or a group bus)
+   *                                                              └→ send gains → return buses
+   * master: in → insert FX → fader → limiter → output (→ meters, loudness)
+   */
   constructor(ctx, { worklet = false, meters = false } = {}) {
     this.ctx = ctx;
     this.meters = meters;
     this.strips = new Map();
     this.masterIn = ctx.createGain();
+    this.masterChain = new FxChain(ctx);
     this.masterFader = ctx.createGain();
     this.limiter = makeLimiter(ctx, worklet);
     this.output = ctx.createGain();
-    this.masterIn.connect(this.masterFader);
+    this.masterIn.connect(this.masterChain.input);
+    this.masterChain.output.connect(this.masterFader);
     this.masterFader.connect(this.limiter.input);
     this.limiter.output.connect(this.output);
+    this.masterStrip = { fader: this.masterFader, chain: this.masterChain };
+    this.loudness = { m: -Infinity, s: -Infinity, i: -Infinity };
     if (meters) {
       const split = ctx.createChannelSplitter(2);
       this.output.connect(split);
       this.masterMeters = [0, 1].map(i => {
         const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, i); return a;
       });
+      if (worklet) {
+        try {
+          this.loudNode = new AudioWorkletNode(ctx, 'kdl-loudness', { numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
+          this.output.connect(this.loudNode);
+          this.loudNode.port.onmessage = e => { this.loudness = e.data; };
+        } catch (e) { console.warn('loudness meter unavailable', e); }
+      }
     }
     this.gainReduction = 1;
     if (this.limiter.node) this.limiter.node.port.onmessage = e => { this.gainReduction = e.data; };
   }
 
-  _makeStrip(id) {
+  resetLoudness() { if (this.loudNode) this.loudNode.port.postMessage('reset'); this.loudness = { m: -Infinity, s: -Infinity, i: -Infinity }; }
+
+  _makeStrip(id, isBus) {
     const ctx = this.ctx;
-    const s = { id, input: ctx.createGain(), pan: ctx.createStereoPanner(), fader: ctx.createGain(), mute: ctx.createGain() };
-    s.input.connect(s.pan); s.pan.connect(s.fader); s.fader.connect(s.mute); s.mute.connect(this.masterIn);
-    if (this.meters) { s.meter = ctx.createAnalyser(); s.meter.fftSize = 1024; s.mute.connect(s.meter); }
+    const s = { id, isBus, input: ctx.createGain(), chain: new FxChain(ctx), pan: ctx.createStereoPanner(), fader: ctx.createGain(), mute: ctx.createGain(), post: ctx.createGain(), sends: new Map(), dest: null };
+    s.input.connect(s.chain.input); s.chain.output.connect(s.pan); s.pan.connect(s.fader); s.fader.connect(s.mute); s.mute.connect(s.post);
+    if (this.meters) { s.meter = ctx.createAnalyser(); s.meter.fftSize = 1024; s.post.connect(s.meter); }
     this.strips.set(id, s);
     return s;
   }
+  _route(s, destNode) {
+    if (s.dest === destNode) return;
+    if (s.dest) try { s.post.disconnect(s.dest); } catch (e) {}
+    s.post.connect(destNode); s.dest = destNode;
+  }
+  _remove(id) {
+    const s = this.strips.get(id);
+    if (!s) return;
+    try { s.post.disconnect(); } catch (e) {}
+    for (const g of s.sends.values()) try { g.disconnect(); } catch (e) {}
+    s.chain.dispose();
+    this.strips.delete(id);
+  }
 
-  /** Bring the graph in line with the project's mixer settings. */
-  sync(project, immediate = false) {
+  /** Bring the graph in line with the project's mixer settings. `automated` = keys the automation owns. */
+  sync(project, immediate = false, automated = new Set()) {
     const ctx = this.ctx, now = ctx.currentTime;
-    const set = (param, v) => {
-      if (immediate) param.value = v;
-      else param.setTargetAtTime(v, now, 0.015);
+    const set = (param, v) => { if (immediate) param.value = v; else param.setTargetAtTime(v, now, 0.015); };
+    const env = { bpm: project.bpm };
+    const skipFor = ownerId => fxId => {
+      const out = new Set();
+      for (const k of automated) { const pre = ownerId + '|fx:' + fxId + ':'; if (k.startsWith(pre)) out.add(k.slice(pre.length)); }
+      return out;
     };
+    const buses = project.buses || [];
     const anySolo = project.tracks.some(t => t.solo);
     const seen = new Set();
-    for (const t of project.tracks) {
-      seen.add(t.id);
-      const s = this.strips.get(t.id) || this._makeStrip(t.id);
-      set(s.fader.gain, dbToGain(t.volumeDb));
-      set(s.pan.pan, t.pan);
-      const audible = !t.mute && (!anySolo || t.solo);
+    const apply = (o, isBus) => {
+      seen.add(o.id);
+      const s = this.strips.get(o.id) || this._makeStrip(o.id, isBus);
+      s.chain.sync(o.fx, env, skipFor(o.id));
+      if (!automated.has(o.id + '|volume')) set(s.fader.gain, dbToGain(o.volumeDb));
+      if (!automated.has(o.id + '|pan')) set(s.pan.pan, o.pan || 0);
+      const audible = !o.mute && (isBus || !anySolo || o.solo);
       set(s.mute.gain, audible ? 1 : 0);
-    }
-    for (const [id, s] of this.strips) {
-      if (!seen.has(id)) {
-        try { s.mute.disconnect(); } catch (e) {}
-        this.strips.delete(id);
+      return s;
+    };
+    // buses first so tracks can route/send to them
+    for (const b of buses) this._route(apply(b, true), this.masterIn);
+    for (const t of project.tracks) {
+      const s = apply(t, false);
+      const group = t.output && t.output !== 'master' && this.strips.get(t.output);
+      this._route(s, group && group.isBus ? group.input : this.masterIn);
+      const sends = t.sends || {};
+      for (const [busId, g] of s.sends) if (!(busId in sends) || !this.strips.get(busId)) { try { g.disconnect(); } catch (e) {} s.sends.delete(busId); }
+      for (const [busId, lvl] of Object.entries(sends)) {
+        const bus = this.strips.get(busId); if (!bus || !bus.isBus) continue;
+        let g = s.sends.get(busId);
+        if (!g) { g = ctx.createGain(); g.gain.value = 0; s.post.connect(g); g.connect(bus.input); s.sends.set(busId, g); }
+        set(g.gain, lvl);
       }
     }
-    set(this.masterFader.gain, dbToGain(project.master.volumeDb));
+    for (const id of [...this.strips.keys()]) if (!seen.has(id)) this._remove(id);
+    this.masterChain.sync(project.master.fx, env, skipFor('master'));
+    if (!automated.has('master|volume')) set(this.masterFader.gain, dbToGain(project.master.volumeDb));
     this.limiter.set(project.master.limiter.on, project.master.limiter.ceilingDb);
   }
 
@@ -121,6 +172,8 @@ export class MixGraph {
     const s = this.strips.get(trackId);
     return s ? s.input : null;
   }
+  /** Effect unit (for meters like compressor gain reduction). */
+  fxUnit(ownerId, fxId) { const s = ownerId === 'master' ? this.masterStrip : this.strips.get(ownerId); return s && s.chain ? s.chain.unit(fxId) : null; }
 }
 
 /** Peak and RMS (linear) of an analyser's current block. */

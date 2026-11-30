@@ -4,6 +4,7 @@
 import { MixGraph, loadWorklets } from './mixer.js';
 import { db } from '../storage/db.js';
 import { InstrumentHost } from './instruments-host.js';
+import { automatedKeys } from './automation.js';
 
 const listeners = new Set();
 
@@ -46,6 +47,13 @@ export const engine = {
     })();
     this.ready.catch(() => { this.ready = null; });
     return this.ready;
+  },
+
+  /** Bring mixer, effects and instruments in line with the project (automation-aware). */
+  syncProject(project, immediate = false) {
+    if (!this.graph) return;
+    this.graph.sync(project, immediate, automatedKeys(project));
+    this.instruments.sync(project);
   },
 
   /** Call from a user gesture (tap/click/key). */

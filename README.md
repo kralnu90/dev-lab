@@ -24,7 +24,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
-| `audio-lab/` | Audio Lab – music & mixing | Phase 2 of 4: + synths, drums, sampler, piano & piano roll, templates |
+| `audio-lab/` | Audio Lab – music & mixing | Phase 3 of 4: + recording, effects, sends, automation, loudness, audio editor |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
 
 ## How the repo is laid out
@@ -53,6 +53,7 @@ Audio Lab has automated checks (no install needed beyond Node; the e2e test uses
 node audio-lab/tests/unit.test.mjs   # WAV encoder, undo, scheduler maths, limiter, starter pack, sw.js list
 node audio-lab/tests/e2e.cjs         # Phase 1 click-through in headless Chromium, desktop + phone layouts
 node audio-lab/tests/e2e-phase2.cjs  # Phase 2: template → drums → record with scale lock → quantise → export loop
+node audio-lab/tests/e2e-phase3.cjs  # Phase 3 (fake mic): record → edit → slice → reverb send → filter sweep → loudness export
 ```
 
 ## Commits

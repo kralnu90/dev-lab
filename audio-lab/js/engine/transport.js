@@ -7,6 +7,7 @@ import { engine } from './audio.js';
 import * as T from './timeline.js';
 import { playClip } from './clipplayer.js';
 import { collectNoteEvents } from './notes.js';
+import { automationStart, automationSchedule } from './automation.js';
 
 export const LOOKAHEAD = 0.15;
 const TICK_MS = 25;
@@ -39,6 +40,7 @@ export class Transport {
     this.clicks = new Set();
     this.metronome = false;
     this.holdOpen = false;
+    this.anchorLog = []; // every (ctx time → song position) jump, kept for lining up recordings
     this.listeners = new Set();
     this.ticker = makeTicker(() => this._tick());
   }
@@ -73,8 +75,7 @@ export class Transport {
     const ok = await engine.unlock();
     if (!ok) return;
     const p = this.getProject();
-    engine.graph.sync(p, true);
-    engine.instruments.sync(p);
+    engine.syncProject(p, true);
     await this._preload(p);
     if (this.playing) return;
     const ctx = engine.ctx;
@@ -99,8 +100,10 @@ export class Transport {
   _startAt(pos, ctxTime) {
     const p = this.getProject();
     this.anchors = [{ ctx: ctxTime, song: pos }];
+    this.anchorLog.push({ ctx: ctxTime, song: pos });
     this.schedSong = pos;
     this.schedCtx = ctxTime;
+    automationStart(engine.graph, p, T.secToBeat(p, pos), ctxTime);
     const loop = this.loopRange(p);
     const cut = loop && pos < loop.end ? loop.end : Infinity;
     for (const a of T.clipsActiveAt(p, pos)) this._play(a.track, a.clip, ctxTime, pos - a.start, cut - a.start);
@@ -125,7 +128,10 @@ export class Transport {
       this._silence();
       this.playFrom = sec;
       this._startAt(sec, engine.ctx.currentTime + START_DELAY);
-    } else this.stoppedAt = sec;
+    } else {
+      this.stoppedAt = sec;
+      if (engine.graph) automationStart(engine.graph, this.getProject(), T.secToBeat(this.getProject(), sec), engine.ctx.currentTime);
+    }
     this._emit();
   }
 
@@ -231,6 +237,7 @@ export class Transport {
       }
     }
     if (this.metronome) this._clicks(p, fromSong, toSong, ctxAtFrom);
+    automationSchedule(engine.graph, p, fromSong / s, toSong / s, ctxAtFrom, s);
   }
 
   _tick() {
@@ -250,6 +257,9 @@ export class Transport {
       if (segEnd !== Infinity && this.schedSong >= segEnd - 1e-6) {
         this.schedSong = loop.start;
         this.anchors.push({ ctx: this.schedCtx, song: loop.start });
+        this.anchorLog.push({ ctx: this.schedCtx, song: loop.start, wrap: true });
+        if (this.anchorLog.length > 2000) this.anchorLog.splice(0, 1000);
+        automationStart(engine.graph, p, T.secToBeat(p, loop.start), this.schedCtx);
         if (this.anchors.length > 8) this.anchors.splice(0, this.anchors.length - 8);
         for (const a of T.clipsActiveAt(p, loop.start)) this._play(a.track, a.clip, this.schedCtx, loop.start - a.start, loop.end - a.start);
       }
