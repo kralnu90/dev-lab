@@ -8,6 +8,7 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 |---|---|
 | **The whole lab** | **https://kralnu90.github.io/dev-lab/** |
 | **Audio Lab** (music & mixing) | **https://kralnu90.github.io/dev-lab/audio-lab/** |
+| **Pixel Art** (sprites & animation) | **https://kralnu90.github.io/dev-lab/pixel-art/** |
 
 **Install it like an app** (home-screen icon, full screen, works offline):
 - **Android (Chrome):** open the link → tap **📲 Install** in Audio Lab's top bar, or Chrome's **⋮ menu → Install app**.
@@ -20,7 +21,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 
 | Folder | Tool | Status |
 |---|---|---|
-| `pixel-art/` | Pixel Art – sprites & animation | Coming soon |
+| `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
@@ -33,6 +34,8 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 index.html        launcher (builds its grid from KDL.TOOLS in shared/lab.js)
 shared/           styles, helpers and the shared asset format
 <tool>/index.html one folder per tool
+pixel-art/        built Pixel Art app (generated – don't edit by hand)
+pixel-art/source/ Pixel Art source (TypeScript + Vite); `npm run build` writes into pixel-art/
 sw.js             offline cache (bump CACHE each release)
 version.json      used by the in-app update check
 manifest.json     install-to-home-screen settings
@@ -45,9 +48,23 @@ manifest.json     install-to-home-screen settings
 3. Add the folder to `TOOLS` in `sw.js` so it works offline.
 4. Save with `KDL.store('animator')` so it never clashes with other tools.
 
+## Pixel Art (has a build step)
+
+Pixel Art is TypeScript, so unlike the other tools it is built. Edit files in `pixel-art/source/src/`, then:
+
+```
+cd pixel-art/source
+npm ci          # first time only
+npm run build   # type-check, build into pixel-art/, refresh pixel-art/sw-files.js
+npm test        # 96 unit tests, incl. a check that the build and the offline list match
+```
+
+Commit the source **and** the built files. `sw.js` picks up the new file names from `pixel-art/sw-files.js` automatically; still bump `CACHE`.
+The Android APK is still built and released from the [pixel-editor](https://github.com/kralnu90/pixel-editor) repo.
+
 ## Tests
 
-Audio Lab has automated checks (no install needed beyond Node; the e2e test uses Playwright + Chromium):
+Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):
 
 ```
 node audio-lab/tests/unit.test.mjs   # WAV encoder, undo, scheduler maths, limiter, starter pack, sw.js list

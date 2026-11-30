@@ -1,5 +1,22 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 6 – 30 Nov 2026 (v0.6.0) – Pixel Art imported
+**Done**
+- Imported Kralnu Pixel Labs v0.7.0 from `kralnu90/pixel-editor` (commit `7d41a68`, snapshot copy, no git history) into `pixel-art/source/` (src, tests, scripts, docs, public, Vite/TS/Capacitor config). Not copied: `android/` and `.github/` (APK build + release stay in the pixel-editor repo).
+- Build: `npm run build` in `pixel-art/source` runs `scripts/build-lab.mjs` → tsc, Vite into `pixel-art/` (`index.html`, `assets/`, icons, own `manifest.json` so it installs as its own app), then writes `pixel-art/sw-files.js`. Root `sw.js` `importScripts` that list so Pixel Art works offline after the first visit. `npm run android:sync` still builds to `dist/` for Capacitor.
+- Lab integration: localStorage keys moved from `kpl.*` to `kdl:pixel-art:*` (one-time migration of old keys in `settings.ts`); in-app "Reset save data" now clears only `kdl:pixel-art:*` instead of `localStorage.clear()` (which would have wiped every other tool); web secure-storage prefix `kdl:pixel-art:secure:`; "← Dev Lab" link on its home screen (web only); registers the lab service worker; APK release check skipped on the web (Get Latest Version reloads via the SW). Lab Reset (`KDL.resetAllData`) also deletes the `kralnu-pixel-labs` IndexedDB.
+- `tests/lab-build.test.ts`: built files ⇄ `sw-files.js` ⇄ `index.html` stay in sync. 96/96 unit tests pass; Audio Lab unit tests 57/57. Manual Playwright smoke (phone size): launcher → Pixel Art → new sprite → editor, saves under the lab prefix, reloads offline, no console errors.
+
+**Stubs / known limits (be honest)**
+- The lab copy and the pixel-editor repo can now drift: changes made in one need porting to the other (or retire one).
+- GitHub publishing on the web stores the token in localStorage (the secure-storage plugin's browser fallback); fine for a personal device, not for a shared one. Google Drive sign-in is set up for the Android app and may not work from the github.io origin.
+- Lab Reset still doesn't clear Audio Lab's IndexedDB (pre-existing).
+- Pixel Art is not yet using the shared asset format (`KDL.makeAsset('sprite', …)`).
+
+**Next**
+1. Decide where Pixel Art lives long-term (lab only, or keep the APK repo and port changes).
+2. Export/import `sprite` assets via the shared format so Tileset Creator can use them.
+
 ## Session 5 – 30 Nov 2026 (v0.5.0) – Audio Lab Phase 4 (game audio power tools and polish) – Audio Lab complete
 **Done**
 - **🎮 Game view** (`views/game.js`, `engine/layers.js`): put each track in an adaptive layer (Calm / Tension / Combat by default; add, rename, reorder, remove layers) or leave it "Always on". **Live blend preview**: ▶ Play loop + an Intensity slider (or per-layer sliders / quick buttons) that set a post-fader `layer` gain node on each mixer strip, in **Stack** (layers add up, equal-power fade-ins) or **Crossfade** (one at a time) mode. Preview only: leaving the view restores full volume, nothing is saved or exported. Toolbox cards for everything below. New template **Adaptive Battle (3 layers)**: 140 BPM A minor, Pad + FM bells (Calm), pulse bass + hats (Tension), battle drums + lead (Combat).

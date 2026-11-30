@@ -1,11 +1,11 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
-    { id: 'pixel-art',       icon: '🎨', name: 'Pixel Art',       sub: 'Sprites & animation',    ready: false },
+    { id: 'pixel-art',       icon: '🎨', name: 'Pixel Art',       sub: 'Sprites & animation',    ready: true  },
     { id: 'studio-art',      icon: '🖌️', name: 'Studio Art',      sub: 'Painting & concept art', ready: false },
     { id: 'tileset-creator', icon: '🧱', name: 'Tileset Creator', sub: 'Tiles & tilemaps',       ready: false },
     { id: 'sound-lab',       icon: '🔊', name: 'Sound Lab',       sub: 'SFX & simple loops',     ready: false },
@@ -42,9 +42,12 @@
   function saveSettings(s) { settings.set('settings', s); }
 
   // Wipes data for every tool (used by Settings > Reset)
+  // IndexedDB databases owned by tools (Pixel Art keeps its sprites there).
+  const TOOL_DBS = ['kralnu-pixel-labs'];
   function resetAllData() {
     try { Object.keys(localStorage).filter(k => k.startsWith('kdl:')).forEach(k => localStorage.removeItem(k)); }
     catch (e) {}
+    try { TOOL_DBS.forEach(n => indexedDB.deleteDatabase(n)); } catch (e) {}
   }
 
   /* ---------- Shared asset format (see shared/ASSET-FORMAT.md) ---------- */

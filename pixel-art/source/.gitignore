@@ -1,0 +1,38 @@
+# --- dependencies / build output ---
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.vite/
+
+# --- SECRETS: never commit any of these ---
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+local.properties
+google-services.json
+client_secret*.json
+credentials*.json
+rclone.conf
+secrets/
+config.local.*
+
+# --- Android build output ---
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/.idea/
+android/*.iml
+android/app/release/
+*.apk
+*.aab
+test-output/

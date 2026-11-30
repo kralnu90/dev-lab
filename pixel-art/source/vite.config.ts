@@ -1,0 +1,10 @@
+import { defineConfig } from 'vite';
+
+// Built into the parent folder (dev-lab/pixel-art/) so GitHub Pages serves it at
+// /dev-lab/pixel-art/ with no build step. scripts/build-lab.mjs cleans old
+// assets first and writes the offline file list used by the lab's sw.js.
+export default defineConfig({
+  base: './',
+  build: { outDir: '..', emptyOutDir: false, assetsDir: 'assets', target: 'es2022', sourcemap: false },
+  test: { environment: 'node', include: ['tests/**/*.test.ts'] },
+} as any);
