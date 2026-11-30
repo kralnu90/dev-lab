@@ -19,8 +19,8 @@ Every tool saves and exports the same wrapper, so tools can open each other's wo
 |-------------|------------------|----------------------------------------------------------|---------------|
 | `sprite`    | pixel-art        | width, height, palette, frames (layers), fps             | PNG / sheet / GIF |
 | `painting`  | studio-art       | width, height, layers                                    | PNG |
-| `tileset`   | tileset-creator  | tileSize, source sprite id, tile list, collision flags   | PNG sheet |
-| `tilemap`   | tileset-creator  | tileset id, width, height, layers of tile indexes        | JSON |
+| `tileset`   | tileset-creator  | tile size, columns, count, per-tile collision (see below) | PNG sheet |
+| `tilemap`   | tileset-creator  | tileset id/file, size, layers of tile indexes, collision grid (see below) | JSON (+ Tiled .tmj) |
 | `sfx`       | sound-lab        | synth parameters (so it can be re-edited)                | WAV |
 | `track`     | audio-lab        | tempo, patterns, instruments, mix settings               | WAV |
 | `storyboard`| storyboard       | scenes, each with image/asset ids, text, sound ids, timing | JSON / PDF |
@@ -184,3 +184,48 @@ Sound Lab exports `sfx` assets. Audio Lab imports them in two ways:
 (slide), `slideCurve`, `duty` (0.05–0.95), `attack`/`sustain`/`decay` seconds, `punch` 0–1, `vibratoDepth` semitones,
 `vibratoRate` Hz, `arpAt` seconds + `arpSemitones`, `lowpass`/`highpass` Hz, `crush` 0–1, `volume` 0–1.
 Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab should use the same module so both tools sound identical.
+
+---
+
+## Tileset Creator data shapes (v1)
+
+Tileset Creator keeps maps in IndexedDB (`kralnu-tileset-creator` database, stores `projects` and `meta`).
+A project has one tileset (raw RGBA tiles) and one map with layers; tiles are numbered from 0 in the order
+of the tileset image, left to right, top to bottom (`columns` per row). `-1` means an empty cell.
+The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two assets.
+
+### `tileset` (`<name>.tileset.json`)
+
+```json
+{
+  "kdl": 1, "type": "tileset", "tool": "tileset-creator", "name": "Forest tiles", "id": "uuid", "created": "ISO date",
+  "data": {
+    "image": "forest-tileset.png",
+    "tileWidth": 16, "tileHeight": 16, "columns": 8, "rows": 3, "count": 20,
+    "tiles": [{ "index": 0, "collision": "none | solid | platform" }]
+  }
+}
+```
+
+### `tilemap` (`<name>.tilemap.json`)
+
+```json
+{
+  "kdl": 1, "type": "tilemap", "tool": "tileset-creator", "name": "Forest", "id": "uuid", "created": "ISO date",
+  "data": {
+    "tileset": { "id": "uuid of the tileset asset", "file": "forest.tileset.json" },
+    "width": 20, "height": 15, "tileWidth": 16, "tileHeight": 16,
+    "layers": [{ "name": "Ground", "visible": true, "opacity": 1, "data": [-1, 0, 0, 3] }],
+    "collision": { "legend": { "0": "none", "1": "solid", "2": "platform" }, "data": [0, 1, 1, 1] }
+  }
+}
+```
+- `layers` are bottom first; `data` is row by row from the top-left, `width × height` numbers.
+- `collision.data` is worked out from every visible layer (solid beats platform). Platform = stand on it, jump through from below.
+- Tile `t` sits at column `t % columns`, row `floor(t / columns)` of the tileset image.
+- The same map is also exported as a Tiled map (`.tmj` + `.tsj`): there tile `t` is gid `t + 1` and `0` is empty;
+  collision is a `collision` string property (and the tile `type`) on each solid/platform tile.
+
+### Project file (`.kdltiles`)
+
+Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, tiles: [{ px: base64 RGBA, collision }], map: { w, h, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] } } }`.

@@ -9,6 +9,7 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 | **The whole lab** | **https://kralnu90.github.io/dev-lab/** |
 | **Audio Lab** (music & mixing) | **https://kralnu90.github.io/dev-lab/audio-lab/** |
 | **Pixel Art** (sprites & animation) | **https://kralnu90.github.io/dev-lab/pixel-art/** |
+| **Tileset Creator** (tiles & maps) | **https://kralnu90.github.io/dev-lab/tileset-creator/** |
 
 **Install it like an app** (home-screen icon, full screen, works offline):
 - **Android (Chrome):** open the link → tap **📲 Install** in Audio Lab's top bar, or Chrome's **⋮ menu → Install app**.
@@ -23,7 +24,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 |---|---|---|
 | `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
-| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Coming soon |
+| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Part 1 of 3: import (image / Pixel Art), layered map painting, stamps, collision, game pack export (PNG + Tiled + JSON) |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
@@ -63,6 +64,13 @@ Commit the source **and** the built files. `sw.js` picks up the new file names f
 The Android APK is still built and released from the [pixel-editor](https://github.com/kralnu90/pixel-editor) repo.
 
 ## Tests
+
+Tileset Creator (no install beyond Node; the e2e test uses Playwright + Chromium):
+
+```
+node tileset-creator/tests/unit.test.mjs   # map editing, layers, resize, slicing, Pixel Art compositing, exports, project file, undo, sw.js list
+node tileset-creator/tests/e2e.cjs         # launcher → new map → paint/fill/box/pick → layers → collision → imports → export → reload → offline → phone
+```
 
 Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):
 
