@@ -51,6 +51,8 @@ export const MAX_LINES = 12;
 export const MAX_SOUNDS = 4;     // per panel
 export const MAX_STICKERS = 12;  // per panel
 export const MAX_CAST = 24;
+export const MAX_CHOICES = 4;   // per panel
+export const MAX_ROUTE = 400;   // panels in one play-through (stops endless loops)
 export const CAST_COLORS = ['#ffb547', '#2fd3a0', '#ff6fa8', '#5cc8ff', '#c49bff', '#ff8a3d', '#a3e05c', '#f2e86d'];
 
 const clampN = (v, lo, hi, d) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.max(lo, Math.min(hi, +v)) : d);
@@ -67,7 +69,7 @@ export function newPanel(o = {}) {
     id: uid(), ink: null, bg: null, paper: PAPERS[0],
     shot: '', move: 'static', duration: DEFAULT_DUR, transition: 'cut',
     action: '', dialogue: [], notes: '', prompt: '',
-    sounds: [], stickers: [], scene: '',
+    sounds: [], stickers: [], scene: '', choices: [], next: '',
     ...o,
   };
 }
@@ -100,6 +102,10 @@ export function cleanPanel(p) {
     sounds: (Array.isArray(r.sounds) ? r.sounds : []).map(cleanPanelSound).filter(Boolean).slice(0, MAX_SOUNDS),
     stickers: (Array.isArray(r.stickers) ? r.stickers : []).map(cleanSticker).filter(Boolean).slice(0, MAX_STICKERS),
     scene: str(r.scene, 80),
+    // Part 3: where the story goes after this panel. choices: [{ label, to: panel id }] (the player picks);
+    // next: '' = the following panel, a panel id = jump there, 'end' = the story ends here.
+    choices: (Array.isArray(r.choices) ? r.choices : []).map(c => (c && typeof c.to === 'string' && c.to ? { label: str(c.label, 60), to: c.to.slice(0, 40) } : null)).filter(Boolean).slice(0, MAX_CHOICES),
+    next: typeof r.next === 'string' ? r.next.slice(0, 40) : '',
   };
 }
 
@@ -180,6 +186,7 @@ export function normalizeBoard(raw) {
   // Two panels can't share an id (it would break selection and reordering).
   const seen = new Set();
   for (const p of panels) { while (seen.has(p.id)) p.id = uid(); seen.add(p.id); }
+  fixLinks(panels);
   return {
     id: typeof r.id === 'string' && r.id ? r.id : uid(),
     name: str(r.name, 60).trim() || 'My storyboard',
@@ -195,9 +202,21 @@ export function normalizeBoard(raw) {
 /** A copy whose panels and lines can be changed without touching the original (pictures are shared: Blobs never change). */
 export function clonePanel(p, { newId = false } = {}) {
   return { ...p, id: newId ? uid() : p.id, dialogue: p.dialogue.map(l => ({ ...l })),
-    sounds: (p.sounds || []).map(x => ({ ...x, id: newId ? uid() : x.id })), stickers: (p.stickers || []).map(st => cloneSticker(st, { newId })) };
+    sounds: (p.sounds || []).map(x => ({ ...x, id: newId ? uid() : x.id })), stickers: (p.stickers || []).map(st => cloneSticker(st, { newId })),
+    choices: (p.choices || []).map(c => ({ ...c })), next: p.next || '' };
 }
 export const snapshotPanels = panels => panels.map(p => clonePanel(p));
+
+/** Copies of all panels with new ids, choices and jumps re-pointed at the copies (for duplicating a board). */
+export function copyPanels(panels) {
+  const out = panels.map(p => clonePanel(p, { newId: true }));
+  const map = new Map(panels.map((p, i) => [p.id, out[i].id]));
+  for (const q of out) {
+    q.choices = q.choices.filter(c => map.has(c.to)).map(c => ({ ...c, to: map.get(c.to) }));
+    if (q.next && q.next !== 'end') q.next = map.get(q.next) || '';
+  }
+  return out;
+}
 
 /* ---------- editing helpers (return new arrays; the editor keeps them for undo) ---------- */
 
@@ -288,6 +307,14 @@ export function mixAt(board, i, local) {
  * The dialogue line showing at `local` seconds: panel time is shared out by line length (with a small
  * minimum each) so long lines stay up longer. Returns { index, who, line } or null.
  */
+/** Start and end (seconds into the panel) of each dialogue line, shared out the same way as lineAt. */
+export function lineTimes(p) {
+  const lines = p.dialogue.filter(l => l.line.trim() || l.who);
+  const w = lines.map(l => 8 + l.line.length), sum = w.reduce((a, b) => a + b, 0);
+  let t = 0;
+  return lines.map((l, i) => { const s = t; t += w[i] / sum; return { who: l.who, line: l.line, start: Math.round(s * p.duration * 1000) / 1000, end: Math.round(t * p.duration * 1000) / 1000 }; });
+}
+
 export function lineAt(p, local) {
   const lines = p.dialogue.filter(l => l.line.trim() || l.who);
   if (!lines.length) return null;
@@ -389,6 +416,7 @@ export async function toAssetData(board, encode) {
       ink: p.ink ? await encode(p.ink) : null,
       background: p.bg ? await encode(p.bg) : null,
       stickers, sounds,
+      choices: (p.choices || []).map(c => ({ label: c.label, to: c.to })), next: p.next || '',
     });
     t += p.duration;
   }
@@ -415,7 +443,8 @@ export async function fromAsset(json, decode) {
     for (const st of (Array.isArray(p.stickers) ? p.stickers : []).slice(0, MAX_STICKERS)) stickers.push({ ...st, id: undefined, img: await pic(st && st.image) });
     const sounds = [];
     for (const x of (Array.isArray(p.sounds) ? p.sounds : []).slice(0, MAX_SOUNDS)) sounds.push({ at: x && x.at, gainDb: x && x.gainDb, ref: await snd(x) });
-    const q = cleanPanel({ ...p, id: undefined, ink: null, bg: null, stickers, sounds });
+    // Panel ids are kept (choices and jumps point at them); normalizeBoard fixes any clashes.
+    const q = cleanPanel({ ...p, ink: null, bg: null, stickers, sounds });
     q.ink = await pic(p.ink);
     q.bg = await pic(p.background);
     panels.push(q);
@@ -455,3 +484,74 @@ export function musicLevel(board, t) {
 }
 
 export const fileBase = name => (String(name || 'storyboard').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() || 'storyboard').slice(0, 50);
+
+/* ---------- story choices (part 3) ---------- */
+
+/** Choices and jumps must point at a panel that exists (after deleting one, they are dropped). Returns how many were fixed. */
+export function fixLinks(panels) {
+  const ids = new Set(panels.map(p => p.id));
+  let n = 0;
+  for (const p of panels) {
+    const keep = p.choices.filter(c => ids.has(c.to));
+    n += p.choices.length - keep.length; p.choices = keep;
+    if (p.next && p.next !== 'end' && !ids.has(p.next)) { p.next = ''; n++; }
+  }
+  return n;
+}
+
+export const hasBranches = board => board.panels.some(p => p.choices.length || p.next);
+const indexOfId = (board, id) => board.panels.findIndex(p => p.id === id);
+
+/**
+ * The panels a play-through visits, from panel `start`, following jumps; at a panel with choices it takes
+ * picks[n] (a panel id) for the n-th choice point, or the first choice when `auto`, else stops there.
+ * Returns { route: [panel indices], waiting: true if it stopped at a choice still to be made, choicePoints }.
+ */
+export function routeFrom(board, start = 0, picks = [], { auto = false } = {}) {
+  const route = [];
+  let i = Math.max(0, Math.min(board.panels.length - 1, start)), n = 0;
+  while (i >= 0 && i < board.panels.length && route.length < MAX_ROUTE) {
+    route.push(i);
+    const p = board.panels[i];
+    if (p.choices.length) {
+      const to = n < picks.length ? picks[n] : auto ? p.choices[0].to : null;
+      n++;
+      if (to == null) return { route, waiting: true, choicePoints: n };
+      i = indexOfId(board, to);
+      continue;
+    }
+    if (p.next === 'end') break;
+    i = p.next ? indexOfId(board, p.next) : i + 1;
+  }
+  return { route, waiting: false, choicePoints: n };
+}
+
+/** A board whose panels are the route (same panel objects), so timing, mixing and sound work unchanged. */
+export function routeBoard(board, route) {
+  return { ...board, panels: route.map(i => board.panels[i]) };
+}
+
+/** Panels nothing leads to (when the board branches): useful to warn about. */
+export function unreachable(board) {
+  if (!hasBranches(board)) return [];
+  const seen = new Set(), stack = [0];
+  while (stack.length) {
+    const i = stack.pop();
+    if (i < 0 || i >= board.panels.length || seen.has(i)) continue;
+    seen.add(i);
+    const p = board.panels[i];
+    if (p.choices.length) p.choices.forEach(c => stack.push(indexOfId(board, c.to)));
+    else if (p.next === 'end') continue;
+    else stack.push(p.next ? indexOfId(board, p.next) : i + 1);
+  }
+  return board.panels.map((_, i) => i).filter(i => !seen.has(i));
+}
+
+/** Where a panel leads, as text for cards, print and the script. */
+export function flowText(board, p) {
+  const num = id => indexOfId(board, id) + 1;
+  if (p.choices.length) return p.choices.map(c => `“${c.label || '…'}” → ${num(c.to)}`).join(' · ');
+  if (p.next === 'end') return 'The end';
+  if (p.next) return `Go to ${num(p.next)}`;
+  return '';
+}

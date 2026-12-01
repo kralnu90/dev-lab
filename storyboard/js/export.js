@@ -1,8 +1,54 @@
 // Export: print / PDF, contact sheet picture, every panel as PNG (zip), and the editable storyboard file.
 import { h, sheet, segmented, toggle, row, toast, downloadBlob } from '../../tileset-creator/js/ui.js';
 import { makeZip } from '../../audio-lab/js/util/zip.js';
-import { toAssetData, fromAsset, fileBase, FILE_EXT, SHOTS, MOVES, TRANSITIONS, aspectOf, fmtTime, timeline, totalDuration } from './model.js';
+import { toAssetData, fromAsset, fileBase, FILE_EXT, flowText, SHOTS, MOVES, TRANSITIONS, aspectOf, fmtTime, timeline, totalDuration } from './model.js';
 import { panelCanvas, canvasToBlob, blobToDataURL, dataURLToBlob, makeCanvas } from './render.js';
+import { cutsceneFiles } from './cutscene.js';
+import { recordVideo, canRecordVideo, videoFormat } from './video.js';
+import { hasBranches } from './model.js';
+
+/** The game cutscene zip: cutscene.json, panel pictures, sounds, Godot player, README. */
+export async function cutsceneZip(b) {
+  return makeZip(await cutsceneFiles(b, async p => canvasToBlob(await panelCanvas(p, b.aspect))));
+}
+
+/** Record the video with a progress sheet (Cancel stops it). */
+export function openVideo(b, settings) {
+  const fmt = canRecordVideo() ? videoFormat() : null;
+  const s = sheet({ title: 'Video' });
+  if (!fmt) {
+    s.body.append(h('p', {}, 'This browser can\'t record video. Chrome, Edge and recent Safari can.'));
+    return;
+  }
+  let subs = settings.get('videoSubs', 'dialogue');
+  const total = totalDuration(b);
+  const go = h('button', { class: 'btn wide export-main' }, `🎞️ Record the video (${fmtTime(total)}${hasBranches(b) ? '+' : ''})`);
+  const bar = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
+  const status = h('p', { class: 'hint' }, '');
+  const cancel = h('button', { class: 'btn ghost hidden' }, 'Cancel');
+  let ctl = null;
+  cancel.onclick = () => ctl && ctl.abort();
+  go.onclick = async () => {
+    go.disabled = true; cancel.classList.remove('hidden'); bar.classList.add('on');
+    ctl = new AbortController();
+    status.textContent = 'Recording… keep this tab open (it plays through once in real time).';
+    try {
+      const r = await recordVideo(b, { subs, vols: { musicVol: settings.get('musicVol', 0.7), sfxVol: settings.get('sfxVol', 0.9) }, signal: ctl.signal,
+        onProgress: u => { bar.firstChild.style.width = Math.round(u * 100) + '%'; } });
+      if (!r) { status.textContent = 'Cancelled.'; return; }
+      downloadBlob(r.blob, `${fileBase(b.name)}.${r.ext}`);
+      status.textContent = `Saved: ${fileBase(b.name)}.${r.ext} (${(r.blob.size / 1048576).toFixed(1)} MB)`;
+      toast('Video saved', { type: 'ok' });
+    } catch (e) { console.error(e); status.textContent = ''; toast('Video failed: ' + (e.message || e), { type: 'error', ms: 7000 }); }
+    finally { go.disabled = false; cancel.classList.add('hidden'); ctl = null; }
+  };
+  s.body.append(
+    h('p', {}, `The animatic as a ${fmt.ext.toUpperCase()} video (720p): pictures, camera moves, fades, sounds and music.`),
+    row('Subtitles', segmented([{ value: 'dialogue', label: 'Dialogue' }, { value: 'all', label: '+ Action' }, { value: 'off', label: 'Off' }], subs, v => { subs = v; settings.set('videoSubs', v); }, 'Subtitles in the video'), 'Written into the picture, with scene titles'),
+    go, bar, status, h('div', { class: 'btn-row' }, cancel),
+    hasBranches(b) ? h('p', { class: 'hint' }, '🔀 This board has choices: the video follows the first choice each time. Use ▶ Play to try the others.') : null);
+  return s;
+}
 
 const shotLabel = id => (SHOTS.find(s => s.id === id) || SHOTS[0]).label;
 const moveLabel = id => (MOVES.find(s => s.id === id) || MOVES[0]).label;
@@ -50,6 +96,7 @@ export function scriptText(b) {
     if (p.action.trim()) out.push(p.action.trim());
     for (const l of p.dialogue) if (l.line.trim()) out.push(`    ${(l.who || '?').toUpperCase()}: ${l.line.trim()}`);
     for (const x of p.sounds || []) out.push(`  [Sound: ${x.ref.name} at ${fmtTime(x.at)}]`);
+    if (p.choices.length || p.next) out.push(`  >> ${flowText(b, p)}`);
     if (p.notes.trim()) out.push(`  Notes: ${p.notes.trim()}`);
     out.push('');
   });
@@ -128,6 +175,7 @@ export async function buildPrint(b, { perPage = 4, withText = true } = {}) {
         h('div', { class: 'pr-meta' }, h('b', {}, `Panel ${i + 1}`), ` · ${fmtTime(tl[i].start)} · ${meta}`),
         withText && p.action.trim() ? h('p', { class: 'pr-action' }, p.action.trim()) : null,
         withText ? p.dialogue.filter(l => l.line.trim()).map(l => h('p', { class: 'pr-line' }, h('b', {}, (l.who || '?').toUpperCase() + ': '), l.line.trim())) : null,
+        withText && (p.choices.length || p.next) ? h('p', { class: 'pr-flow' }, '🔀 ' + flowText(b, p)) : null,
         withText && p.sounds && p.sounds.length ? h('p', { class: 'pr-notes' }, '🔊 ' + p.sounds.map(x => `${x.ref.name} (${fmtTime(x.at)})`).join(', ')) : null,
         withText && p.notes.trim() ? h('p', { class: 'pr-notes' }, p.notes.trim()) : null));
     }
@@ -161,13 +209,17 @@ export function openExport(b, settings, { onFlush } = {}) {
   const zipBtn = h('button', { class: 'btn ghost' }, '📦 Panels, script, sounds');
   zipBtn.onclick = () => busy(zipBtn, async () => { downloadBlob(await zipPanels(b), fileBase(b.name) + '-panels.zip'); toast('Every panel saved, plus the script and the sounds', { type: 'ok' }); });
   const fileBtn = h('button', { class: 'btn ghost' }, '💾 Storyboard file');
+  const videoBtn = h('button', { class: 'btn ghost' }, '🎞️ Video');
+  videoBtn.onclick = async () => { await onFlush?.(); openVideo(b, settings); };
+  const gameBtn = h('button', { class: 'btn ghost' }, '🎮 Game cutscene');
+  gameBtn.onclick = () => busy(gameBtn, async () => { downloadBlob(await cutsceneZip(b), fileBase(b.name) + '-cutscene.zip'); toast('Cutscene saved: see README.txt inside for Godot', { type: 'ok', ms: 5000 }); });
   fileBtn.onclick = () => busy(fileBtn, async () => { const f = await boardFile(b); downloadBlob(f.blob, f.name); toast('Saved: open it with Home → Import', { type: 'ok' }); });
   s.body.append(
     printBtn,
     row('Panels per page', segmented([{ value: 2, label: '2' }, { value: 4, label: '4' }, { value: 6, label: '6' }], perPage, v => { perPage = v; settings.set('printPer', v); }, 'Panels per page')),
     row('Include the text', toggle(withText, v => { withText = v; settings.set('printText', v); }), 'Action, dialogue and notes under each panel'),
     h('p', { class: 'hint' }, 'To make a PDF, choose "Save as PDF" as the printer.'),
-    h('div', { class: 'export-grid' }, sheetBtn, zipBtn, fileBtn),
-    h('p', { class: 'hint' }, 'The storyboard file keeps everything editable: open it with Home → Import on any device.'));
+    h('div', { class: 'export-grid' }, videoBtn, gameBtn, sheetBtn, zipBtn, fileBtn),
+    h('p', { class: 'hint' }, 'Game cutscene: pictures, sounds and a cutscene.json your game can play, with a ready-made Godot 4 player (see README.txt inside). The storyboard file keeps everything editable: open it with Home → Import on any device.'));
   return s;
 }

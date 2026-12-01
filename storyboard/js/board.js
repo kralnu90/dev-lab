@@ -7,7 +7,7 @@ import { History } from '../../tileset-creator/js/history.js';
 import { saveBoard, deleteBoard } from './storage.js';
 import { SHOTS, MOVES, TRANSITIONS, PAPERS, ASPECTS, DUR_MIN, DUR_MAX, MAX_PANELS, MAX_LINES, aspectOf, newPanel, clonePanel, snapshotPanels,
   movePanel, insertPanel, removePanel, totalDuration, fmtTime, panelSummary, speakers, readingTime, cleanDuration,
-  MAX_SOUNDS, MAX_STICKERS, MAX_CAST, CAST_COLORS, castColor, cloneSticker, cleanSticker, cleanPanelSound, cleanMusic, renameSpeaker, dbToGain, uid } from './model.js';
+  MAX_SOUNDS, MAX_STICKERS, MAX_CAST, MAX_CHOICES, CAST_COLORS, fixLinks, flowText, unreachable, hasBranches, castColor, cloneSticker, cleanSticker, cleanPanelSound, cleanMusic, renameSpeaker, dbToGain, uid } from './model.js';
 import { StickerArranger } from './stickers.js';
 import { pickSound, pickPicture, previewSound, stopPreview } from './pickers.js';
 import { panelCanvas, panelImages, bitmapOf, coverOf, fitPicture, refitLayer } from './render.js';
@@ -68,7 +68,7 @@ export function openBoard(root, board, { onHome, settings }) {
     const p = board.panels[i];
     const hasStuff = p.ink || p.bg || p.action.trim() || p.dialogue.length || p.stickers.length || p.sounds.length;
     if (hasStuff && board.panels.length > 1 && !(await confirmSheet({ title: `Delete panel ${i + 1}?`, message: 'You can undo this with ↶ on the board.', confirmLabel: 'Delete', danger: true }))) return;
-    structural('Delete panel', () => { board.panels = removePanel(board.panels, i); cur = Math.min(i, board.panels.length - 1); });
+    structural('Delete panel', () => { board.panels = removePanel(board.panels, i); const n = fixLinks(board.panels); if (n) toast(`${n} choice${n === 1 ? '' : 's'} or jump${n === 1 ? '' : 's'} to that panel removed`, { ms: 4000 }); cur = Math.min(i, board.panels.length - 1); });
     inkHist.delete(p.id);
     if (mode === 'panel') showPanel(cur); else render();
   };
@@ -81,9 +81,10 @@ export function openBoard(root, board, { onHome, settings }) {
     const redoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', disabled: !boardHist.canRedo, onclick: redoBoard }, '↷');
     boardHist.onChange = () => { undoBtn.disabled = !boardHist.canUndo; redoBtn.disabled = !boardHist.canRedo; };
     const grid = h('div', { class: 'panel-grid', style: { '--ar': aspectOf(board.aspect).w / aspectOf(board.aspect).h } });
+    const lost = new Set(unreachable(board));
     board.panels.forEach((p, i) => {
       if (p.scene && p.scene.trim()) grid.append(h('div', { class: 'scene-head' }, h('span', {}, '🎬 ' + p.scene.trim())));
-      grid.append(panelCard(p, i));
+      grid.append(panelCard(p, i, lost.has(i)));
     });
     if (board.panels.length < MAX_PANELS) grid.append(h('button', { class: 'pcard add-card', 'aria-label': 'Add a panel', onclick: () => { if (addPanel()) showPanel(cur); } }, h('span', { class: 'add-plus' }, '＋'), h('span', {}, 'Add panel')));
     enableDrag(grid);
@@ -99,7 +100,7 @@ export function openBoard(root, board, { onHome, settings }) {
         h('p', { class: 'hint center' }, 'Tap a panel to draw and write. Press and hold (or drag with a mouse) to move it.')));
   }
 
-  function panelCard(p, i) {
+  function panelCard(p, i, lost = false) {
     const thumb = h('canvas', { class: 'pc-thumb', width: 320, height: Math.round(320 * aspectOf(board.aspect).h / aspectOf(board.aspect).w) });
     panelCanvas(p, board.aspect, 320).then(c => { thumb.width = c.width; thumb.height = c.height; thumb.getContext('2d').drawImage(c, 0, 0); });
     const sum = panelSummary(p);
@@ -109,7 +110,9 @@ export function openBoard(root, board, { onHome, settings }) {
       h('button', { class: 'pc-main', 'aria-label': `Panel ${i + 1}${sum.text && !sum.dim ? ': ' + sum.text.slice(0, 60) : ''}`, onclick: e => { if (grid_dragged()) { e.preventDefault(); return; } showPanel(i); } },
         h('span', { class: 'pc-frame' }, thumb, h('span', { class: 'pc-num' }, String(i + 1)), p.transition !== 'cut' ? h('span', { class: 'pc-trans', title: TRANSITIONS.find(t => t.id === p.transition).label }, p.transition === 'fade' ? 'Fade' : 'From black') : null),
         h('span', { class: 'pc-meta' }, [shot && shot.short, fmtTime(p.duration), p.move !== 'static' && move.icon, p.sounds.length && `🔊${p.sounds.length > 1 ? p.sounds.length : ''}`, p.stickers.length && `🖼️${p.stickers.length > 1 ? p.stickers.length : ''}`].filter(Boolean).join(' · ')),
-        h('span', { class: 'pc-text' + (sum.dim ? ' dim' : '') }, sum.text || ' ')),
+        h('span', { class: 'pc-text' + (sum.dim ? ' dim' : '') }, sum.text || ' '),
+        (p.choices.length || p.next) ? h('span', { class: 'pc-flow' }, (p.choices.length ? '🔀 ' : p.next === 'end' ? '⏹ ' : '↪ ') + flowText(board, p)) : null,
+        lost ? h('span', { class: 'pc-lost', title: 'No choice or jump leads here, so Play never shows it' }, '⚠ Not reached') : null),
       h('button', { class: 'icon-btn pc-more', 'aria-label': `Options for panel ${i + 1}`, onclick: () => panelMenu(i) }, '⋯'));
   }
 
@@ -376,6 +379,38 @@ export function openBoard(root, board, { onHome, settings }) {
     }
     drawSounds();
 
+    // What happens next: the following panel, a jump, the end, or choices for the player.
+    const flowCard = h('div', { class: 'card' });
+    const label = q => { const k = board.panels.indexOf(q); const sm = panelSummary(q); return `${k + 1}${sm.text ? ': ' + sm.text.slice(0, 40) : ''}`; };
+    function drawFlow() {
+      const others = board.panels.filter(q => q !== p);
+      const nextSel = h('select', { class: 'field sel', 'aria-label': 'After this panel', disabled: p.choices.length > 0 },
+        h('option', { value: '', selected: !p.next }, 'Go on to the next panel'),
+        ...others.map(q => h('option', { value: q.id, selected: p.next === q.id }, 'Go to panel ' + label(q))),
+        h('option', { value: 'end', selected: p.next === 'end' }, '⏹ The end'));
+      nextSel.onchange = () => { p.next = nextSel.value; touch(); };
+      const rows = p.choices.map((c, k) => {
+        const txt = h('input', { class: 'field', type: 'text', maxlength: 60, value: c.label, placeholder: `Choice ${k + 1}, e.g. "Open the door"`, 'aria-label': `Choice ${k + 1} text` });
+        txt.oninput = () => { c.label = txt.value; touch(); };
+        const to = h('select', { class: 'field sel', 'aria-label': `Choice ${k + 1} goes to` }, ...others.map(q => h('option', { value: q.id, selected: c.to === q.id }, '→ ' + label(q))));
+        to.onchange = () => { c.to = to.value; touch(); };
+        return h('div', { class: 'choice-row' }, txt, to, h('button', { class: 'icon-btn small-btn', 'aria-label': `Remove choice ${k + 1}`, onclick: () => { p.choices.splice(k, 1); touch(); drawFlow(); } }, '✕'));
+      });
+      const add = h('button', { class: 'btn ghost small', disabled: p.choices.length >= MAX_CHOICES || !others.length, onclick: () => {
+        const i2 = board.panels.indexOf(p);
+        const target = board.panels[i2 + 1 + p.choices.length] || others[0];
+        p.choices.push({ label: '', to: target.id }); touch(); drawFlow();
+        flowCard.querySelectorAll('.choice-row input')[p.choices.length - 1]?.focus();
+      } }, '＋ Add a choice');
+      flowCard.replaceChildren(h('h3', {}, '🔀 What happens next'),
+        h('label', { class: 'fld' }, h('span', {}, 'After this panel'), nextSel),
+        p.choices.length ? h('p', { class: 'hint' }, 'The player picks one of these when this panel ends (in Play and in your game):') : null,
+        h('div', { class: 'choice-list' }, ...rows),
+        h('div', { class: 'btn-row left' }, add),
+        h('p', { class: 'hint' }, p.choices.length ? 'Tip: end each branch with a jump to where the story joins up again, or with "The end".' : 'Add choices to let the player decide where the story goes.'));
+    }
+    drawFlow();
+
     const notes = h('textarea', { class: 'field ta', rows: 2, maxlength: 2000, placeholder: 'Sound, music, effects, reminders …', 'aria-label': 'Notes' });
     notes.value = p.notes;
     notes.oninput = () => { p.notes = notes.value; touch(); };
@@ -456,6 +491,7 @@ export function openBoard(root, board, { onHome, settings }) {
           h('div', { class: 'card' }, h('h3', {}, '🖼️ Stickers'), stickerListEl, h('div', { class: 'btn-row left' }, addStickerBtn)),
           h('div', { class: 'card' }, h('h3', {}, '🔊 Sounds'), soundList, h('div', { class: 'btn-row left' }, addSoundBtn),
             board.music ? h('p', { class: 'hint' }, `🎵 Music for the whole board: ${board.music.ref.name} (board menu → Music)`) : null),
+          flowCard,
           h('details', { class: 'card adv-card', open: !!p.notes || undefined }, h('summary', {}, '🗒️ Notes'), notes))));
     drawStickerList();
 

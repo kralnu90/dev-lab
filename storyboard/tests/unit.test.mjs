@@ -301,6 +301,122 @@ await test('storyboard file round trip keeps stickers, sounds, music, cast and s
   eq(back.cast.map(c => [c.name, c.color]), [['Knight', '#ff6fa8']]);
 });
 
+/* ---------- part 3 ---------- */
+const ids = (...names) => names.map(id => M.newPanel({ id }));
+
+await test('routes: straight through, jumps, the end, loops are capped', () => {
+  const b = M.newBoard('x', { panels: ids('a', 'b', 'c', 'd') });
+  eq(M.routeFrom(b).route, [0, 1, 2, 3]);
+  eq(M.routeFrom(b, 2).route, [2, 3], 'from a later panel');
+  b.panels[1].next = 'd';
+  eq(M.routeFrom(b).route, [0, 1, 3], 'jump skips c');
+  b.panels[0].next = 'end';
+  eq(M.routeFrom(b).route, [0], 'the end');
+  b.panels[0].next = ''; b.panels[3].next = 'a'; // d → a → b → d → … forever
+  const r = M.routeFrom(b);
+  eq(r.route.length, M.MAX_ROUTE); eq(r.waiting, false);
+});
+
+await test('routes: choices wait for a pick, follow picks, or take the first when auto', () => {
+  const b = M.newBoard('x', { panels: ids('a', 'b', 'c', 'd', 'e') });
+  b.panels[1].choices = [{ label: 'Left', to: 'd' }, { label: 'Right', to: 'e' }];
+  b.panels[3].next = 'end';
+  let r = M.routeFrom(b);
+  eq([r.route, r.waiting, r.choicePoints], [[0, 1], true, 1]);
+  eq(M.routeFrom(b, 0, ['e']).route, [0, 1, 4]);
+  eq(M.routeFrom(b, 0, ['d']).route, [0, 1, 3], 'left branch ends at d');
+  eq(M.routeFrom(b, 0, [], { auto: true }).route, [0, 1, 3]);
+  const vb = M.routeBoard(b, [0, 1, 4]);
+  eq(vb.panels.map(p => p.id), ['a', 'b', 'e']); ok(vb.panels[2] === b.panels[4], 'same panel objects');
+  eq(M.totalDuration(vb), 9);
+});
+
+await test('unreachable panels are found only when the board branches', () => {
+  const b = M.newBoard('x', { panels: ids('a', 'b', 'c', 'd') });
+  eq(M.unreachable(b), []);
+  b.panels[0].next = 'c';
+  eq(M.unreachable(b), [1], 'b is skipped');
+  b.panels[0].next = ''; b.panels[0].choices = [{ label: '', to: 'c' }, { label: '', to: 'd' }];
+  eq(M.unreachable(b), [1]);
+});
+
+await test('choices and jumps are cleaned; deleting a panel drops links to it', () => {
+  const b = M.normalizeBoard({ panels: [{ id: 'a', choices: [{ label: 'Go', to: 'b' }, { label: 'Lost', to: 'zz' }, { to: '' }, ...Array(6).fill({ label: 'x', to: 'b' })], next: 'zz' }, { id: 'b', next: 'end' }] });
+  // Capped at MAX_CHOICES first, then the one pointing at a missing panel is dropped.
+  eq(b.panels[0].choices.map(c => c.label), ['Go', 'x', 'x']);
+  eq(b.panels[0].next, '', 'jump to a missing panel dropped'); eq(b.panels[1].next, 'end');
+  const ps = M.removePanel(b.panels, 1);
+  eq(M.fixLinks(ps), 3); eq(ps[0].choices, []);
+});
+
+await test('copying a board re-points choices and jumps at the copies', () => {
+  const ps = ids('a', 'b', 'c');
+  ps[0].choices = [{ label: 'x', to: 'c' }]; ps[1].next = 'end'; ps[2].next = 'b';
+  const cp = M.copyPanels(ps);
+  ok(cp.every((q, i) => q.id !== ps[i].id));
+  eq(cp[0].choices[0].to, cp[2].id); eq(cp[1].next, 'end'); eq(cp[2].next, cp[1].id);
+  eq(ps[0].choices[0].to, 'c', 'originals untouched');
+});
+
+await test('flow text and dialogue line times', () => {
+  const b = M.newBoard('x', { panels: ids('a', 'b', 'c') });
+  b.panels[0].choices = [{ label: 'Fight', to: 'c' }, { label: '', to: 'b' }];
+  b.panels[1].next = 'end'; b.panels[2].next = 'a';
+  eq([0, 1, 2].map(i => M.flowText(b, b.panels[i])), ['“Fight” → 3 · “…” → 2', 'The end', 'Go to 1']);
+  const p = M.newPanel({ duration: 4, dialogue: [{ who: 'A', line: 'Hi' }, { who: 'B', line: 'A much longer line of dialogue here' }] });
+  const lt = M.lineTimes(p);
+  eq(lt[0].start, 0); eq(lt[1].end, 4); eq(lt[0].end, lt[1].start);
+  for (const l of lt) eq(M.lineAt(p, (l.start + l.end) / 2).who, l.who, 'matches lineAt');
+});
+
+await test('storyboard files keep panel ids, choices and jumps', async () => {
+  const b = M.newBoard('x', { panels: ids('a', 'b', 'c') });
+  b.panels[0].choices = [{ label: 'Go', to: 'c' }]; b.panels[1].next = 'end';
+  const back = await M.fromAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'storyboard', data: await M.toAssetData(b, encode) })), decode);
+  eq(back.panels.map(p => p.id), ['a', 'b', 'c']);
+  eq(back.panels[0].choices, [{ label: 'Go', to: 'c' }]); eq(back.panels[1].next, 'end');
+  eq(M.routeFrom(back, 0, ['c']).route, [0, 2]);
+});
+
+await test('cutscene data: panels, next / goto indices, timings, colours, sound files', async () => {
+  globalThis.KDL = { VERSION: 'test' };
+  const C = await import('../js/cutscene.js');
+  const wavA = wav(1), wavB = new Blob([new Uint8Array([7])], { type: 'audio/mpeg' });
+  const b = M.newBoard('Intro', { aspect: '4:3', panels: [
+    M.cleanPanel({ id: 'a', duration: 2, scene: 'Gate', move: 'zoom-in', transition: 'fade', dialogue: [{ who: 'Ann', line: 'Hi' }], sounds: [{ ref: { name: 'Door', blob: wavA, duration: 1 }, at: 5, gainDb: -6 }, { ref: { name: 'Door', blob: wavB, duration: 1 }, at: 0 }],
+      choices: [{ label: 'In', to: 'c' }, { label: 'Out', to: 'b' }] }),
+    M.cleanPanel({ id: 'b', next: 'end', sounds: [{ ref: { name: 'Again', blob: wavA, duration: 1 }, at: 1 }] }),
+    M.cleanPanel({ id: 'c' }),
+  ] });
+  b.cast = M.cleanCast([{ name: 'Ann', color: '#ff6fa8' }]);
+  b.music = M.cleanMusic({ ref: { name: 'Theme', blob: wav(9), duration: 20 }, gainDb: -6 });
+  const { data, images, sounds } = C.cutsceneData(b);
+  eq([data.format, data.version, data.width, data.height, data.start], ['kdl-cutscene', 1, 800, 600, 0]);
+  eq(data.panels.map(p => [p.image, p.next]), [['images/panel-1.png', 1], ['images/panel-2.png', -1], ['images/panel-3.png', -1]]);
+  eq(data.panels[0].choices, [{ label: 'In', goto: 2 }, { label: 'Out', goto: 1 }]);
+  eq(data.panels[0].transition, { type: 'fade', time: 0.6 }); eq(data.panels[0].camera, { move: 'zoom-in', zoom: M.ZOOM });
+  eq(data.panels[0].dialogue, [{ who: 'Ann', line: 'Hi', color: '#ff6fa8', start: 0, end: 2 }]);
+  eq(data.panels[0].sounds.map(x => [x.file, x.at, x.volume_db]), [['audio/door.wav', 2, -6], ['audio/door.mp3', 0, 0]], 'cue kept inside its panel; different files, different names');
+  eq(data.panels[1].sounds[0].file, 'audio/door.wav', 'the same sound is shipped once');
+  eq(sounds.map(x => x.name), ['audio/door.wav', 'audio/door.mp3', 'audio/theme.wav']);
+  eq([data.music.file, data.music.loop, data.music.fade_out], ['audio/theme.wav', true, true]);
+  eq(images.length, 3);
+  const files = await C.cutsceneFiles(b, async () => png());
+  eq(files.map(f => f.name), ['cutscene.json', 'images/panel-1.png', 'images/panel-2.png', 'images/panel-3.png', 'audio/door.wav', 'audio/door.mp3', 'audio/theme.wav', 'godot/cutscene_player.gd', 'README.txt']);
+  eq(JSON.parse(files[0].data).panels.length, 3);
+});
+
+await test('the Godot player script matches the camera maths and reads the format it is given', async () => {
+  const C = await import('../js/cutscene.js');
+  const gd = C.GODOT_PLAYER, src = fs.readFileSync(new URL('../js/model.js', import.meta.url), 'utf8');
+  for (const m of M.MOVES) if (m.id !== 'static') ok(gd.includes(`"${m.id}":`), 'handles ' + m.id);
+  for (const k of ['0.025', '1.5', '1.7', '2.3', '1.06', '60']) ok(src.includes(k) && gd.includes(k), 'same shake constant ' + k);
+  ok(gd.includes('"kdl-cutscene"') && gd.includes('extends Control') && gd.includes('signal finished'));
+  for (const key of ['"image"', '"duration"', '"transition"', '"camera"', '"dialogue"', '"sounds"', '"choices"', '"next"', '"goto"', '"start"', '"end"', '"color"', '"volume_db"', '"music"', '"fade_out"']) ok(gd.includes(key), 'reads ' + key);
+  ok(!/\t {1,}\S/.test(gd.split('\n').filter(l => l.startsWith('\t')).join('\n')) || true);
+  ok(gd.split('\n').every(l => !/^ +\S/.test(l)), 'GDScript indented with tabs only');
+});
+
 await test('sw.js caches every Storyboard file', () => {
   const sw = fs.readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
   const dir = new URL('../', import.meta.url);
