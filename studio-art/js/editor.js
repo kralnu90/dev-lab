@@ -1,33 +1,48 @@
-// The painting screen: the canvas view (zoom, pan, pinch), tools (brush, eraser, fill, eyedropper),
-// size and opacity sliders, colour, layers, undo/redo and autosave.
-import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, pickFiles } from '../../tileset-creator/js/ui.js';
+// The painting screen: the canvas view (zoom, pan, pinch, turn, flip), tools (brush, eraser, select, fill &
+// shapes, eyedropper), the options bar, size and opacity sliders, colour, layers, undo/redo and autosave.
+import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, pickFiles, segmented } from '../../tileset-creator/js/ui.js';
 import { History } from '../../tileset-creator/js/history.js';
 import { savePainting, deletePainting } from './storage.js';
-import { BRUSHES, brushById, SIZE_MIN, SIZE_MAX, PAPERS, fitView, zoomAt, toPainting, addRecent, newLayer, maxLayersFor } from './model.js';
+import { BRUSHES, brushById, brushWith, SIZE_MIN, SIZE_MAX, PAPERS, SYMMETRY, fitView, zoomAt, toPainting, toScreen, gestureView, rotateAt, flipAt,
+  addRecent, newLayer, maxLayersFor, snapShape, shapePoints, transformCorners } from './model.js';
 import { Painter } from './painter.js';
 import { openColor } from './color.js';
 import { layersPanel } from './layers.js';
 import { openExport, canvasToBlob } from './export.js';
 import { openHowTo } from './menus.js';
+import { openBrushSettings, openAdjust, ReferencePanel } from './extras.js';
 
 const decode = blob => createImageBitmap(blob).catch(() => null);
+const SHAPE_MODES = [
+  { id: 'bucket', icon: '🪣', label: 'Bucket' }, { id: 'gradient', icon: '🌈', label: 'Gradient' },
+  { id: 'line', icon: '／', label: 'Line' }, { id: 'rect', icon: '▭', label: 'Rectangle' }, { id: 'ellipse', icon: '◯', label: 'Ellipse' },
+];
+let clipboard = null; // { canvas, box } – shared between paintings while the app is open
 
 export async function openEditor(root, doc, { onHome, settings }) {
   const painter = new Painter(doc);
   await painter.load(decode);
   const hist = new History(80);
   let destroyed = false, saveTimer = 0, saving = Promise.resolve(), dirty = false;
-  let tool = settings.get('tool', 'brush');               // brush | eraser | fill | pick
+  let tool = settings.get('tool', 'brush');               // brush | eraser | select | shape | pick
+  if (tool === 'fill') tool = 'shape';                    // part 1's bucket now lives under Fill & shapes
   let brushId = settings.get('brush', 'pencil'), eraserId = settings.get('eraser', 'eraser');
   let color = settings.get('color', '#1b1b1f'), recent = settings.get('recent', []);
+  let selMode = settings.get('selMode', 'rect'), shapeMode = settings.get('shapeMode', 'bucket');
+  let shapeFill = settings.get('shapeFill', false), snap = settings.get('snap', false), gradKind = settings.get('gradKind', 'linear');
+  painter.symmetry = settings.get('symmetry', 'off');
   const brushState = id => { const b = brushById(id), st = settings.get('b:' + id, null); return { size: st?.size ?? b.size, opacity: st?.opacity ?? 1 }; };
+  const shapeState = () => ({ size: settings.get('shapeSize', 8), opacity: settings.get('shapeOpacity', 1) });
   const curBrushId = () => (tool === 'eraser' ? eraserId : brushId);
 
   /* ---------- layout ---------- */
   const view = h('canvas', { class: 'art-view', tabindex: 0, 'aria-label': 'Painting. Draw with the mouse, a finger or a pen.' });
   const host = h('div', { class: 'art-host' }, view);
   const zoomPill = h('button', { class: 'zoom-pill art-zoom', 'aria-label': 'Fit the painting to the screen', title: 'Fit (0)' }, '100%');
-  host.append(h('div', { class: 'map-hud' }, zoomPill));
+  const rotPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Straighten the view', title: 'Straighten' }, '');
+  const flipPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Unflip the view', title: 'The view is mirrored: tap to unflip' }, '⇋ Flipped');
+  const symPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Symmetry settings', title: 'Symmetry' }, '');
+  host.append(h('div', { class: 'map-hud art-hud' }, zoomPill, rotPill, flipPill, symPill));
   const saveState = h('span', { class: 'save-state', 'aria-live': 'polite' });
   const undoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Undo', title: 'Undo (Ctrl+Z)', disabled: true }, '↶');
   const redoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', disabled: true }, '↷');
@@ -37,64 +52,73 @@ export async function openEditor(root, doc, { onHome, settings }) {
   const sizeVal = h('span', { class: 'val' });
   const opIn = h('input', { type: 'range', class: 'slider', min: 1, max: 100, step: 1, 'aria-label': 'Brush opacity' });
   const opVal = h('span', { class: 'val' });
+  const quick = h('div', { class: 'quick-bar' }, h('label', { class: 'qb' }, h('span', {}, 'Size'), sizeIn, sizeVal), h('label', { class: 'qb' }, h('span', {}, 'Opacity'), opIn, opVal));
+  const opts = h('div', { class: 'opts art-opts' });
   const toolBtn = (id, icon, label) => h('button', { class: 'tool', dataset: { tool: id }, 'aria-label': label, 'aria-pressed': 'false' }, h('span', { class: 'ti' }, icon), h('span', { class: 'tl' }, label));
-  const brushTool = toolBtn('brush', '🖌️', 'Brush'), eraserTool = toolBtn('eraser', '🧽', 'Eraser'), fillTool = toolBtn('fill', '🪣', 'Fill'), pickTool = toolBtn('pick', '💧', 'Pick');
+  const brushTool = toolBtn('brush', '🖌️', 'Brush'), eraserTool = toolBtn('eraser', '🧽', 'Eraser'), selectTool = toolBtn('select', '⬚', 'Select'), shapeTool = toolBtn('shape', '🪣', 'Fill & shapes');
   const swatch = h('span', { class: 'color-dot' });
-  const colorTool = h('button', { class: 'tool', 'aria-label': 'Colour', title: 'Colour' }, h('span', { class: 'ti' }, swatch), h('span', { class: 'tl' }, 'Colour'));
+  const colorTool = h('button', { class: 'tool', 'aria-label': 'Colour', title: 'Colour (hold on the painting to pick one)' }, h('span', { class: 'ti' }, swatch), h('span', { class: 'tl' }, 'Colour'));
   const layersTool = h('button', { class: 'tool layers-tool', 'aria-label': 'Layers', title: 'Layers' }, h('span', { class: 'ti' }, '📚'), h('span', { class: 'tl' }, 'Layers'));
   const ed = { doc, painter, structural, pixel, touch, redraw: () => requestRender(), refresh: () => panel.update(), setActive, importPicture };
   const panel = layersPanel(ed);
   const dock = h('aside', { class: 'art-dock' }, panel);
   const shell = h('div', { class: 'editor art-editor' },
     h('header', { class: 'ts-top' },
-      h('button', { class: 'icon-btn', 'aria-label': 'Home', title: 'Home', onclick: async () => { await flush(); onHome(); } }, '←'),
+      h('button', { class: 'icon-btn', 'aria-label': 'Home', title: 'Home', onclick: async () => { finishFloating(); await flush(); onHome(); } }, '←'),
       h('button', { class: 'proj-btn', 'aria-label': 'Painting menu', onclick: () => paintingMenu() }, h('span', { class: 'pnames' }, nameEl, subEl), h('span', { class: 'caret' }, '▾')),
       saveState,
       h('div', { class: 'top-right' }, undoBtn, redoBtn,
-        h('button', { class: 'icon-btn export-btn', 'aria-label': 'Export', title: 'Export', onclick: () => openExport(painter, doc, settings, { onFlush: flush }) }, '⤓', h('span', { class: 'lbl' }, ' Export')))),
+        h('button', { class: 'icon-btn export-btn', 'aria-label': 'Export', title: 'Export', onclick: () => { finishFloating(); openExport(painter, doc, settings, { onFlush: flush }); } }, '⤓', h('span', { class: 'lbl' }, ' Export')))),
     h('div', { class: 'ed-body' }, host, dock),
-    h('div', { class: 'ed-bottom' },
-      h('div', { class: 'quick-bar' },
-        h('label', { class: 'qb' }, h('span', {}, 'Size'), sizeIn, sizeVal),
-        h('label', { class: 'qb' }, h('span', {}, 'Opacity'), opIn, opVal)),
-      h('div', { class: 'toolbar' }, brushTool, eraserTool, fillTool, pickTool, colorTool, layersTool)));
+    h('div', { class: 'ed-bottom' }, opts, quick,
+      h('div', { class: 'toolbar' }, brushTool, eraserTool, selectTool, shapeTool, colorTool, layersTool)));
   root.replaceChildren(shell);
 
   /* ---------- size / opacity sliders (size on a curve: fine control for small brushes) ---------- */
   const toSlider = s => Math.round(1000 * Math.pow((s - SIZE_MIN) / (SIZE_MAX - SIZE_MIN), 1 / 3));
   const fromSlider = v => Math.max(SIZE_MIN, Math.round((SIZE_MIN + (SIZE_MAX - SIZE_MIN) * Math.pow(v / 1000, 3)) * 10) / 10);
+  const sizeNow = () => (tool === 'shape' ? shapeState() : brushState(curBrushId()));
   function syncSliders() {
-    const disabled = tool === 'fill' || tool === 'pick';
-    const st = brushState(curBrushId());
+    quick.classList.toggle('hidden', tool === 'select' || tool === 'pick');
+    const st = sizeNow();
+    const showSize = tool !== 'shape' || ['line', 'rect', 'ellipse'].includes(shapeMode);
+    sizeIn.disabled = !showSize || (tool === 'shape' && shapeFill && shapeMode !== 'line');
     sizeIn.value = toSlider(st.size); sizeVal.textContent = Math.round(st.size) + ' px';
     opIn.value = Math.round(st.opacity * 100); opVal.textContent = Math.round(st.opacity * 100) + '%';
-    if (tool === 'fill') { const o = settings.get('fillOpacity', 1); opIn.value = Math.round(o * 100); opVal.textContent = opIn.value + '%'; }
-    sizeIn.disabled = disabled; opIn.disabled = tool === 'pick' || (tool === 'eraser' && false);
   }
   const saveBrush = (id, patch) => settings.set('b:' + id, { ...brushState(id), ...patch });
-  sizeIn.oninput = () => { const v = fromSlider(+sizeIn.value); saveBrush(curBrushId(), { size: v }); sizeVal.textContent = Math.round(v) + ' px'; showCursorPreview(); };
+  sizeIn.oninput = () => {
+    const v = fromSlider(+sizeIn.value);
+    if (tool === 'shape') settings.set('shapeSize', v); else saveBrush(curBrushId(), { size: v });
+    sizeVal.textContent = Math.round(v) + ' px'; showCursorPreview();
+  };
   opIn.oninput = () => {
     const v = +opIn.value / 100;
-    if (tool === 'fill') settings.set('fillOpacity', v); else saveBrush(curBrushId(), { opacity: v });
+    if (tool === 'shape') settings.set('shapeOpacity', v); else saveBrush(curBrushId(), { opacity: v });
     opVal.textContent = opIn.value + '%';
   };
 
   /* ---------- tools ---------- */
   function setTool(t) {
-    tool = t; settings.set('tool', t);
-    [brushTool, eraserTool, fillTool, pickTool].forEach(b => { const on = b.dataset.tool === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    const b = brushById(brushId), e = brushById(eraserId);
+    if (t !== tool) finishFloating();
+    tool = t; if (t !== 'pick') settings.set('tool', t);
+    [brushTool, eraserTool, selectTool, shapeTool].forEach(b => { const on = b.dataset.tool === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    const b = brushById(brushId), e = brushById(eraserId), sm = SHAPE_MODES.find(m => m.id === shapeMode);
     brushTool.querySelector('.ti').textContent = b.icon; brushTool.querySelector('.tl').textContent = b.label;
     eraserTool.querySelector('.ti').textContent = e.icon;
-    subEl.textContent = { brush: b.label, eraser: e.label, fill: 'Fill', pick: 'Eyedropper' }[t];
-    view.style.cursor = t === 'pick' ? 'copy' : t === 'fill' ? 'cell' : 'crosshair';
-    syncSliders();
+    shapeTool.querySelector('.ti').textContent = sm.icon;
+    subEl.textContent = { brush: b.label, eraser: e.label, select: selMode === 'rect' ? 'Select (rectangle)' : 'Select (lasso)', shape: sm.label, pick: 'Eyedropper' }[t];
+    view.style.cursor = t === 'pick' ? 'copy' : t === 'shape' && shapeMode === 'bucket' ? 'cell' : 'crosshair';
+    syncSliders(); renderOpts(); requestRender();
   }
   brushTool.onclick = () => (tool === 'brush' ? chooseBrush(false) : setTool('brush'));
   eraserTool.onclick = () => (tool === 'eraser' ? chooseBrush(true) : setTool('eraser'));
-  fillTool.onclick = () => setTool('fill');
-  pickTool.onclick = () => setTool('pick');
-  colorTool.onclick = () => openColor(color, { recent, onChange: c => setColor(c, false) });
+  selectTool.onclick = () => setTool('select');
+  shapeTool.onclick = () => setTool('shape');
+  colorTool.onclick = () => {
+    const s = openColor(color, { recent, onChange: c => setColor(c, false) });
+    s.body.prepend(h('button', { class: 'btn ghost wide pick-btn', onclick: () => { s.close(); prevTool = tool === 'pick' ? prevTool : tool; setTool('pick'); toast('Tap the painting to pick a colour', { ms: 2500 }); } }, '💧 Pick a colour from the painting'));
+  };
   layersTool.onclick = () => {
     if (shell.classList.contains('wide')) { dock.classList.toggle('hidden'); fitSoon(); return; }
     const s = sheet({ title: 'Layers', className: 'layers-sheet', onClose: () => { s.body.replaceChildren(); dock.append(panel); } });
@@ -103,18 +127,22 @@ export async function openEditor(root, doc, { onHome, settings }) {
   function chooseBrush(erasers) {
     const s = sheet({ title: erasers ? 'Eraser' : 'Brushes' });
     const list = BRUSHES.filter(b => !!b.erase === erasers);
+    const cur = erasers ? eraserId : brushId;
     s.body.append(h('div', { class: 'grid brush-grid' }, ...list.map(b => {
-      const on = b.id === (erasers ? eraserId : brushId);
+      const on = b.id === cur;
       return h('button', { class: 'tile' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { s.close(); if (erasers) { eraserId = b.id; settings.set('eraser', b.id); } else { brushId = b.id; settings.set('brush', b.id); } setTool(erasers ? 'eraser' : 'brush'); } },
-        h('span', { class: 'ico' }, b.icon), h('span', { class: 'lbl' }, b.label), h('span', { class: 'sub' }, brushHint(b)), brushPreview(b));
-    })), h('p', { class: 'hint' }, 'Each brush remembers its own size and opacity.'));
+        h('span', { class: 'ico' }, b.icon), h('span', { class: 'lbl' }, b.label), h('span', { class: 'sub' }, brushHint(b)), brushPreview(brushWith(b.id, settings.get('bo:' + b.id, {}))));
+    })),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => { s.close(); openBrushSettings(cur, settings, { makePreview: brushPreview }); } }, `⚙️ ${brushById(cur).label} settings`)),
+    h('p', { class: 'hint' }, 'Each brush remembers its own size, opacity and settings.'));
   }
-  const brushHint = b => ({ pencil: 'Grainy, light lines', ink: 'Smooth, tapered lines', marker: 'Flat, see-through', paint: 'Builds up as you go over', airbrush: 'Soft spray', eraser: 'Clean edges', 'soft-eraser': 'Fades things out' }[b.id] || '');
+  const brushHint = b => ({ pencil: 'Grainy, light lines', ink: 'Smooth, tapered lines', marker: 'Flat, see-through', paint: 'Builds up as you go over', airbrush: 'Soft spray', charcoal: 'Rough, textured', calligraphy: 'Flat nib, thick and thin', smudge: 'Blends and drags paint', eraser: 'Clean edges', 'soft-eraser': 'Fades things out' }[b.id] || '');
   function brushPreview(b) {
     const c = h('canvas', { class: 'brush-prev', width: 160, height: 40 });
     const tmp = new Painter({ w: 160, h: 40, paper: null, layers: [{ id: 'p', visible: true, opacity: 1, blend: 'source-over' }], active: 'p' });
-    tmp.canvasOf('p');
-    tmp.begin({ x: 10, y: 28, p: 0.2 }, { brush: { ...b, smoothing: 0 }, size: Math.min(14, b.size), opacity: 1, color: '#eceef6' }, 'pen');
+    const g = tmp.canvasOf('p').getContext('2d');
+    if (b.smudge) { const gr = g.createLinearGradient(0, 0, 160, 0); gr.addColorStop(0, '#d9475a'); gr.addColorStop(0.5, '#ffd23f'); gr.addColorStop(1, '#2f8fd3'); g.fillStyle = gr; g.fillRect(0, 8, 160, 24); }
+    tmp.begin({ x: 10, y: 28, p: 0.2 }, { brush: { ...b, smoothing: 0 }, size: Math.min(b.smudge ? 20 : 14, b.size), opacity: 1, color: b.erase ? '#000' : '#eceef6' }, 'pen');
     for (let i = 1; i <= 20; i++) { const u = i / 20; tmp.move({ x: 10 + 140 * u, y: 20 - Math.sin(u * Math.PI * 2) * 10, p: Math.sin(u * Math.PI) }); }
     tmp.end();
     c.getContext('2d').drawImage(tmp.canvasOf('p'), 0, 0);
@@ -126,8 +154,35 @@ export async function openEditor(root, doc, { onHome, settings }) {
     if (remember) { recent = addRecent(recent, c); settings.set('recent', recent); }
   }
 
+  /* ---------- options bar ---------- */
+  const chip = (label, on, fn, extra = {}) => h('button', { class: 'opt' + (on ? ' on' : ''), 'aria-pressed': on == null ? null : String(!!on), onclick: fn, ...extra }, label);
+  function renderOpts() {
+    const items = [];
+    if (painter.floating) {
+      items.push(h('span', { class: 'opt-hint' }, 'Drag to move · corners to resize · ⟳ to turn'),
+        chip('⇋ Flip', null, () => setFloat({ sx: -painter.floating.t.sx }), { 'aria-label': 'Flip left–right' }),
+        chip('⇅ Flip', null, () => setFloat({ sy: -painter.floating.t.sy }), { 'aria-label': 'Flip upside down' }),
+        chip('⟳ 90°', null, () => setFloat({ rot: painter.floating.t.rot + Math.PI / 2 }), { 'aria-label': 'Turn 90 degrees' }),
+        chip('✕ Cancel', null, cancelFloating), chip('✓ Done', null, finishFloating, { class: 'opt done' }));
+    } else if (tool === 'select') {
+      items.push(chip('▭ Rectangle', selMode === 'rect', () => { selMode = 'rect'; settings.set('selMode', 'rect'); setTool('select'); }),
+        chip('➰ Lasso', selMode === 'lasso', () => { selMode = 'lasso'; settings.set('selMode', 'lasso'); setTool('select'); }));
+      if (painter.sel) items.push(chip('✥ Transform', null, startTransform), chip('⧉ Copy', null, copy), chip('✂ Cut', null, cut), chip('🗑 Delete', null, clearSel), chip('⇄ Invert', null, () => { painter.invertSelection(); renderOpts(); requestRender(); }), chip('✕ Deselect', null, deselect));
+      else items.push(chip('All', null, () => { painter.selectAll(); renderOpts(); requestRender(); }, { 'aria-label': 'Select all' }), chip('✥ Move layer', null, startTransform));
+      if (clipboard) items.push(chip('📋 Paste', null, paste));
+    } else if (tool === 'shape') {
+      for (const m of SHAPE_MODES) items.push(chip(`${m.icon} ${m.label}`, shapeMode === m.id, () => { shapeMode = m.id; settings.set('shapeMode', m.id); setTool('shape'); }));
+      if (['rect', 'ellipse'].includes(shapeMode)) items.push(chip(shapeFill ? '■ Filled' : '□ Outline', shapeFill, () => { shapeFill = !shapeFill; settings.set('shapeFill', shapeFill); syncSliders(); renderOpts(); }));
+      if (['line', 'rect', 'ellipse'].includes(shapeMode)) items.push(chip('🧲 Snap', snap, () => { snap = !snap; settings.set('snap', snap); renderOpts(); }, { title: 'Straight angles, squares and circles (or hold Shift)' }));
+      if (shapeMode === 'gradient') items.push(chip('Linear', gradKind === 'linear', () => { gradKind = 'linear'; settings.set('gradKind', gradKind); renderOpts(); }), chip('Radial', gradKind === 'radial', () => { gradKind = 'radial'; settings.set('gradKind', gradKind); renderOpts(); }), h('span', { class: 'opt-hint' }, 'Drag: colour → see-through'));
+    } else if (painter.sel && (tool === 'brush' || tool === 'eraser')) {
+      items.push(h('span', { class: 'opt-hint' }, 'Painting stays inside the selection'), chip('✕ Deselect', null, deselect));
+    }
+    opts.replaceChildren(...items);
+  }
+
   /* ---------- view ---------- */
-  let vw = 0, vh = 0, dpr = 1, v = { zoom: 1, x: 0, y: 0 }, renderQueued = false, cursor = null;
+  let vw = 0, vh = 0, dpr = 1, v = { zoom: 1, x: 0, y: 0, rot: 0, flip: false, w: doc.w }, renderQueued = false, cursor = null, ants = 0;
   const vg = view.getContext('2d');
   function resize() {
     const r = host.getBoundingClientRect();
@@ -140,6 +195,8 @@ export async function openEditor(root, doc, { onHome, settings }) {
   function fit() { v = fitView(doc.w, doc.h, vw, vh); requestRender(); }
   const fitSoon = () => requestAnimationFrame(() => { resize(); fit(); });
   function requestRender() { if (!renderQueued) { renderQueued = true; requestAnimationFrame(render); } }
+  /** Put g into painting coordinates. */
+  const toPaintSpace = g => { g.translate(v.x, v.y); g.rotate(v.rot); g.scale(v.zoom, v.zoom); if (v.flip) { g.translate(doc.w, 0); g.scale(-1, 1); } };
   let checker = null;
   function render() {
     renderQueued = false;
@@ -147,50 +204,95 @@ export async function openEditor(root, doc, { onHome, settings }) {
     const g = vg;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#26283a'; g.fillRect(0, 0, vw, vh);
-    const x = v.x, y = v.y, w = doc.w * v.zoom, hh = doc.h * v.zoom;
-    g.save();
-    g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 18; g.fillStyle = '#fff';
+    g.save(); toPaintSpace(g);
+    g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 18 * v.zoom; g.fillStyle = '#fff';
     if (!doc.paper) {
       if (!checker) { checker = document.createElement('canvas'); checker.width = checker.height = 16; const cg = checker.getContext('2d'); cg.fillStyle = '#c8c8c8'; cg.fillRect(0, 0, 16, 16); cg.fillStyle = '#ffffff'; cg.fillRect(0, 0, 8, 8); cg.fillRect(8, 8, 8, 8); }
       g.fillStyle = g.createPattern(checker, 'repeat');
     }
-    g.fillRect(x, y, w, hh);
+    g.fillRect(0, 0, doc.w, doc.h); g.restore();
+    g.imageSmoothingEnabled = v.zoom < 2; g.imageSmoothingQuality = 'high';
+    g.drawImage(painter.comp, 0, 0);
+    const px = 1 / v.zoom; // one screen pixel in painting units
+    // Symmetry guides.
+    if (painter.symmetry !== 'off' && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
+      g.save(); g.setLineDash([6 * px, 6 * px]); g.lineWidth = px; g.strokeStyle = 'rgba(124,92,255,.8)'; g.beginPath();
+      if (painter.symmetry !== 'horizontal') { g.moveTo(doc.w / 2, 0); g.lineTo(doc.w / 2, doc.h); }
+      if (painter.symmetry !== 'vertical') { g.moveTo(0, doc.h / 2); g.lineTo(doc.w, doc.h / 2); }
+      g.stroke(); g.restore();
+    }
+    // Selection: marching ants.
+    const antsPath = polys => { g.beginPath(); for (const poly of polys) { poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); } };
+    if (painter.sel && !painter.floating) {
+      g.save(); antsPath(painter.sel.polys); g.lineWidth = px; g.setLineDash([5 * px, 5 * px]);
+      g.strokeStyle = '#000'; g.lineDashOffset = -ants * px; g.stroke(); g.strokeStyle = '#fff'; g.lineDashOffset = -ants * px + 5 * px; g.stroke(); g.restore();
+    }
+    if (selDraft) { g.save(); antsPath([selDraft]); g.lineWidth = 1.5 * px; g.setLineDash([4 * px, 4 * px]); g.strokeStyle = '#7c5cff'; g.stroke(); g.restore(); }
+    // Transform box and handles.
+    if (painter.floating) {
+      const c = transformCorners(painter.floating.box, painter.floating.t);
+      g.save(); g.lineWidth = 1.5 * px; g.strokeStyle = '#7c5cff'; g.setLineDash([]); antsPath([c]); g.stroke();
+      const rh = rotHandle(c);
+      g.beginPath(); g.moveTo((c[0].x + c[1].x) / 2, (c[0].y + c[1].y) / 2); g.lineTo(rh.x, rh.y); g.stroke();
+      g.fillStyle = '#fff';
+      for (const p of c) { g.beginPath(); g.arc(p.x, p.y, 7 * px, 0, Math.PI * 2); g.fill(); g.stroke(); }
+      g.fillStyle = '#7c5cff'; g.beginPath(); g.arc(rh.x, rh.y, 8 * px, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
     g.restore();
-    g.imageSmoothingEnabled = v.zoom < 2;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(painter.comp, x, y, w, hh);
-    // Brush outline under a mouse or pen.
-    if (cursor && settings.get('cursor', true) && (tool === 'brush' || tool === 'eraser')) {
-      const r = Math.max(1.5, brushState(curBrushId()).size * v.zoom / 2);
+    // Brush outline under a mouse or pen (screen space).
+    if (cursor && settings.get('cursor', true) && (tool === 'brush' || tool === 'eraser' || (tool === 'shape' && ['line', 'rect', 'ellipse'].includes(shapeMode) && !shapeFill))) {
+      const r = Math.max(1.5, sizeNow().size * v.zoom / 2);
       g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(cursor.x, cursor.y, r, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(cursor.x, cursor.y, r + 1, 0, Math.PI * 2); g.stroke();
     }
     zoomPill.textContent = Math.round(v.zoom * 100) + '%';
+    const deg = Math.round(v.rot * 180 / Math.PI);
+    rotPill.classList.toggle('hidden', !deg); rotPill.textContent = `⟳ ${deg}°`;
+    flipPill.classList.toggle('hidden', !v.flip);
+    symPill.classList.toggle('hidden', painter.symmetry === 'off'); symPill.textContent = '🪞 ' + SYMMETRY.find(s => s.id === painter.symmetry).label;
   }
+  // Marching ants move while something is selected.
+  const antsTimer = setInterval(() => { if (painter.sel && !painter.floating && !document.hidden) { ants = (ants + 1) % 10; requestRender(); } }, 120);
+  /** The rotate handle: a little above the middle of the top edge (in painting units). */
+  const rotHandle = c => { const mx = (c[0].x + c[1].x) / 2, my = (c[0].y + c[1].y) / 2, dx = c[0].x - c[3].x, dy = c[0].y - c[3].y, L = Math.hypot(dx, dy) || 1; /* outwards from the top edge */ const d = 34 / v.zoom; return { x: mx + dx / L * d, y: my + dy / L * d }; };
   let previewTimer = 0;
   function showCursorPreview() { cursor = { x: vw / 2, y: vh / 2 }; requestRender(); clearTimeout(previewTimer); previewTimer = setTimeout(() => { cursor = null; requestRender(); }, 700); }
   painter.onChange = () => requestRender();
   zoomPill.onclick = fit;
+  rotPill.onclick = () => { v = rotateAt(v, -v.rot, vw / 2, vh / 2); requestRender(); };
+  flipPill.onclick = () => { v = flipAt(v, vw / 2, vh / 2); requestRender(); };
+  symPill.onclick = () => chooseSymmetry();
   const ro = new ResizeObserver(() => { const keep = vw; resize(); if (!keep) fit(); });
   ro.observe(host);
   const mq = matchMedia('(min-width: 1000px)');
-  const onWide = () => { shell.classList.toggle('wide', mq.matches); if (!mq.matches && !dock.contains(panel)) { /* panel is in a sheet */ } fitSoon(); };
+  const onWide = () => { shell.classList.toggle('wide', mq.matches); fitSoon(); };
   mq.addEventListener('change', onWide); onWide();
 
   /* ---------- pointer input ---------- */
   const pointers = new Map();
-  let mode = null, gesture = null, spaceDown = false, strokeId = null, prevTool = null, tapUndo = null;
+  let mode = null, gesture = null, spaceDown = false, strokeId = null, prevTool = null, tapUndo = null, holdTimer = 0, downAt = null;
+  let selDraft = null, shapeStart = null, tf = null;
   const local = e => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const paintPt = e => { const l = local(e), p = toPainting(v, l.x, l.y); return { x: p.x, y: p.y, p: e.pointerType === 'pen' && settings.get('pressure', true) ? (e.pressure || 0.5) : 1 }; };
   const settingsFor = () => {
-    const b = brushById(curBrushId()), st = brushState(curBrushId());
+    const b = brushWith(curBrushId(), settings.get('bo:' + curBrushId(), {})), st = brushState(curBrushId());
     return { brush: { ...b, smoothing: Math.min(0.9, (b.smoothing || 0) + settings.get('steady', 0)) }, size: st.size, opacity: st.opacity, color };
   };
-  function startGesture() {
-    const pts = [...pointers.values()];
-    const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }, dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
-    gesture = { mid, dist, v: { ...v } };
+  const twoFingers = () => { const pts = [...pointers.values()]; return { mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }, dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1, ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) }; };
+  const insideSel = p => { if (!painter.sel) return false; const x = Math.floor(p.x), y = Math.floor(p.y); if (x < 0 || y < 0 || x >= doc.w || y >= doc.h) return false; return painter.sel.mask.getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data[3] > 0; };
+  /** What a pointer hits on the transform box (screen space): 'rotate', 'corner' with index, 'inside' or null. */
+  function hitTransform(l) {
+    const c = transformCorners(painter.floating.box, painter.floating.t).map(p => toScreen(v, p.x, p.y));
+    const rh = toScreen(v, ...Object.values(rotHandle(transformCorners(painter.floating.box, painter.floating.t))));
+    if (Math.hypot(l.x - rh.x, l.y - rh.y) < 22) return { kind: 'rotate' };
+    for (let i = 0; i < 4; i++) if (Math.hypot(l.x - c[i].x, l.y - c[i].y) < 22) return { kind: 'corner', i };
+    // inside the (turned) quad?
+    let inside = false;
+    for (let i = 0, j = 3; i < 4; j = i++) if ((c[i].y > l.y) !== (c[j].y > l.y) && l.x < (c[j].x - c[i].x) * (l.y - c[i].y) / (c[j].y - c[i].y) + c[i].x) inside = !inside;
+    return inside ? { kind: 'inside' } : null;
   }
+
   view.addEventListener('pointerdown', e => {
     view.focus({ preventScroll: true });
     const l = local(e);
@@ -198,23 +300,52 @@ export async function openEditor(root, doc, { onHome, settings }) {
     try { view.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     e.preventDefault();
     if (pointers.size === 2 && [...pointers.values()].every(p => p.type === 'touch')) {
-      // Two fingers: zoom / move. A stroke just started by the first finger is dropped.
-      if (mode === 'paint') { painter.cancel(); }
-      mode = 'gesture'; startGesture();
+      // Two fingers: zoom / move / turn. A stroke just started by the first finger is dropped.
+      clearTimeout(holdTimer);
+      if (mode === 'paint') painter.cancel();
+      if (mode === 'shape') painter.cancel();
+      selDraft = null; shapeStart = null;
+      mode = 'gesture'; const f = twoFingers(); gesture = { ...f, v: { ...v } };
       tapUndo = { t: performance.now(), moved: false };
       return;
     }
     if (pointers.size > 1) return;
     if (e.button === 1 || spaceDown) { mode = 'pan'; gesture = { start: l, v: { ...v } }; view.style.cursor = 'grabbing'; return; }
     if (e.button > 0) return;
+    const p = paintPt(e);
+    downAt = { ...l, t: performance.now() };
+    // Moving / scaling / turning lifted pixels.
+    if (painter.floating) {
+      const hit = hitTransform(l);
+      if (!hit) { finishFloating(); return; }
+      const f = painter.floating, b = f.box, c = { x: b.x + b.w / 2 + f.t.dx, y: b.y + b.h / 2 + f.t.dy };
+      tf = { hit, start: p, t0: { ...f.t }, c, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, a0: Math.atan2(p.y - c.y, p.x - c.x) };
+      mode = 'transform'; return;
+    }
     let t = tool;
-    if (e.altKey && (t === 'brush' || t === 'fill')) t = 'pick';
+    if (e.altKey && (t === 'brush' || t === 'shape')) t = 'pick';
     if (t === 'pick') { mode = 'pick'; pickAt(e); return; }
-    if (t === 'fill') { mode = 'fill'; return; }
+    if (t === 'select') {
+      // Dragging inside a selection moves it (a tap without moving clears it, like a tap anywhere else).
+      if (insideSel(p)) { mode = 'maybeMove'; shapeStart = p; return; }
+      mode = 'select'; selDraft = selMode === 'rect' ? [p, p, p, p] : [p]; shapeStart = p; return;
+    }
     const lay = painter.layer();
-    if (!lay.visible) { toast('This layer is hidden: show it (👁) to paint on it', { type: 'warn' }); return; }
-    if (lay.locked) { toast('This layer is locked: unlock it in Layers to paint on it', { type: 'warn' }); return; }
-    if (painter.begin(paintPt(e), settingsFor(), e.pointerType)) { mode = 'paint'; strokeId = e.pointerId; }
+    if (t !== 'pick' && !lay.visible) { toast('This layer is hidden: show it (👁) to paint on it', { type: 'warn' }); return; }
+    if (t !== 'pick' && lay.locked) { toast('This layer is locked: unlock it in Layers to paint on it', { type: 'warn' }); return; }
+    if (t === 'shape') {
+      if (shapeMode === 'bucket') { mode = 'fill'; return; }
+      const st = shapeState();
+      if (painter.beginBuffer(st.opacity, { label: SHAPE_MODES.find(m => m.id === shapeMode).label })) { mode = 'shape'; shapeStart = p; }
+      return;
+    }
+    if (painter.begin(p, settingsFor(), e.pointerType)) {
+      mode = 'paint'; strokeId = e.pointerId;
+      // Touch and hold (without moving) picks a colour instead.
+      if (e.pointerType !== 'mouse') holdTimer = setTimeout(() => {
+        if (mode === 'paint' && downAt && pointers.size === 1) { painter.cancel(); mode = 'pick'; prevTool = null; pickAt(e, local(e)); navigator.vibrate && navigator.vibrate(10); toast('Picked a colour', { ms: 1000 }); }
+      }, 480);
+    }
   });
   view.addEventListener('pointermove', e => {
     const l = local(e);
@@ -222,12 +353,12 @@ export async function openEditor(root, doc, { onHome, settings }) {
     const pt = pointers.get(e.pointerId);
     if (!pt) return;
     pt.x = l.x; pt.y = l.y;
+    if (downAt && Math.hypot(l.x - downAt.x, l.y - downAt.y) > 8) { clearTimeout(holdTimer); }
     if (mode === 'gesture' && pointers.size >= 2) {
-      const pts = [...pointers.values()];
-      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }, dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
-      if (Math.abs(dist - gesture.dist) > 8 || Math.hypot(mid.x - gesture.mid.x, mid.y - gesture.mid.y) > 8) tapUndo && (tapUndo.moved = true);
-      const z = zoomAt(gesture.v, dist / gesture.dist, gesture.mid.x, gesture.mid.y);
-      v = { zoom: z.zoom, x: z.x + (mid.x - gesture.mid.x), y: z.y + (mid.y - gesture.mid.y) };
+      const f = twoFingers();
+      if (Math.abs(f.dist - gesture.dist) > 8 || Math.hypot(f.mid.x - gesture.mid.x, f.mid.y - gesture.mid.y) > 8 || Math.abs(f.ang - gesture.ang) > 0.08) tapUndo && (tapUndo.moved = true);
+      let da = f.ang - gesture.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+      v = gestureView(gesture.v, gesture.mid, f.mid, f.dist / gesture.dist, settings.get('rotate', true) && Math.abs(da) > 0.12 ? da : 0);
       requestRender();
     } else if (mode === 'pan') {
       v = { ...gesture.v, x: gesture.v.x + l.x - gesture.start.x, y: gesture.v.y + l.y - gesture.start.y }; requestRender();
@@ -235,10 +366,22 @@ export async function openEditor(root, doc, { onHome, settings }) {
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of (evs.length ? evs : [e])) painter.move(paintPt(ev));
     } else if (mode === 'pick') pickAt(e);
+    else if (mode === 'select') {
+      const p = paintPt(e);
+      if (selMode === 'rect') { const a = shapeStart, b = e.shiftKey ? snapShape('rect', a, p) : p; selDraft = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }]; }
+      else { const last = selDraft[selDraft.length - 1]; if (Math.hypot(p.x - last.x, p.y - last.y) * v.zoom > 3) selDraft.push(p); }
+      requestRender();
+    } else if (mode === 'shape') drawShape(shapeStart, paintPt(e), e.shiftKey);
+    else if (mode === 'transform') dragTransform(paintPt(e), e.shiftKey);
+    else if (mode === 'maybeMove' && downAt && Math.hypot(l.x - downAt.x, l.y - downAt.y) > 4) {
+      if (startTransform()) { const f = painter.floating; tf = { hit: { kind: 'inside' }, start: shapeStart, t0: { ...f.t } }; mode = 'transform'; dragTransform(paintPt(e)); }
+      else mode = null;
+    }
   });
   const endPointer = (e, cancelled) => {
     const had = pointers.get(e.pointerId);
     pointers.delete(e.pointerId);
+    clearTimeout(holdTimer);
     if (!had) return;
     if (mode === 'gesture') {
       if (pointers.size === 0) {
@@ -247,24 +390,38 @@ export async function openEditor(root, doc, { onHome, settings }) {
       }
       return;
     }
-    if (mode === 'paint' && e.pointerId === strokeId) {
-      strokeId = null; mode = null;
+    const m = mode; mode = null; downAt = null;
+    if (m === 'paint' && e.pointerId === strokeId) {
+      strokeId = null;
       if (cancelled) { painter.cancel(); return; }
       const en = painter.end();
-      if (en) pixel(en);
+      if (en) { pixel(en); setColor(color); }
       return;
     }
-    if (mode === 'fill' && !cancelled) {
+    if (m === 'fill' && !cancelled) {
       const p = paintPt(e);
       if (p.x >= 0 && p.y >= 0 && p.x < doc.w && p.y < doc.h) {
-        const lay = painter.layer();
-        if (lay.locked || !lay.visible) toast(lay.locked ? 'This layer is locked' : 'This layer is hidden', { type: 'warn' });
-        else { const en = painter.fill(p.x, p.y, color, { sampleAll: settings.get('fillAll', true), opacity: settings.get('fillOpacity', 1), tolerance: 40 }); if (en) { pixel(en); setColor(color); } }
+        const en = painter.fill(p.x, p.y, color, { sampleAll: settings.get('fillAll', true), opacity: shapeState().opacity, tolerance: 40 });
+        if (en) { pixel(en); setColor(color); }
       }
     }
-    if (mode === 'pick') { setColor(color); if (prevTool) { setTool(prevTool); prevTool = null; } }
-    if (mode === 'pan') view.style.cursor = '';
-    mode = null;
+    if (m === 'shape') {
+      if (cancelled) { painter.cancel(); shapeStart = null; return; }
+      drawShape(shapeStart, paintPt(e), e.shiftKey);
+      const en = painter.commitBuffer(); shapeStart = null;
+      if (en) { pixel(en); setColor(color); }
+    }
+    if (m === 'select') {
+      const d = selDraft; selDraft = null;
+      if (cancelled) { requestRender(); return; }
+      const box = d && d.length > 2 ? d.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }) : null;
+      if (!box || (box.x1 - box.x0) * v.zoom < 4 || (box.y1 - box.y0) * v.zoom < 4) { if (painter.sel) deselect(); else requestRender(); return; } // a tap clears the selection
+      setSelection([d]);
+    }
+    if (m === 'transform') { tf = null; renderOpts(); }
+    if (m === 'maybeMove' && !cancelled) deselect();
+    if (m === 'pick') { setColor(color); if (prevTool) { setTool(prevTool); prevTool = null; } }
+    if (m === 'pan') view.style.cursor = '';
   };
   view.addEventListener('pointerup', e => endPointer(e, false));
   view.addEventListener('pointercancel', e => endPointer(e, true));
@@ -272,19 +429,98 @@ export async function openEditor(root, doc, { onHome, settings }) {
   view.addEventListener('wheel', e => {
     e.preventDefault();
     const l = local(e);
-    if (e.shiftKey && !e.ctrlKey) { v = { ...v, x: v.x - e.deltaY, y: v.y }; requestRender(); return; }
+    if (e.shiftKey && !e.ctrlKey) { v = { ...v, x: v.x - e.deltaY }; requestRender(); return; }
+    if (e.altKey) { v = rotateAt(v, e.deltaY * 0.003, l.x, l.y); requestRender(); return; }
     v = zoomAt(v, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), l.x, l.y); requestRender();
   }, { passive: false });
   view.addEventListener('contextmenu', e => e.preventDefault());
-  function pickAt(e) {
-    const p = paintPt(e);
+  function pickAt(e, at) {
+    const l = at || local(e), p = toPainting(v, l.x, l.y);
     const c = painter.pick(p.x, p.y, { sampleAll: true });
     if (c) { color = c; swatch.style.background = c; settings.set('color', c); }
   }
 
+  /* ---------- shapes and gradients ---------- */
+  function drawShape(a, b, shift) {
+    if (!a) return;
+    const st = shapeState();
+    if (shapeMode === 'gradient') {
+      painter.drawBuffer(g => {
+        const grad = gradKind === 'linear' ? g.createLinearGradient(a.x, a.y, b.x, b.y) : g.createRadialGradient(a.x, a.y, 0, a.x, a.y, Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)));
+        grad.addColorStop(0, color); grad.addColorStop(1, color + '00');
+        g.fillStyle = grad; g.fillRect(0, 0, doc.w, doc.h);
+      });
+      return;
+    }
+    if (snap || shift) b = snapShape(shapeMode, a, b);
+    const pts = shapePoints(shapeMode, a, b);
+    const pad = st.size + 4, xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    const box = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+    painter.drawBuffer(g => {
+      g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      if (shapeFill && shapeMode !== 'line') { g.closePath(); g.fillStyle = color; g.fill(); }
+      else { g.lineWidth = st.size; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color; g.stroke(); }
+    }, box);
+  }
+
+  /* ---------- selections and transform ---------- */
+  function setSelection(polys) { painter.setSelection(polys); renderOpts(); requestRender(); }
+  function deselect() { finishFloating(); painter.setSelection(null); renderOpts(); requestRender(); }
+  function startTransform() {
+    const l = painter.layer();
+    if (l.locked || !l.visible) { toast(l.locked ? 'This layer is locked' : 'This layer is hidden', { type: 'warn' }); return false; }
+    if (!painter.floating && !painter.lift()) return false;
+    renderOpts(); requestRender();
+    return true;
+  }
+  function setFloat(t) { painter.setTransform(t); renderOpts(); requestRender(); }
+  function dragTransform(p, shift) {
+    const f = painter.floating; if (!f || !tf) return;
+    if (tf.hit.kind === 'inside') painter.setTransform({ dx: tf.t0.dx + p.x - tf.start.x, dy: tf.t0.dy + p.y - tf.start.y });
+    else if (tf.hit.kind === 'corner') { const k = Math.max(0.02, Math.hypot(p.x - tf.c.x, p.y - tf.c.y) / tf.d0); painter.setTransform({ sx: tf.t0.sx * k, sy: tf.t0.sy * k }); }
+    else if (tf.hit.kind === 'rotate') {
+      let r = tf.t0.rot + Math.atan2(p.y - tf.c.y, p.x - tf.c.x) - tf.a0;
+      if (shift || snap) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
+      painter.setTransform({ rot: r });
+    }
+    requestRender();
+  }
+  function finishFloating() {
+    if (!painter.floating) return;
+    const moved = JSON.stringify(painter.floating.t) !== JSON.stringify({ dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 });
+    const label = painter.floating.pasted ? 'Paste' : 'Transform';
+    const en = painter.commitFloating(label);
+    if (en && (moved || label === 'Paste')) pixel(en);
+    renderOpts(); requestRender();
+  }
+  function cancelFloating() {
+    const pasted = painter.floating && painter.floating.pasted;
+    painter.cancelFloating();
+    if (pasted) hist.undo(); // take the empty pasted layer away again
+    renderOpts(); requestRender();
+  }
+  function copy() { clipboard = painter.copySelection(); toast('Copied', { ms: 1200 }); renderOpts(); }
+  function cut() { copy(); clearSel('Cut'); }
+  function clearSel(label = 'Delete') { const en = painter.clearSelected(); if (en) { en.label = label; pixel(en); } }
+  function paste() {
+    if (!clipboard) return;
+    if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for another layer: merge or delete one first', { type: 'warn' }); return; }
+    finishFloating();
+    const l = newLayer('Pasted');
+    const i = doc.layers.findIndex(x => x.id === doc.active) + 1;
+    structural('New layer', () => { doc.layers.splice(i, 0, l); doc.active = l.id; });
+    painter.setSelection(null);
+    const box = { ...clipboard.box };
+    if (box.x + box.w > doc.w || box.y + box.h > doc.h) { box.x = Math.max(0, Math.round((doc.w - box.w) / 2)); box.y = Math.max(0, Math.round((doc.h - box.h) / 2)); }
+    painter.float(clipboard.canvas, box);
+    painter.floating.pasted = true;
+    if (tool !== 'select') setTool('select'); else renderOpts();
+    requestRender();
+  }
+
   /* ---------- history ---------- */
   hist.onChange = () => { undoBtn.disabled = !hist.canUndo; redoBtn.disabled = !hist.canRedo; };
-  undoBtn.onclick = () => { const en = hist.undo(); if (en) toast('Undone: ' + en.label, { ms: 1200 }); };
+  undoBtn.onclick = () => { if (painter.floating) { cancelFloating(); return; } const en = hist.undo(); if (en) toast('Undone: ' + en.label, { ms: 1200 }); };
   redoBtn.onclick = () => { const en = hist.redo(); if (en) toast('Redone: ' + en.label, { ms: 1200 }); };
   function pixel(entry) {
     hist.push({ label: entry.label, undo: () => { entry.undo(); afterChange(); }, redo: () => { entry.redo(); afterChange(); } });
@@ -292,6 +528,7 @@ export async function openEditor(root, doc, { onHome, settings }) {
   }
   /** A change to the layer list or a layer's settings (with an optional pixel change done with it). */
   function structural(label, fn, px = null) {
+    finishFloating();
     const snap = () => ({ layers: doc.layers.map(l => ({ ...l })), active: doc.active });
     const before = snap();
     fn();
@@ -300,7 +537,7 @@ export async function openEditor(root, doc, { onHome, settings }) {
     hist.push({ label, undo: () => { apply(before); px && px.undo(); afterChange(); }, redo: () => { px && px.redo(); apply(after); } });
     painter.rebuild(); afterChange();
   }
-  function setActive(id) { doc.active = id; painter.rebuild(); panel.update(); touch(); }
+  function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); panel.update(); touch(); }
   function afterChange() { panel.update(); requestRender(); touch(); }
 
   /* ---------- saving ---------- */
@@ -311,6 +548,7 @@ export async function openEditor(root, doc, { onHome, settings }) {
   function save() {
     clearTimeout(saveTimer);
     if (!dirty) return saving;
+    if (painter.floating || painter.stroke || painter.adj) { saveTimer = setTimeout(save, 800); return saving; } // wait until it lands
     dirty = false;
     saving = saving.then(async () => {
       try {
@@ -325,13 +563,23 @@ export async function openEditor(root, doc, { onHome, settings }) {
     });
     return saving;
   }
-  const flush = () => save();
+  const flush = () => { finishFloating(); return save(); };
 
   /* ---------- menus ---------- */
+  let refPanel = null;
+  async function showReference(blob) {
+    if (!refPanel) refPanel = new ReferencePanel(host, { settings, onPick: c => { setColor(c); toast('Colour picked from the reference', { ms: 1200 }); }, onClose: () => { refPanel.remove(); refPanel = null; doc.ref = null; touch(); } });
+    await refPanel.show(blob);
+  }
   function paintingMenu() {
+    finishFloating();
     menuSheet(doc.name, [
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename painting', value: doc.name }); if (n) { doc.name = n.slice(0, 60); nameEl.textContent = doc.name; touch(); } } },
-      { icon: '🖼️', label: 'Add a picture as a new layer', hint: 'A photo, reference or sketch to paint over', action: importPicture },
+      { icon: '🎚️', label: 'Adjust colours', hint: 'Hue, strength, brightness, contrast of this layer', action: () => openAdjust(painter, { onApply: en => pixel(en) }) },
+      { icon: '🪞', label: 'Symmetry', hint: SYMMETRY.find(s => s.id === painter.symmetry).label, action: chooseSymmetry },
+      { icon: '🖼️', label: doc.ref ? 'Change the reference picture' : 'Reference picture', hint: 'A picture beside your painting to look at and pick colours from', action: pickReference },
+      { icon: '📥', label: 'Add a picture as a new layer', hint: 'A photo or sketch to paint over', action: importPicture },
+      { icon: '⇋', label: v.flip ? 'Unflip the view' : 'Flip the view', hint: 'Mirror what you see to spot mistakes (the painting is not changed)', action: () => { v = flipAt(v, vw / 2, vh / 2); requestRender(); } },
       { icon: '📄', label: 'Paper', hint: doc.paper ? doc.paper : 'See-through', action: choosePaper },
       { icon: '🔍', label: 'Fit to screen', action: fit },
       { icon: '❓', label: 'How to use', action: openHowTo },
@@ -341,6 +589,19 @@ export async function openEditor(root, doc, { onHome, settings }) {
         clearTimeout(saveTimer); dirty = false; await saving; await deletePainting(doc.id); onHome();
       } },
     ]);
+  }
+  function chooseSymmetry() {
+    const s = sheet({ title: 'Symmetry' });
+    s.body.append(h('p', {}, 'Everything you paint is mirrored across the middle of the painting (shown as a dotted line).'),
+      segmented(SYMMETRY.map(x => ({ value: x.id, label: x.label })), painter.symmetry, val => { painter.symmetry = val; settings.set('symmetry', val); requestRender(); }, 'Symmetry'),
+      h('p', { class: 'hint' }, 'Works with every brush, the eraser and shapes (not the bucket, gradients or smudge).'));
+  }
+  async function pickReference() {
+    const [f] = await pickFiles({ accept: 'image/*' });
+    if (!f) return;
+    try { await createImageBitmap(f); } catch (e) { toast(`${f.name}: this browser can't read that picture`, { type: 'error' }); return; }
+    doc.ref = new Blob([f], { type: f.type || 'image/png' }); touch();
+    await showReference(doc.ref);
   }
   function choosePaper() {
     const s = sheet({ title: 'Paper' });
@@ -356,7 +617,6 @@ export async function openEditor(root, doc, { onHome, settings }) {
     if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for another layer: merge or delete one first', { type: 'warn' }); return; }
     const l = newLayer(f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Picture');
     const i = doc.layers.findIndex(x => x.id === doc.active) + 1;
-    // Draw the picture first (on the new layer's canvas), then add the layer as one undo step.
     const c = painter.canvasOf(l.id), g = c.getContext('2d');
     const k = Math.min(1, doc.w / img.width, doc.h / img.height), w = img.width * k, hh = img.height * k;
     g.imageSmoothingQuality = 'high'; g.drawImage(img, (doc.w - w) / 2, (doc.h - hh) / 2, w, hh);
@@ -371,17 +631,30 @@ export async function openEditor(root, doc, { onHome, settings }) {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range';
     const mod = e.ctrlKey || e.metaKey;
     if (inField) return;
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? redoBtn : undoBtn).click(); return; }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redoBtn.click(); return; }
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); flush(); return; }
-    if (mod || e.altKey) return;
-    if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; view.style.cursor = 'grab'; } return; }
     const k = e.key.toLowerCase();
-    if (k === 'b') setTool('brush'); else if (k === 'e') setTool('eraser'); else if (k === 'g') setTool('fill');
-    else if (k === 'i') setTool('pick');
+    if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redoBtn : undoBtn).click(); return; }
+    if (mod && k === 'y') { e.preventDefault(); redoBtn.click(); return; }
+    if (mod && k === 's') { e.preventDefault(); flush(); return; }
+    if (mod && k === 'a') { e.preventDefault(); setTool('select'); painter.selectAll(); renderOpts(); requestRender(); return; }
+    if (mod && k === 'd') { e.preventDefault(); deselect(); return; }
+    if (mod && k === 'c') { e.preventDefault(); copy(); return; }
+    if (mod && k === 'x') { e.preventDefault(); cut(); return; }
+    if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    if (mod && k === 't') { e.preventDefault(); setTool('select'); startTransform(); return; }
+    if (mod || e.altKey) return;
+    if (e.key === 'Enter' && painter.floating) { e.preventDefault(); finishFloating(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (painter.floating) cancelFloating(); else if (painter.sel) deselect(); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && painter.sel) { e.preventDefault(); clearSel(); return; }
+    if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; view.style.cursor = 'grab'; } return; }
+    if (k === 'b') setTool('brush'); else if (k === 'e') setTool('eraser'); else if (k === 's') setTool('select');
+    else if (k === 'g') { shapeMode = 'bucket'; settings.set('shapeMode', 'bucket'); setTool('shape'); }
+    else if (k === 'u') setTool('shape');
+    else if (k === 'i') { prevTool = tool === 'pick' ? prevTool : tool; setTool('pick'); }
+    else if (k === 'h') { v = flipAt(v, vw / 2, vh / 2); requestRender(); }
     else if (e.key === '[' || e.key === ']') {
-      const st = brushState(curBrushId()), f = e.key === ']' ? 1.15 : 1 / 1.15;
-      saveBrush(curBrushId(), { size: Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(st.size * f * 10) / 10)) }); syncSliders(); showCursorPreview();
+      const st = sizeNow(), f = e.key === ']' ? 1.15 : 1 / 1.15, nv = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(st.size * f * 10) / 10));
+      if (tool === 'shape') settings.set('shapeSize', nv); else saveBrush(curBrushId(), { size: nv });
+      syncSliders(); showCursorPreview();
     } else if (e.key === '0') fit();
     else if (e.key === '+' || e.key === '=') { v = zoomAt(v, 1.25, vw / 2, vh / 2); requestRender(); }
     else if (e.key === '-') { v = zoomAt(v, 0.8, vw / 2, vh / 2); requestRender(); }
@@ -398,13 +671,14 @@ export async function openEditor(root, doc, { onHome, settings }) {
   setColor(color, false);
   setTool(tool);
   resize(); fit();
+  if (doc.ref) showReference(doc.ref).catch(() => {});
 
   return {
     doc, painter, history: hist, settings,
-    get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; },
-    setTool, setColor, save: flush, fit,
+    get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; }, get clipboard() { return clipboard; },
+    setTool, setColor, save: flush, fit, finishFloating, deselect,
     destroy() {
-      destroyed = true; ro.disconnect(); mq.removeEventListener('change', onWide);
+      destroyed = true; ro.disconnect(); mq.removeEventListener('change', onWide); clearInterval(antsTimer);
       document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush);
     },

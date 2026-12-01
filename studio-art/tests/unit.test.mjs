@@ -130,13 +130,87 @@ await test('fill: tolerance, see-through areas, outside the picture', () => {
 
 await test('view: fit centres the painting; zooming keeps the point under the pointer', () => {
   const f = M.fitView(1000, 500, 1048, 548, 24);
-  eq(f, { zoom: 1, x: 24, y: 24 });
+  eq(f, { zoom: 1, x: 24, y: 24, rot: 0, flip: false, w: 1000 });
   const v = { zoom: 1, x: 24, y: 24 };
   const before = M.toPainting(v, 300, 200);
   const z = M.zoomAt(v, 2.5, 300, 200);
   const after = M.toPainting(z, 300, 200);
   near(after.x, before.x, 1e-9); near(after.y, before.y, 1e-9); near(z.zoom, 2.5, 1e-9);
   eq(M.zoomAt(v, 1e9, 0, 0).zoom, M.ZOOM_MAX);
+});
+
+/* ---------- part 2 ---------- */
+await test('turned and flipped views: screen ↔ painting round trips; zoom and turn keep the point', () => {
+  const v = { zoom: 1.7, x: 40, y: 25, rot: 0.6, flip: true, w: 800 };
+  for (const [x, y] of [[0, 0], [800, 600], [123.4, 456.7]]) { const s = M.toScreen(v, x, y), p = M.toPainting(v, s.x, s.y); near(p.x, x, 1e-9); near(p.y, y, 1e-9); }
+  const before = M.toPainting(v, 300, 200);
+  for (const w of [M.zoomAt(v, 2, 300, 200), M.rotateAt(v, 1.1, 300, 200), M.flipAt(v, 300, 200)]) {
+    const after = M.toPainting(w, 300, 200);
+    if (w.flip === v.flip) { near(after.x, before.x, 1e-9); near(after.y, before.y, 1e-9); }
+  }
+  const f = M.flipAt(v, 300, 200);
+  eq(f.flip, false); const p2 = M.toPainting(f, 300, 200); near(p2.x, before.x, 1e-9, 'flip keeps the spot under the pointer');
+  near(M.rotateAt({ ...v, rot: 3 }, 0.5, 0, 0).rot, 3.5 - 2 * Math.PI, 1e-9, 'angles wrap to −π..π');
+});
+
+await test('two-finger gesture: zoom, move and turn about the fingers; snaps straight', () => {
+  const v = M.fitView(800, 600, 1000, 800);
+  const mid0 = { x: 500, y: 400 }, mid1 = { x: 520, y: 380 };
+  const p0 = M.toPainting(v, mid0.x, mid0.y);
+  const g = M.gestureView(v, mid0, mid1, 1.5, 0.4);
+  const p1 = M.toPainting(g, mid1.x, mid1.y);
+  near(p1.x, p0.x, 1e-9); near(p1.y, p0.y, 1e-9); near(g.zoom, v.zoom * 1.5, 1e-9); near(g.rot, 0.4, 1e-9);
+  eq(M.gestureView(v, mid0, mid0, 1, 0.05).rot, 0, 'nearly straight snaps to straight');
+});
+
+await test('shapes: snapping and outline points', () => {
+  const l = M.snapShape('line', { x: 0, y: 0 }, { x: 100, y: 7 });
+  near(l.y, 0, 1e-9); near(l.x, Math.hypot(100, 7), 1e-9);
+  const d = M.snapShape('line', { x: 0, y: 0 }, { x: 50, y: 48 }); near(d.x, d.y, 1e-9, '45°');
+  eq(M.snapShape('rect', { x: 10, y: 10 }, { x: 40, y: 20 }), { x: 40, y: 40 });
+  eq(M.snapShape('rect', { x: 10, y: 10 }, { x: -20, y: 20 }), { x: -20, y: 40 });
+  const r = M.shapePoints('rect', { x: 10, y: 20 }, { x: 0, y: 0 });
+  eq(r, [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0 }]);
+  const e = M.shapePoints('ellipse', { x: 0, y: 0 }, { x: 100, y: 50 });
+  ok(e.length > 24); for (const p of e) near(((p.x - 50) / 50) ** 2 + ((p.y - 25) / 25) ** 2, 1, 1e-9);
+});
+
+await test('symmetry mirror points', () => {
+  eq(M.mirrors('off', 10, 20, 100, 80), []);
+  eq(M.mirrors('vertical', 10, 20, 100, 80), [{ x: 90, y: 20 }]);
+  eq(M.mirrors('horizontal', 10, 20, 100, 80), [{ x: 10, y: 60 }]);
+  eq(M.mirrors('both', 10, 20, 100, 80), [{ x: 90, y: 20 }, { x: 10, y: 60 }, { x: 90, y: 60 }]);
+});
+
+await test('colour adjustments: hue turns red to green, brightness, contrast, mask, alpha untouched', () => {
+  const src = new Uint8ClampedArray([255, 0, 0, 255, 128, 128, 128, 100, 0, 0, 0, 0]);
+  const out = new Uint8ClampedArray(src.length);
+  M.adjustPixels(src, out, { hue: 120 });
+  eq([...out.slice(0, 4)], [0, 255, 0, 255], 'red → green');
+  M.adjustPixels(src, out, { saturation: -100 });
+  ok(out[0] === out[1] && out[1] === out[2], 'grey when strength is 0');
+  M.adjustPixels(src, out, { brightness: 50 });
+  eq([...out.slice(4, 8)], [255, 255, 255, 100], 'brighter, alpha kept');
+  M.adjustPixels(src, out, { contrast: 50 });
+  eq([...out.slice(4, 8)], [128, 128, 128, 100], 'mid grey stays mid grey');
+  M.adjustPixels(src, out, { hue: 120 }, new Uint8Array([0, 255, 255]));
+  eq([...out.slice(0, 4)], [255, 0, 0, 255], 'outside the mask unchanged');
+  eq([...out.slice(8)], [0, 0, 0, 0]);
+});
+
+await test('brush settings overrides apply within range, unknown keys ignored', () => {
+  const b = M.brushWith('marker', { hardness: 0.2, spacing: 99, evil: 5, flow: 'x' });
+  eq([b.hardness, b.spacing, b.flow, b.evil], [0.2, 3, M.brushById('marker').flow, undefined]);
+  eq(M.brushWith('ink', null).size, M.brushById('ink').size);
+  for (const id of ['charcoal', 'calligraphy', 'smudge']) ok(M.brushById(id).id === id, id);
+});
+
+await test('selection boxes and transformed corners', () => {
+  eq(M.polysBox([[{ x: -5, y: 10 }, { x: 50.5, y: 10 }, { x: 20, y: 90 }]], 40, 60), { x: 0, y: 10, w: 40, h: 50 });
+  eq(M.polysBox([[{ x: 50, y: 50 }]], 40, 40), null);
+  const c = M.transformCorners({ x: 0, y: 0, w: 10, h: 20 }, { dx: 5, dy: 0, sx: 2, sy: 1, rot: Math.PI / 2 });
+  const r = c.map(p => [Math.round(p.x * 1e6) / 1e6, Math.round(p.y * 1e6) / 1e6]);
+  eq(r, [[20, 0], [20, 20], [0, 20], [0, 0]], 'scaled ×2 wide, turned 90° about the centre (5, 10), moved 5 right');
 });
 
 const encode = async blob => 'data:image/png;base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64');

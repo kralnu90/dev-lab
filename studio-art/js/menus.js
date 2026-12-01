@@ -3,6 +3,7 @@ import { h, sheet, tileBtn, row, toggle, segmented, confirmSheet, toast } from '
 import { clearAll } from './storage.js';
 
 export const CHANGES = [
+  ['0.17.0', 'More ways to paint (part 2 of 3): ⬚ selections (rectangle and lasso) that keep painting and fills inside, with move, resize, turn and flip, copy, cut, paste and delete; Fill & shapes: lines, rectangles and ellipses (outline or filled, with snapping) and gradients beside the bucket; 🪞 symmetry; new Smudge, Charcoal and Calligraphy brushes and settings for every brush; 🎚️ colour adjustments; turn the canvas with two fingers, flip the view to check your drawing; a floating reference picture to pick colours from; press and hold to pick a colour.'],
   ['0.16.0', 'First version (part 1 of 3): paint and draw with layers. Seven brushes (pencil, ink pen, marker, paint, airbrush, eraser, soft eraser) that follow pen pressure and steady your lines, a colour wheel with your recent colours, eyedropper and paint bucket. Up to 30 layers with opacity, blend modes (multiply, screen, overlay …), hide, lock and "paint inside" (alpha lock), merge and reorder. Pinch or scroll to zoom, two fingers to move, two-finger tap to undo. Saves as you go; export PNG or JPG, every layer as PNGs, or an editable Studio Art file.'],
 ];
 
@@ -11,13 +12,16 @@ export function openHowTo() {
   const s = sheet({ title: 'How to use', wide: true });
   s.body.append(
     step('🖼️', 'Start a painting', 'Home → New: pick a size (wide, tall, square, small or an A4 page, or type your own) and a paper colour. Home → Import opens a photo or picture as a new painting with a layer on top to draw on.'),
-    step('🖌️', 'Brushes', 'Tap 🖌️ to paint; tap it again to choose a brush: Pencil, Ink pen (smooth, tapered lines), Marker (see-through, never darker than its opacity in one stroke), Paint and Airbrush (build up the more you go over), and erasers. Each brush remembers its own size and opacity. The sliders above the tools change them.'),
-    step('🎨', 'Colour', 'Tap the colour circle: drag in the square for lightness and strength, the bar for the colour, or tap a swatch or one of your recent colours. 💧 picks a colour from the painting (or hold Alt while painting).'),
-    step('🪣', 'Fill', 'The bucket fills an area of similar colour. It looks at every layer, so you can keep line art on one layer and fill colours on the layer under it.'),
+    step('🖌️', 'Brushes', 'Tap 🖌️ to paint; tap it again to choose a brush: Pencil, Ink pen, Marker (never darker than its opacity in one stroke), Paint, Airbrush, Charcoal (rough), Calligraphy (thick and thin) and Smudge (drags paint along), and erasers. ⚙️ Settings in that list change a brush\'s hardness, flow, spacing, steadying and pressure. Each brush remembers its size, opacity and settings.'),
+    step('🎨', 'Colour', 'Tap the colour circle: drag in the square for lightness and strength, the bar for the colour, or tap a swatch or one of your recent colours. To pick a colour from the painting, press and hold on it, hold Alt, press I, or use 💧 in the colour panel.'),
+    step('🪣', 'Fill & shapes', 'Bucket fills an area of similar colour (it looks at every layer, so keep line art on one layer and fill on the layer under it). Gradient: drag from where the colour is strongest. Line, Rectangle, Ellipse: drag to draw, outline or filled; 🧲 Snap (or Shift) makes straight angles, squares and circles. The size slider sets the line width.'),
+    step('⬚', 'Select and move', 'Select: drag a rectangle, or Lasso around any shape. Painting, fills and adjustments then only happen inside it. Drag inside the selection to move it; ✥ Transform shows handles: corners resize, the dot on top turns, plus flip and 90° buttons. ✓ Done (or tap outside) puts it down. Copy, Cut and Paste (onto a new layer), Delete, Invert. Tap the painting to clear the selection.'),
+    step('🪞', 'Symmetry and view', 'Menu → Symmetry mirrors everything you paint left–right, top–bottom or four ways. Turn the canvas with two fingers (or Alt + scroll) and flip the view (H) to spot mistakes; tap ⟳ or ⇋ on the canvas to put it back.'),
+    step('🎚️', 'Adjust and reference', 'Menu → Adjust colours changes the colour, strength, brightness and contrast of a layer (or of the selection). Menu → Reference picture floats a picture over the canvas: drag it, resize it from its corner, tap it to pick colours.'),
     step('📚', 'Layers', 'Paint on separate layers so you can change one part without touching the rest. Tap a layer to paint on it, 👁 to hide it. Each layer has opacity, a blend mode (Multiply for shadows, Screen and Glow for light), Lock and "Paint inside" (only paint where the layer already has paint).'),
     step('🔍', 'Moving around', 'Pinch or scroll to zoom, drag with two fingers (or hold Space, or the middle mouse button) to move. Tap the zoom number to fit the painting to the screen. Two-finger tap = undo.'),
     step('📦', 'Save and share', 'Everything saves on this device as you go. ⤓ Export: PNG or JPG, every layer as its own PNG (zip), or a Studio Art file to open on another device.'),
-    h('p', { class: 'hint' }, 'Keyboard: B brush · E eraser · G fill · I eyedropper · [ ] size · 0 fit · Space + drag to move · Ctrl+Z / Ctrl+Shift+Z undo and redo.'));
+    h('p', { class: 'hint' }, 'Keyboard: B brush · E eraser · S select · U fill & shapes · G bucket · I eyedropper · H flip view · [ ] size · 0 fit · Space + drag to move · Ctrl+A / D select all / none · Ctrl+C X V · Ctrl+T transform · Enter / Esc finish / cancel · Delete clears the selection · Ctrl+Z / Ctrl+Shift+Z undo and redo.'));
 }
 
 export function openSettings(settings, onChange = () => {}) {
@@ -33,6 +37,7 @@ export function openSettings(settings, onChange = () => {}) {
     row('Pen pressure', toggle(settings.get('pressure', true), v => { settings.set('pressure', v); onChange(); }), 'Size and flow follow how hard you press (stylus only)'),
     row('Extra steadying', segmented([{ value: 0, label: 'Off' }, { value: 0.25, label: 'Some' }, { value: 0.5, label: 'Lots' }], settings.get('steady', 0), v => { settings.set('steady', v); onChange(); }, 'Extra steadying'), 'Added to each brush\'s own smoothing'),
     row('Two-finger tap undoes', toggle(settings.get('tapUndo', true), v => { settings.set('tapUndo', v); onChange(); })),
+    row('Turn with two fingers', toggle(settings.get('rotate', true), v => { settings.set('rotate', v); onChange(); }), 'Off: two fingers only zoom and move'),
     row('Brush outline', toggle(settings.get('cursor', true), v => { settings.set('cursor', v); onChange(); }), 'Show the brush size under the mouse or pen'),
     h('h3', {}, 'Fill'),
     row('Look at every layer', toggle(settings.get('fillAll', true), v => { settings.set('fillAll', v); onChange(); }), 'Off: only the layer you paint on'),

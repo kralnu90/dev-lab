@@ -359,3 +359,4 @@ background, stickers at their first frame, drawing), `audio/…` (every sound an
   `color-dodge`, `color`, `luminosity`. `alphaLock` = "paint inside" (strokes only change pixels that already have paint).
 - Sizes: 16–4096 px a side, at most 16 MP; the number of layers is limited by size (about 72 million layer pixels in all,
   between 3 and 30 layers).
+- Part 2 (v0.17.0): a painting may also have a reference picture (`ref`), kept on this device with the painting but never written to `.studioart.json` files or exports.

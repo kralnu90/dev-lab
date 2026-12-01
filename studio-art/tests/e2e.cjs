@@ -167,7 +167,7 @@ const SHOTS = process.env.SHOTS;
   });
 
   await step('eyedropper picks a colour from the painting', async () => {
-    await pick('pick');
+    await page.keyboard.press('i');
     const [x, y] = await scr(150, 100);
     await page.mouse.click(x, y);
     assert(await E(() => saEditor.color) === '#ff0000', 'picked the red ink');
@@ -183,7 +183,8 @@ const SHOTS = process.env.SHOTS;
     await page.locator('.art-dock button[aria-label="Move layer down"]').click();
     assert((await layers()).map(l => l.active).join() === 'true,false', 'new layer, moved under the line art');
     await E(() => saEditor.setColor('#ffd23f'));
-    await pick('fill');
+    await pick('shape');
+    await page.locator('.art-opts .opt', { hasText: 'Bucket' }).click();
     const [x, y] = await scr(475, 375);
     await page.mouse.click(x, y);
     const inside = await px(475, 375), outside = await px(600, 500);
@@ -256,7 +257,7 @@ const SHOTS = process.env.SHOTS;
     const v1 = await E(() => saEditor.view);
     assert(Math.abs(v1.x - v0.x - 100) < 2 && Math.abs(v1.y - v0.y - 50) < 2, 'panned');
     assert(await E(() => saEditor.history.done.length) === await E(() => saEditor.history.done.length), 'panning made no paint');
-    await page.locator('.art-zoom').click();
+    await page.locator('.art-zoom[aria-label^="Fit"]').click();
     assert(Math.abs((await E(() => saEditor.view.zoom)) - z.zoom) > 0.1, 'fit');
   });
 

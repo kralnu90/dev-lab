@@ -2,17 +2,28 @@
 // made of soft round dabs. A stroke is painted into its own buffer and laid onto the layer at the brush's
 // opacity, so going over the same spot in one stroke never builds past it (like real markers), while
 // separate strokes do build up. Undo entries keep only the changed rectangle.
-import { dabFor, dabsAlong, smoothPoint, floodFill, hexToRgb } from './model.js';
+import { dabFor, dabsAlong, smoothPoint, floodFill, hexToRgb, mirrors, adjustPixels, polysBox, transformCorners } from './model.js';
 
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const ctx2d = (c, read = false) => c.getContext('2d', read ? { willReadFrequently: true } : undefined);
 
 /* ---------- dab sprites ---------- */
 const sprites = new Map();
-/** A round dab of colour `hex`, hardness h (0..1), drawn at `px` pixels (cached). */
-function dabSprite(hex, h, px) {
+let noise = null;
+/** A tile of random speckles, used to give charcoal its grain. */
+function noiseTile() {
+  if (noise) return noise;
+  noise = mk(128, 128);
+  const g = ctx2d(noise), img = g.createImageData(128, 128);
+  let seed = 12345;
+  for (let i = 0; i < img.data.length; i += 4) { seed = (seed * 16807) % 2147483647; const v = seed % 1000 / 1000; img.data[i + 3] = v > 0.45 ? Math.round(255 * Math.min(1, (v - 0.45) * 2.4)) : 0; }
+  g.putImageData(img, 0, 0);
+  return noise;
+}
+/** A round dab of colour `hex`, hardness h (0..1), drawn at `px` pixels (cached); `texture` adds grain. */
+function dabSprite(hex, h, px, texture = 0) {
   const size = px <= 24 ? 32 : px <= 96 ? 128 : 256;
-  const key = `${hex}|${Math.round(h * 20)}|${size}`;
+  const key = `${hex}|${Math.round(h * 20)}|${size}|${Math.round(texture * 10)}`;
   let c = sprites.get(key);
   if (c) return c;
   c = mk(size, size);
@@ -24,6 +35,14 @@ function dabSprite(hex, h, px) {
   if (h < 1) grad.addColorStop(inner + (1 - inner) * 0.5, `rgba(${R},${G},${B},${0.5 * (1 - h) + 0.1})`);
   grad.addColorStop(1, `rgba(${R},${G},${B},0)`);
   g.fillStyle = grad; g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.fill();
+  if (texture > 0) {
+    // Knock random speckles out of the dab: a mix of the plain dab and the speckled one.
+    const t = mk(size, size), tg = ctx2d(t);
+    tg.drawImage(c, 0, 0); tg.globalCompositeOperation = 'destination-in';
+    tg.fillStyle = tg.createPattern(noiseTile(), 'repeat'); tg.fillRect(0, 0, size, size);
+    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = texture; g.drawImage(c, 0, 0);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.drawImage(t, 0, 0);
+  }
   if (sprites.size > 64) sprites.delete(sprites.keys().next().value);
   sprites.set(key, c);
   return c;
@@ -38,7 +57,11 @@ export class Painter {
     this.buf = mk(this.w, this.h); this.bufg = ctx2d(this.buf);   // the stroke being painted
     this.tmp = mk(this.w, this.h); this.tg = ctx2d(this.tmp);     // active layer + stroke, for display
     this.backup = mk(this.w, this.h); this.backg = ctx2d(this.backup); // the active layer before the stroke (undo)
+    this.mbuf = mk(this.w, this.h); this.mg = ctx2d(this.mbuf);   // the stroke buffer clipped to the selection
     this.stroke = null;
+    this.symmetry = 'off';
+    this.sel = null;        // { polys, mask (canvas), box } – painting only happens inside it
+    this.floating = null;   // pixels being moved / scaled / turned
     this.dirtyLayers = new Set();
     this.onChange = null; // (rect | null) → the view redraws
   }
@@ -86,7 +109,8 @@ export class Painter {
     g.drawImage(this.below, x, y, w, h, x, y, w, h);
     if (act) {
       let src = this.canvasOf(act.id);
-      if (this.stroke) { this._applyStroke(this.tg, src, x, y, w, h, true); src = this.tmp; }
+      if (this.stroke && !this.stroke.smudge) { this._applyStroke(this.tg, src, x, y, w, h, true); src = this.tmp; }
+      else if (this.floating) { this._withFloating(src, x, y, w, h); src = this.tmp; }
       this._drawLayer(g, act, src, x, y, w, h);
     }
     this.doc.layers.slice(ai + 1).forEach(l => this._drawLayer(g, l, this.canvasOf(l.id), x, y, w, h));
@@ -101,8 +125,16 @@ export class Painter {
     g.save();
     g.globalAlpha = s.opacity;
     g.globalCompositeOperation = s.erase ? 'destination-out' : s.alphaLock ? 'source-atop' : 'source-over';
-    g.drawImage(this.buf, x, y, w, h, x, y, w, h);
+    g.drawImage(this._clipped(this.buf, x, y, w, h), x, y, w, h, x, y, w, h);
     g.restore();
+  }
+  /** src limited to the selection (or src itself when nothing is selected). */
+  _clipped(src, x, y, w, h) {
+    if (!this.sel) return src;
+    const m = this.mg;
+    m.save(); m.clearRect(x, y, w, h); m.drawImage(src, x, y, w, h, x, y, w, h);
+    m.globalCompositeOperation = 'destination-in'; m.drawImage(this.sel.mask, x, y, w, h, x, y, w, h); m.restore();
+    return this.mbuf;
   }
 
   /* ---------- strokes ---------- */
@@ -114,7 +146,7 @@ export class Painter {
     const b = settings.brush;
     this.stroke = {
       brush: b, size: settings.size, opacity: b.erase ? 1 : settings.opacity * b.opacity, color: settings.color,
-      erase: !!b.erase, alphaLock: !!l.alphaLock, pen: pointerType === 'pen',
+      erase: !!b.erase, alphaLock: !!l.alphaLock, pen: pointerType === 'pen', smudge: !!b.smudge, carryC: null,
       last: null, raw: null, carry: 0, travelled: 0,
       x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, seed: 1,
     };
@@ -144,16 +176,26 @@ export class Painter {
   _dabs(list) {
     const s = this.stroke, g = this.bufg, b = s.brush;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    // Symmetry: every dab is repeated in its mirror positions.
+    if (this.symmetry !== 'off' && !s.smudge) list = list.flatMap(d => [d, ...mirrors(this.symmetry, d.x, d.y, this.w, this.h).map(m => ({ ...d, ...m, mirror: true }))]);
     for (const d of list) {
       // Ink tapers in over the first stretch of a stroke when there's no pen pressure to do it.
       const taper = b.taper && !s.pen ? Math.min(1, 0.25 + s.travelled / (s.size * 4)) : 1;
       const { size, flow } = dabFor(b, s, d.p, taper);
       s.seed = (s.seed * 16807) % 2147483647;
       const grain = b.grain ? 1 - b.grain * ((s.seed % 1000) / 1000) : 1;
-      const spr = dabSprite(s.erase ? '#000000' : s.color, b.hardness, size);
-      g.globalAlpha = Math.min(1, flow * grain);
       const r = size / 2;
-      g.drawImage(spr, d.x - r, d.y - r, size, size);
+      if (s.smudge) { this._smudgeDab(d, size, flow); x0 = Math.min(x0, d.x - r); y0 = Math.min(y0, d.y - r); x1 = Math.max(x1, d.x + r); y1 = Math.max(y1, d.y + r); continue; }
+      const spr = dabSprite(s.erase ? '#000000' : s.color, b.hardness, size, b.texture || 0);
+      g.globalAlpha = Math.min(1, flow * grain);
+      const jx = b.jitter ? (((s.seed >> 3) % 100) / 100 - 0.5) * size * b.jitter : 0, jy = b.jitter ? (((s.seed >> 9) % 100) / 100 - 0.5) * size * b.jitter : 0;
+      if (b.flat || b.texture) {
+        // Flat nib (calligraphy) at a fixed angle, or textured dabs turned at random so the grain doesn't repeat.
+        g.save(); g.translate(d.x + jx, d.y + jy);
+        g.rotate(b.flat ? (d.mirror ? -1 : 1) * (b.angle || 45) * Math.PI / 180 : (s.seed % 628) / 100);
+        if (b.flat) g.scale(1, b.flat);
+        g.drawImage(spr, -r, -r, size, size); g.restore();
+      } else g.drawImage(spr, d.x - r, d.y - r, size, size);
       x0 = Math.min(x0, d.x - r); y0 = Math.min(y0, d.y - r); x1 = Math.max(x1, d.x + r); y1 = Math.max(y1, d.y + r);
     }
     g.globalAlpha = 1;
@@ -168,18 +210,19 @@ export class Painter {
     const id = this.doc.active, c = this.canvasOf(id), g = ctx2d(c, true);
     const x = Math.max(0, Math.floor(s.x0) - 1), y = Math.max(0, Math.floor(s.y0) - 1);
     const w = Math.min(this.w, Math.ceil(s.x1) + 2) - x, h = Math.min(this.h, Math.ceil(s.y1) + 2) - y;
-    this._applyStroke(g, c, 0, 0, this.w, this.h, false);
+    if (!s.smudge) this._applyStroke(g, c, 0, 0, this.w, this.h, false);
     this.stroke = null;
     this.bufg.clearRect(0, 0, this.w, this.h);
     if (w <= 0 || h <= 0) return null;
     const before = ctx2d(this.backup, true).getImageData(x, y, w, h), after = g.getImageData(x, y, w, h);
     this.dirtyLayers.add(id);
     this.composeRect(x, y, w, h);
-    return this.pixelEntry(s.erase ? 'Erase' : 'Paint', id, x, y, before, after);
+    return this.pixelEntry(s.label || (s.erase ? 'Erase' : s.smudge ? 'Smudge' : 'Paint'), id, x, y, before, after);
   }
   cancel() {
     if (!this.stroke) return;
     const s = this.stroke; this.stroke = null;
+    if (s.smudge) ctx2d(this.canvasOf(), true).drawImage(this.backup, 0, 0);
     this.bufg.clearRect(0, 0, this.w, this.h);
     if (isFinite(s.x0)) this.composeRect(s.x0 - 2, s.y0 - 2, s.x1 - s.x0 + 4, s.y1 - s.y0 + 4);
   }
@@ -204,6 +247,12 @@ export class Painter {
     const box = floodFill(target.data, sample, this.w, this.h, px, py, [r, gg, b, Math.round(opacity * 255)], tolerance, 1);
     if (!box) return null;
     if (l.alphaLock) for (let i = 3; i < target.data.length; i += 4) target.data[i] = Math.min(target.data[i], before.data[i]);
+    const mask = this._maskBytes();
+    if (mask) for (let i = 0; i < mask.length; i++) {
+      // Outside the selection nothing changes; on its soft edge the fill fades.
+      const m = mask[i] / 255; if (m === 1) continue; const o = i * 4;
+      for (let k = 0; k < 4; k++) target.data[o + k] = before.data[o + k] + (target.data[o + k] - before.data[o + k]) * m;
+    }
     g.putImageData(target, 0, 0);
     const x = box.x0, y = box.y0, w = box.x1 - box.x0 + 1, h = box.y1 - box.y0 + 1;
     const crop = img => { const out = new ImageData(w, h); for (let row = 0; row < h; row++) out.data.set(img.data.subarray(((y + row) * this.w + x) * 4, ((y + row) * this.w + x + w) * 4), row * w * 4); return out; };
@@ -265,3 +314,187 @@ export class Painter {
     return true;
   }
 }
+
+/* ---------- part 2: smudge, shapes and gradients, selections, transform, adjustments ---------- */
+Object.assign(Painter.prototype, {
+  /** Smudge: pick up the paint under the brush and drag it along, a little at a time. */
+  _smudgeDab(d, size, flow) {
+    const s = this.stroke, S = Math.max(2, Math.round(size)), x = Math.round(d.x - S / 2), y = Math.round(d.y - S / 2);
+    const layer = this.canvasOf();
+    if (!s.carryC || s.carryC.width !== S) { s.carryC = mk(S, S); s.patch = mk(S, S); ctx2d(s.carryC).drawImage(layer, x, y, S, S, 0, 0, S, S); return; }
+    const cg = ctx2d(s.carryC), pg = ctx2d(s.patch);
+    // What gets laid down: the carried paint, faded at the edge of the round brush.
+    pg.globalCompositeOperation = 'copy'; pg.drawImage(s.carryC, 0, 0);
+    pg.globalCompositeOperation = 'destination-in'; pg.globalAlpha = Math.min(1, flow * (s.brush.smudge ?? 0.8));
+    pg.drawImage(dabSprite('#000000', s.brush.hardness, S), 0, 0, S, S);
+    pg.globalAlpha = 1; pg.globalCompositeOperation = 'source-over';
+    if (this.sel) { pg.globalCompositeOperation = 'destination-in'; pg.drawImage(this.sel.mask, x, y, S, S, 0, 0, S, S); pg.globalCompositeOperation = 'source-over'; }
+    // Pick up some of what is here before painting over it.
+    cg.globalAlpha = 1 - (s.brush.smudge ?? 0.8); cg.drawImage(layer, x, y, S, S, 0, 0, S, S); cg.globalAlpha = 1;
+    const lg = ctx2d(layer);
+    lg.save(); if (s.alphaLock) lg.globalCompositeOperation = 'source-atop'; lg.drawImage(s.patch, x, y); lg.restore();
+  },
+
+  /** Start a shape or gradient: drawn into the stroke buffer by fn(g), laid on like a stroke. */
+  beginBuffer(opacity, { erase = false, label = 'Shape' } = {}) {
+    const l = this.layer();
+    if (!l || l.locked || !l.visible) return false;
+    this.stroke = { buffer: true, opacity, erase, alphaLock: !!l.alphaLock, label, x0: 0, y0: 0, x1: this.w, y1: this.h, brush: {} };
+    this.bufg.clearRect(0, 0, this.w, this.h);
+    this.backg.clearRect(0, 0, this.w, this.h); this.backg.drawImage(this.canvasOf(l.id), 0, 0);
+    return true;
+  },
+  drawBuffer(fn, box = null) {
+    if (!this.stroke) return;
+    const g = this.bufg;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, this.w, this.h); fn(g); g.restore();
+    if (this.symmetry !== 'off') {
+      const once = mk(this.w, this.h); ctx2d(once).drawImage(this.buf, 0, 0);
+      const flips = { vertical: [[-1, 1]], horizontal: [[1, -1]], both: [[-1, 1], [1, -1], [-1, -1]] }[this.symmetry];
+      for (const [fx, fy] of flips) { g.save(); g.translate(fx < 0 ? this.w : 0, fy < 0 ? this.h : 0); g.scale(fx, fy); g.drawImage(once, 0, 0); g.restore(); }
+    }
+    const b = this.symmetry === 'off' && box ? box : { x: 0, y: 0, w: this.w, h: this.h };
+    const old = this.stroke.last || b;
+    this.stroke.last = b;
+    const x0 = Math.min(b.x, old.x), y0 = Math.min(b.y, old.y), x1 = Math.max(b.x + b.w, old.x + old.w), y1 = Math.max(b.y + b.h, old.y + old.h);
+    Object.assign(this.stroke, { x0: Math.min(this.stroke.x0, x0), y0: Math.min(this.stroke.y0, y0) });
+    this.composeRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+  },
+  commitBuffer() {
+    const s = this.stroke; if (!s || !s.buffer) return null;
+    s.x0 = 0; s.y0 = 0; s.x1 = this.w; s.y1 = this.h;
+    // Only the area that actually changed goes into the undo entry.
+    const box = this._alphaBox(this.buf);
+    if (!box) { this.cancel(); return null; }
+    Object.assign(s, { x0: box.x, y0: box.y, x1: box.x + box.w, y1: box.y + box.h, raw: null });
+    return this.end();
+  },
+  _alphaBox(c) {
+    const d = ctx2d(c, true).getImageData(0, 0, this.w, this.h).data;
+    let x0 = this.w, y0 = this.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (d[(y * this.w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  },
+
+  /* selections */
+  /** polys: [[{x, y}…]…] filled even-odd (so a rectangle around the whole picture plus a shape = everything but it). */
+  setSelection(polys) {
+    if (!polys || !polys.length) { this.sel = null; this.composeRect(0, 0, this.w, this.h); return null; }
+    const box = polysBox(polys, this.w, this.h);
+    if (!box) { this.sel = null; return null; }
+    const mask = mk(this.w, this.h), g = ctx2d(mask, true);
+    g.fillStyle = '#fff'; g.beginPath();
+    for (const poly of polys) { poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); }
+    g.fill('evenodd');
+    this.sel = { polys, mask, box };
+    return this.sel;
+  },
+  selectAll() { return this.setSelection([[{ x: 0, y: 0 }, { x: this.w, y: 0 }, { x: this.w, y: this.h }, { x: 0, y: this.h }]]); },
+  invertSelection() {
+    const all = [{ x: 0, y: 0 }, { x: this.w, y: 0 }, { x: this.w, y: this.h }, { x: 0, y: this.h }];
+    return this.setSelection(this.sel ? [all, ...this.sel.polys] : [all]);
+  },
+  _maskBytes() { if (!this.sel) return null; const d = ctx2d(this.sel.mask, true).getImageData(0, 0, this.w, this.h).data, m = new Uint8Array(this.w * this.h); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3]; return m; },
+
+  /** The selected pixels of the active layer as a canvas the size of the selection's box (for copy). */
+  copySelection() {
+    const box = this.sel ? this.sel.box : { x: 0, y: 0, w: this.w, h: this.h };
+    const c = mk(box.w, box.h), g = ctx2d(c);
+    g.drawImage(this.canvasOf(), box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+    if (this.sel) { g.globalCompositeOperation = 'destination-in'; g.drawImage(this.sel.mask, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h); }
+    return { canvas: c, box };
+  },
+  /** Rub out what is selected on the active layer. */
+  clearSelected() {
+    const l = this.layer(); if (!l || l.locked) return null;
+    const box = this.sel ? this.sel.box : { x: 0, y: 0, w: this.w, h: this.h };
+    const g = ctx2d(this.canvasOf(), true), before = g.getImageData(box.x, box.y, box.w, box.h);
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    if (this.sel) g.drawImage(this.sel.mask, 0, 0); else g.fillRect(0, 0, this.w, this.h);
+    g.restore();
+    this.dirtyLayers.add(l.id); this.composeRect(box.x, box.y, box.w, box.h);
+    return this.pixelEntry('Delete', l.id, box.x, box.y, before, g.getImageData(box.x, box.y, box.w, box.h));
+  },
+
+  /* transform */
+  /** Lift the selected pixels (or the whole layer) so they can be moved, scaled, turned and flipped. */
+  lift() {
+    const l = this.layer(); if (!l || l.locked || !l.visible || this.floating) return false;
+    const { canvas, box } = this.copySelection();
+    this.backg.clearRect(0, 0, this.w, this.h); this.backg.drawImage(this.canvasOf(), 0, 0);
+    const g = ctx2d(this.canvasOf());
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    if (this.sel) g.drawImage(this.sel.mask, 0, 0); else g.clearRect(0, 0, this.w, this.h);
+    g.restore();
+    this.floating = { canvas, box, t: { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 }, polys: this.sel ? this.sel.polys : null };
+    this.composeRect(0, 0, this.w, this.h);
+    return true;
+  },
+  /** Put pixels on the stage: a new floating picture (used by paste). */
+  float(canvas, box) {
+    this.backg.clearRect(0, 0, this.w, this.h); this.backg.drawImage(this.canvasOf(), 0, 0);
+    this.floating = { canvas, box, t: { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 }, polys: null };
+    this.composeRect(0, 0, this.w, this.h);
+  },
+  setTransform(t) { if (!this.floating) return; Object.assign(this.floating.t, t); this.composeRect(0, 0, this.w, this.h); },
+  _drawFloating(g) {
+    const f = this.floating, b = f.box, t = f.t;
+    g.save();
+    g.translate(b.x + b.w / 2 + t.dx, b.y + b.h / 2 + t.dy); g.rotate(t.rot); g.scale(t.sx, t.sy);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(f.canvas, -b.w / 2, -b.h / 2);
+    g.restore();
+  },
+  _withFloating(src, x, y, w, h) {
+    const g = this.tg;
+    g.save(); g.clearRect(x, y, w, h); g.drawImage(src, x, y, w, h, x, y, w, h);
+    g.beginPath(); g.rect(x, y, w, h); g.clip();
+    this._drawFloating(g); g.restore();
+  },
+  /** Finish moving: the pixels land on the layer; the selection moves with them. Returns an undo entry. */
+  commitFloating(label = 'Transform') {
+    const f = this.floating; if (!f) return null;
+    const id = this.doc.active, g = ctx2d(this.canvasOf(), true);
+    this._drawFloating(g);
+    this.floating = null;
+    const corners = transformCorners(f.box, f.t);
+    const nb = polysBox([corners, [{ x: f.box.x, y: f.box.y }, { x: f.box.x + f.box.w, y: f.box.y + f.box.h }]], this.w, this.h);
+    if (f.polys) {
+      const b = f.box, t = f.t, cx = b.x + b.w / 2, cy = b.y + b.h / 2, c = Math.cos(t.rot), s = Math.sin(t.rot);
+      this.setSelection(f.polys.map(poly => poly.map(p => { const X = (p.x - cx) * t.sx, Y = (p.y - cy) * t.sy; return { x: cx + t.dx + X * c - Y * s, y: cy + t.dy + X * s + Y * c }; })));
+    } else if (this.sel) this.setSelection(null);
+    this.dirtyLayers.add(id);
+    this.composeRect(0, 0, this.w, this.h);
+    if (!nb) return null;
+    const before = ctx2d(this.backup, true).getImageData(nb.x, nb.y, nb.w, nb.h), after = g.getImageData(nb.x, nb.y, nb.w, nb.h);
+    return this.pixelEntry(label, id, nb.x, nb.y, before, after);
+  },
+  cancelFloating() {
+    if (!this.floating) return;
+    const g = ctx2d(this.canvasOf());
+    g.save(); g.globalCompositeOperation = 'copy'; g.drawImage(this.backup, 0, 0); g.restore();
+    this.floating = null; this.composeRect(0, 0, this.w, this.h);
+  },
+
+  /* colour adjustments */
+  startAdjust() {
+    const g = ctx2d(this.canvasOf(), true);
+    this.adj = { orig: g.getImageData(0, 0, this.w, this.h), work: g.createImageData(this.w, this.h), mask: this._maskBytes(), id: this.doc.active };
+  },
+  previewAdjust(params) {
+    const a = this.adj; if (!a) return;
+    adjustPixels(a.orig.data, a.work.data, params, a.mask);
+    ctx2d(this.canvasOf(a.id), true).putImageData(a.work, 0, 0);
+    this.composeRect(0, 0, this.w, this.h);
+  },
+  commitAdjust() {
+    const a = this.adj; if (!a) return null; this.adj = null;
+    this.dirtyLayers.add(a.id);
+    return this.pixelEntry('Adjust colours', a.id, 0, 0, a.orig, ctx2d(this.canvasOf(a.id), true).getImageData(0, 0, this.w, this.h));
+  },
+  cancelAdjust() {
+    const a = this.adj; if (!a) return; this.adj = null;
+    ctx2d(this.canvasOf(a.id), true).putImageData(a.orig, 0, 0); this.composeRect(0, 0, this.w, this.h);
+  },
+});

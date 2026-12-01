@@ -81,6 +81,7 @@ export function normalizePainting(raw) {
     w: s.w, h: s.h,
     paper: r.paper === null ? null : cleanColor(r.paper, '#ffffff'),
     layers, active: layers.some(l => l.id === r.active) ? r.active : layers[layers.length - 1].id,
+    ref: isBlob(r.ref) ? r.ref : null, // a reference picture (part 2): kept with the painting, never exported
     created: Number.isFinite(r.created) ? r.created : now,
     modified: Number.isFinite(r.modified) ? r.modified : now,
   };
@@ -140,10 +141,32 @@ export const BRUSHES = [
   { id: 'marker', label: 'Marker', icon: '🖍️', size: 28, hardness: 0.9, flow: 1, opacity: 0.55, spacing: 0.08, pressureSize: 0.2, pressureFlow: 0, smoothing: 0.2 },
   { id: 'paint', label: 'Paint', icon: '🖌️', size: 40, hardness: 0.6, flow: 0.35, opacity: 1, spacing: 0.1, pressureSize: 0.5, pressureFlow: 0.6, smoothing: 0.25 },
   { id: 'airbrush', label: 'Airbrush', icon: '💨', size: 120, hardness: 0, flow: 0.06, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.2 },
+  { id: 'charcoal', label: 'Charcoal', icon: '🪨', size: 24, hardness: 0.55, flow: 0.5, opacity: 1, spacing: 0.14, pressureSize: 0.4, pressureFlow: 0.7, smoothing: 0.1, texture: 0.75, jitter: 0.15 },
+  { id: 'calligraphy', label: 'Calligraphy', icon: '✒️', size: 22, hardness: 1, flow: 1, opacity: 1, spacing: 0.05, pressureSize: 0.6, pressureFlow: 0, smoothing: 0.35, flat: 0.28, angle: 45 },
+  { id: 'smudge', label: 'Smudge', icon: '👆', size: 50, hardness: 0.3, flow: 0.7, opacity: 1, spacing: 0.12, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, smudge: 0.8 },
   { id: 'eraser', label: 'Eraser', icon: '🧽', size: 40, hardness: 0.85, flow: 1, opacity: 1, spacing: 0.1, pressureSize: 0.4, pressureFlow: 0, smoothing: 0.15, erase: true },
   { id: 'soft-eraser', label: 'Soft eraser', icon: '☁️', size: 120, hardness: 0, flow: 0.15, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.15, erase: true },
 ];
 export const brushById = id => BRUSHES.find(b => b.id === id) || BRUSHES[0];
+
+/** The settings a person can change per brush (saved as overrides on top of the preset). */
+export const BRUSH_SETTINGS = [
+  { key: 'hardness', label: 'Hardness', min: 0, max: 1, step: 0.05, hint: 'Soft edge … sharp edge' },
+  { key: 'flow', label: 'Flow', min: 0.01, max: 1, step: 0.01, hint: 'Paint per dab: low builds up slowly' },
+  { key: 'spacing', label: 'Spacing', min: 0.02, max: 3, step: 0.01, hint: 'Gap between dabs (over 100% = dotted)' },
+  { key: 'smoothing', label: 'Steadying', min: 0, max: 0.9, step: 0.05, hint: 'Smooths shaky lines; lags a little' },
+  { key: 'pressureSize', label: 'Pressure → size', min: 0, max: 1, step: 0.05, hint: 'Stylus only' },
+  { key: 'pressureFlow', label: 'Pressure → flow', min: 0, max: 1, step: 0.05, hint: 'Stylus only' },
+];
+/** A preset with someone's overrides applied (unknown or out-of-range values ignored). */
+export function brushWith(id, overrides) {
+  const b = { ...brushById(id) };
+  for (const d of BRUSH_SETTINGS) {
+    const v = overrides && overrides[d.key];
+    if (Number.isFinite(v)) b[d.key] = clamp(v, d.min, d.max);
+  }
+  return b;
+}
 export const SIZE_MIN = 1, SIZE_MAX = 500;
 
 /** Size and flow of one dab for pen pressure p (0..1); taper (0..1) thins stroke ends. */
@@ -250,17 +273,52 @@ export function floodFill(target, sample, w, h, x, y, rgba, tolerance = 32, grow
 /* ---------- view ---------- */
 
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 32;
-/** Zoom and offset that fit a w×h painting inside a vw×vh view with a margin. */
+// A view is { zoom, x, y, rot (radians), flip (mirror left-right, for checking a drawing), w (painting width) }.
+// Screen point = (x, y) + rotate(rot) · (F(p) · zoom), where F mirrors x across the painting when flipped.
+const rot2 = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
+/** Zoom and offset that fit a w×h painting inside a vw×vh view with a margin (no rotation). */
 export function fitView(w, h, vw, vh, margin = 24) {
   const z = clamp(Math.min((vw - margin * 2) / w, (vh - margin * 2) / h), ZOOM_MIN, ZOOM_MAX);
-  return { zoom: z, x: (vw - w * z) / 2, y: (vh - h * z) / 2 };
+  return { zoom: z, x: (vw - w * z) / 2, y: (vh - h * z) / 2, rot: 0, flip: false, w };
+}
+export function toScreen(view, px, py) {
+  const fx = view.flip ? (view.w || 0) - px : px;
+  const r = rot2(fx * view.zoom, py * view.zoom, view.rot || 0);
+  return { x: view.x + r.x, y: view.y + r.y };
+}
+export function toPainting(view, sx, sy) {
+  const r = rot2(sx - view.x, sy - view.y, -(view.rot || 0));
+  const x = r.x / view.zoom, y = r.y / view.zoom;
+  return { x: view.flip ? (view.w || 0) - x : x, y };
+}
+/** Re-anchor the view so painting point p sits under screen point s. */
+function anchor(view, p, s) {
+  const a = toScreen({ ...view, x: 0, y: 0 }, p.x, p.y);
+  return { ...view, x: s.x - a.x, y: s.y - a.y };
 }
 /** Zoom by factor k keeping the screen point (sx, sy) over the same spot of the painting. */
 export function zoomAt(view, k, sx, sy) {
-  const z = clamp(view.zoom * k, ZOOM_MIN, ZOOM_MAX), r = z / view.zoom;
-  return { zoom: z, x: sx - (sx - view.x) * r, y: sy - (sy - view.y) * r };
+  const p = toPainting(view, sx, sy);
+  return anchor({ ...view, zoom: clamp(view.zoom * k, ZOOM_MIN, ZOOM_MAX) }, p, { x: sx, y: sy });
 }
-export const toPainting = (view, sx, sy) => ({ x: (sx - view.x) / view.zoom, y: (sy - view.y) / view.zoom });
+/** Turn the view by `da` radians around the screen point (sx, sy). Snaps to straight within ~4°. */
+export function rotateAt(view, da, sx, sy) {
+  const p = toPainting(view, sx, sy);
+  let r = (((view.rot || 0) + da) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+  return anchor({ ...view, rot: r }, p, { x: sx, y: sy });
+}
+export const snapRotation = r => (Math.abs(r) < 0.07 ? 0 : r);
+/** Two-finger gesture: start view + start / now finger midpoints, distance ratio and angle change. */
+export function gestureView(start, mid0, mid1, scale, dAngle) {
+  const p = toPainting(start, mid0.x, mid0.y);
+  const v = { ...start, zoom: clamp(start.zoom * scale, ZOOM_MIN, ZOOM_MAX), rot: snapRotation((start.rot || 0) + dAngle) };
+  return anchor(v, p, mid1);
+}
+/** Mirror the view left–right around the screen point (sx, sy). */
+export function flipAt(view, sx, sy) {
+  const p = toPainting(view, sx, sy);
+  return anchor({ ...view, flip: !view.flip }, p, { x: sx, y: sy });
+}
 
 /* ---------- files ---------- */
 
@@ -284,4 +342,94 @@ export async function fromAsset(json, decode) {
   const p = normalizePainting({ name: asset.name || d.name, w: d.width, h: d.height, paper: d.paper, active: d.active, layers });
   p.id = uid();
   return p;
+}
+
+/* ---------- shapes (part 2) ---------- */
+
+/** With "snap": lines go to 15° steps, rectangles become squares and ellipses circles. */
+export function snapShape(kind, a, b) {
+  if (kind === 'line') {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), step = Math.PI / 12;
+    const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+    return { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
+  }
+  const d = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  return { x: a.x + Math.sign(b.x - a.x || 1) * d, y: a.y + Math.sign(b.y - a.y || 1) * d };
+}
+
+/** Outline points of a shape, for stroking with the brush (closed shapes repeat the first point). */
+export function shapePoints(kind, a, b) {
+  if (kind === 'line') return [a, b];
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+  if (kind === 'rect') return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }];
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
+  const n = Math.max(24, Math.min(360, Math.round((rx + ry) * 0.6)));
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: cx + rx * Math.cos(i / n * 2 * Math.PI), y: cy + ry * Math.sin(i / n * 2 * Math.PI) }));
+}
+
+/** Mirror positions for symmetry: 'off' | 'vertical' (left–right) | 'horizontal' (top–bottom) | 'both'. */
+export const SYMMETRY = [{ id: 'off', label: 'Off' }, { id: 'vertical', label: 'Left–right' }, { id: 'horizontal', label: 'Top–bottom' }, { id: 'both', label: 'Four ways' }];
+export function mirrors(sym, x, y, w, h) {
+  const out = [];
+  if (sym === 'vertical' || sym === 'both') out.push({ x: w - x, y });
+  if (sym === 'horizontal' || sym === 'both') out.push({ x, y: h - y });
+  if (sym === 'both') out.push({ x: w - x, y: h - y });
+  return out;
+}
+
+/* ---------- colour adjustments (part 2) ---------- */
+
+/**
+ * Adjust RGBA bytes from `src` into `dst`: hue (−180..180°), saturation, brightness, contrast (−100..100).
+ * `mask` (optional, alpha bytes 0..255 per pixel) limits the change (a selection); alpha is never changed.
+ */
+export function adjustPixels(src, dst, { hue = 0, saturation = 0, brightness = 0, contrast = 0 } = {}, mask = null) {
+  const hs = hue / 360, sk = 1 + saturation / 100, bk = brightness / 100 * 255;
+  const ck = contrast >= 0 ? 1 + contrast / 100 * 2 : 1 + contrast / 100;
+  const same = !hue && !saturation && !brightness && !contrast;
+  for (let i = 0, n = src.length; i < n; i += 4) {
+    const m = mask ? mask[i >> 2] / 255 : 1;
+    let r = src[i], g = src[i + 1], b = src[i + 2];
+    if (same || m === 0 || src[i + 3] === 0) { dst[i] = r; dst[i + 1] = g; dst[i + 2] = b; dst[i + 3] = src[i + 3]; continue; }
+    if (hs || sk !== 1) {
+      // RGB → HSL, shift hue, scale saturation, back.
+      const R = r / 255, G = g / 255, B = b / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (mx + mn) / 2;
+      let h = 0, sl = 0;
+      if (mx !== mn) {
+        const d = mx - mn;
+        sl = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+        h = mx === R ? (G - B) / d + (G < B ? 6 : 0) : mx === G ? (B - R) / d + 2 : (R - G) / d + 4;
+        h /= 6;
+      }
+      h = (h + hs + 1) % 1; sl = Math.max(0, Math.min(1, sl * sk));
+      if (sl === 0) { r = g = b = l * 255; }
+      else {
+        const q = l < 0.5 ? l * (1 + sl) : l + sl - l * sl, p = 2 * l - q;
+        const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+        r = f(h + 1 / 3) * 255; g = f(h) * 255; b = f(h - 1 / 3) * 255;
+      }
+    }
+    r = (r - 128) * ck + 128 + bk; g = (g - 128) * ck + 128 + bk; b = (b - 128) * ck + 128 + bk;
+    dst[i] = src[i] + (r - src[i]) * m; dst[i + 1] = src[i + 1] + (g - src[i + 1]) * m; dst[i + 2] = src[i + 2] + (b - src[i + 2]) * m;
+    dst[i + 3] = src[i + 3];
+  }
+  return dst;
+}
+
+/* ---------- selections (part 2) ---------- */
+
+/** Bounding box of polygons [[{x,y}…]…], clamped to the painting; null if empty. */
+export function polysBox(polys, w, h) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const poly of polys) for (const p of poly) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+/** Where a transformed box's corners land: box { x, y, w, h } moved by t { dx, dy, sx, sy, rot } around its centre. */
+export function transformCorners(box, t) {
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+    const r = rot2((box.x + u * box.w - cx) * t.sx, (box.y + v * box.h - cy) * t.sy, t.rot);
+    return { x: cx + t.dx + r.x, y: cy + t.dy + r.y };
+  });
 }

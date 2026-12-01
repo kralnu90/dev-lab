@@ -1,5 +1,31 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 17 – 1 Dec 2026 (v0.17.0) – Studio Art Phase 2 (more ways to paint)
+**Done**
+- **Tools regrouped to 6** (Kralnu standard): Brush, Eraser, Select, Fill & shapes (Bucket, Gradient, Line, Rectangle, Ellipse), Colour, Layers. The eyedropper moved to press-and-hold (touch/pen, 0.48 s without moving), Alt, I, and a 💧 button in the colour panel. A context **options bar** above the sliders holds each tool's modes and actions. Old `tool: 'fill'` settings open as Fill & shapes.
+- **Selections** (`painter.js`): even-odd polygons → a mask canvas; rectangle (Shift = square) and lasso; strokes (via a clipped copy of the stroke buffer), smudge, the bucket (mask-weighted), gradients, shapes and adjustments stay inside; marching ants; Select all (Ctrl+A), Invert, Deselect (Ctrl+D, Esc, or a tap); Delete clears the selected pixels.
+- **Transform**: drag inside a selection to lift and move it (a tap without moving deselects; fixed while testing: a tap used to lift it); ✥ Transform (Ctrl+T, also "Move layer" with no selection) shows a box with corner handles (scale about the centre), a rotate handle above the top edge (fixed while testing: the handle sat to the side), ⇋ ⇅ flips, 90°; Done/Enter/tap outside lands it (the selection moves with it), Cancel/Esc puts it back. Copy/Cut/Paste: paste goes onto a new "Pasted" layer and starts moving; cancelling a paste removes that layer.
+- **Shapes and gradients**: drawn into the stroke buffer (`beginBuffer`/`drawBuffer`/`commitBuffer`) so they get the opacity cap, selection clipping, symmetry, paint-inside and a tight undo rectangle; outline width = size slider; filled or outline; 🧲 Snap / Shift (15° lines, squares, circles); linear or radial gradient from the colour to see-through.
+- **Symmetry** (menu or the 🪞 pill): left–right, top–bottom, four ways; dabs are mirrored live (not for smudge), shapes/gradients mirror the buffer; dotted guide lines.
+- **Brushes**: Charcoal (speckle texture from a noise tile, random dab turn and jitter), Calligraphy (flat nib at 45°, mirrored in symmetry), Smudge (carries a patch of paint and lays it down faded by the dab; works on the layer directly with the same undo). **Brush settings** (`extras.js`): hardness, flow, spacing (up to 300% for dotted lines: raised while testing, 100% never left gaps), steadying, pressure → size / flow, live preview, saved per brush, Reset.
+- **Adjust colours** (`model.adjustPixels`): hue (HSL rotate), strength, brightness, contrast; live preview on the layer, inside the selection if any; Apply = one undo step; Cancel/closing restores.
+- **View**: `{ zoom, x, y, rot, flip }` with `toScreen`/`toPainting`, `zoomAt`, `rotateAt`, `flipAt`, `gestureView` (two-finger pinch + move + turn about the fingers, snaps straight within ~4°, ignores turns under ~7° so pinching doesn't wobble; Settings can switch turning off); Alt + wheel turns; H flips (display only); ⟳ and ⇋ pills put it back.
+- **Reference picture** (`ReferencePanel`): floats over the canvas, drag its bar, resize from its corner, tap to pick a colour; stored as `doc.ref` with the painting (not in files/exports); closing removes it.
+- Tests: unit 23/23 (+7: rotated/flipped view round trips and zoom/turn/flip keep the point, gesture maths + snapping, shape snapping/points, symmetry points, colour adjustments incl. mask and alpha, brush overrides, selection boxes and transformed corners); `e2e.cjs` 19/19 (bucket now under Fill & shapes, eyedropper via I); new `e2e-phase2.cjs` 16/16 (selection clipping for strokes and bucket, invert/lasso/tap-deselect, move/scale/turn/flip/cancel/undo, copy/cut/paste, shapes + snap + gradient inside a selection, symmetry, smudge/charcoal/calligraphy measured on pixels, brush settings dotted line + reset, adjustments + cancel + undo, painting under a turned and flipped view lands under the pointer, two-finger turn, press-and-hold pick, reference picture across reload, phone; no console errors). Note for touch tests: Chrome drops a tap that comes within a few ms of the previous touch ending (simulated touches only), so the phone test waits 0.6 s.
+
+**Stubs / known limits (be honest)**
+- Selections can't be added to/subtracted from (one shape at a time, plus Invert); no magic wand or feathering; transform scales uniformly from the corners (no free stretch or perspective).
+- Smudge can't spread see-through areas into paint (it only lays colour down), and is slow with very big brushes.
+- Shapes are smooth round lines, not drawn with the brush texture; gradients go from one colour to see-through only.
+- Colour adjustments preview on the whole layer each change: slow on A4 / 4096² paintings.
+- Clipboard is only inside Studio Art (not the system clipboard).
+- Not yet tested on a real tablet with a pen.
+
+**Next (Phase 3: out to the other tools and the world)**
+1. Send art to Storyboard (panel background or sticker) and Pixel Art (shrunk to a palette); bring in Pixel Art sprites and Tileset levels as layers.
+2. Layered PSD export (and import); timelapse replay of a painting as a video.
+3. Concept-art helpers: thumbnail grid template, value check (greyscale view).
+
 ## Session 16 – 1 Dec 2026 (v0.16.0) – Studio Art Phase 1 (painting core)
 **Done**
 - PR #5 (Storyboard part 3) merged; branch fast-forwarded to main.
