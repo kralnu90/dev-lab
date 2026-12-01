@@ -93,15 +93,15 @@ export class LayerCache {
 }
 
 /** Flat image of the map (visible layers, with opacity). scale = whole-number pixel scale. */
-export function renderMap(p, sheet, { scale = 1, includeHidden = false, region = null } = {}) {
-  const r = region || { x0: 0, y0: 0, x1: p.map.w - 1, y1: p.map.h - 1 };
+export function renderMap(p, sheet, { scale = 1, includeHidden = false, region = null, map = p.map } = {}) {
+  const r = region || { x0: 0, y0: 0, x1: map.w - 1, y1: map.h - 1 };
   const tw = p.tileW, th = p.tileH, cw = (r.x1 - r.x0 + 1) * tw, ch = (r.y1 - r.y0 + 1) * th;
   const c = makeCanvas(cw * scale, ch * scale), g = ctx2d(c);
-  for (const l of p.map.layers) {
+  for (const l of map.layers) {
     if (!l.visible && !includeHidden) continue;
     g.globalAlpha = l.opacity;
     for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
-      const t = l.data[y * p.map.w + x];
+      const t = l.data[y * map.w + x];
       if (t !== EMPTY) sheet.draw(g, t, (x - r.x0) * tw * scale, (y - r.y0) * th * scale, tw * scale, th * scale);
     }
   }

@@ -4,9 +4,10 @@
 // Pixel Art compositing, starter tiles, atlas packing, Tiled + KDL exports, project file round trip, undo.
 import * as M from '../js/model.js';
 import { sliceImage, gridFor, guessTileSize, spriteToImage, compositeSpriteFrame, placeSlice } from '../js/slice.js';
-import { starterTiles } from '../js/starter.js';
+import { starterTiles, addStarterContent } from '../js/starter.js';
 import { tiledMap, tiledTileset, kdlTilemapData, kdlTilesetData, packNames, slug, tiledGid } from '../js/formats.js';
 import * as T from '../js/terrain.js';
+import * as G from '../js/godot.js';
 import { History } from '../js/history.js';
 import fs from 'node:fs';
 
@@ -479,6 +480,175 @@ test('project file round trip keeps anim, props, terrains and flags', () => {
   const q = M.projectFromFile(JSON.parse(JSON.stringify(M.projectToFile(p, '0.8.0'))));
   eq(q.tiles[0].anim, p.tiles[0].anim); eq(q.tiles[1].props, { k: 'v' });
   eq(q.terrains[0].masks[255], p.terrains[0].masks[255]); eq(q.map.layers[0].data[3], M.withFlags(4, 6));
+});
+
+/* ---------- Phase 3: levels ---------- */
+test('levels: add, duplicate, move, remove; p.map follows the open level', () => {
+  const p = proj(4, 3);
+  eq([p.levels.length, p.map === p.levels[0], p.map.name], [1, true, 'Level 1']);
+  p.map.layers[0].data[0] = 2;
+  const l2 = M.addLevel(p, 'Cave', 6, 2);
+  eq([p.level, p.map === l2, l2.w, l2.layers.length, l2.layers[0].data[0]], [1, true, 6, 1, -1]);
+  const d = M.duplicateLevel(p, 0);
+  eq([p.levels.map(m => m.name), p.map === d, d.layers[0].data[0]], [['Level 1', 'Level 1 copy', 'Cave'], true, 2]);
+  d.layers[0].data[0] = 3; eq(p.levels[0].layers[0].data[0], 2, 'copy is independent');
+  M.moveLevel(p, 2, 0); eq([p.levels[0].name, p.map === d], ['Cave', true]);
+  M.removeLevel(p, 1); eq([p.levels.length, p.map === d], [2, true]);
+  M.removeLevel(p, 0); eq(M.removeLevel(p, 0), null, 'never the last level');
+});
+test('tile removal remaps every level, usage counts every level', () => {
+  const p = proj(2, 1); M.addLevel(p, 'B', 2, 1);
+  p.levels[0].layers[0].data.set([3, -1]); p.levels[1].layers[0].data.set([1, 3]);
+  eq(Array.from(M.tileUsage(p)), [0, 1, 0, 2]);
+  M.removeTiles(p, [0]);
+  eq([Array.from(p.levels[0].layers[0].data), Array.from(p.levels[1].layers[0].data)], [[2, -1], [0, 2]]);
+});
+test('old single-map projects and files load as one level', () => {
+  const p = proj(3, 1); p.map.layers[0].data.set([0, 1, 2]);
+  const old = { ...M.cloneProject(p), levels: undefined, map: { w: 3, h: 1, layers: [{ name: 'G', data: Int32Array.from([0, 1, 2]) }] } };
+  const q = M.normalizeProject(old);
+  eq([q.levels.length, q.map.name, Array.from(q.map.layers[0].data)], [1, 'Level 1', [0, 1, 2]]);
+  const file = JSON.parse(JSON.stringify(M.projectToFile(p, '0.8.0')));
+  file.data.map = { w: file.data.levels[0].w, h: 1, layers: file.data.levels[0].layers }; delete file.data.levels;
+  eq(Array.from(M.projectFromFile(file).map.layers[0].data), [0, 1, 2]);
+});
+test('project file keeps levels, the open level and objects', () => {
+  const p = proj(2, 2); M.addLevel(p, 'Boss', 3, 3);
+  M.addObject(p.map, { type: 'sign', x: 8, y: 4, props: { text: 'Hi' } });
+  M.setLevel(p, 1);
+  const q = M.projectFromFile(JSON.parse(JSON.stringify(M.projectToFile(p, '0.9.0'))));
+  eq([q.levels.length, q.level, q.map.name, q.map.objects[0].props.text, q.levels[0].objects.length], [2, 1, 'Boss', 'Hi', 0]);
+});
+
+/* ---------- Phase 3: objects ---------- */
+test('objects: ids, preset props, hit testing, removal, resize shifts them', () => {
+  const p = proj(4, 4);
+  const a = M.addObject(p.map, { type: 'spawn', x: 8, y: 8 });
+  const b = M.addObject(p.map, { type: 'area', x: 0, y: 0, w: 4, h: 4 });
+  const s = M.addObject(p.map, { type: 'sign', x: 3, y: 3 });
+  eq([a.id, b.id, s.id, s.props], [1, 2, 3, { text: '' }]);
+  ok(M.isPoint(a) && !M.isPoint(b));
+  eq(M.objectAt(p.map, 9, 9).id, 1, 'near the point'); eq(M.objectAt(p.map, 1, 1, 0).id, 2, 'inside the area');
+  eq(M.objectAt(p.map, 3, 3).id, 3, 'topmost wins'); eq(M.objectAt(p.map, 7.5, 0, 0), null);
+  M.removeObject(p.map, 3); eq(p.map.objects.length, 2);
+  M.resizeMap(p, 6, 6, 8); eq([a.x, a.y], [8 + 2 * 2, 8 + 2 * 2], 'shifted with the bottom-right anchor (2 tiles of 2 px)');
+  eq(M.objectStyle('spawn').icon, '🟢'); eq(M.objectStyle('custom').label, 'custom');
+});
+test('objects are normalised (bad props dropped, ids kept unique)', () => {
+  const p = proj(2, 2);
+  p.map.objects = [{ id: 5, type: 'enemy', x: '3', y: 1.6, props: { hp: 3, 'bad key': 1 } }, { type: 'item' }];
+  const q = M.normalizeProject(M.cloneProject(p));
+  eq(q.map.objects.map(o => [o.id, o.x, o.y, o.props || null]), [[5, 3, 2, { hp: 3 }], [6, 0, 0, null]]);
+  eq(q.map.nextObjectId, 7);
+});
+test('exports carry objects (Tiled object layer, KDL) and level files get level names', () => {
+  const p = proj(2, 2); p.name = 'World';
+  M.addObject(p.map, { type: 'spawn', name: 'start', x: 1, y: 2 });
+  M.addObject(p.map, { type: 'area', x: 0, y: 0, w: 4, h: 2, props: { trigger: 'boss' } });
+  const t = tiledMap(p), og = t.layers[t.layers.length - 1];
+  eq([og.type, og.objects.length, og.objects[0].point, og.objects[0].name, og.objects[1].width], ['objectgroup', 2, true, 'start', 4]);
+  eq(og.objects[1].properties, [{ name: 'trigger', type: 'string', value: 'boss' }]);
+  eq(t.nextobjectid, 3);
+  const k = kdlTilemapData(p);
+  eq([k.level, k.objects[1].properties.trigger, k.objects[0].w], ['Level 1', 'boss', 0]);
+  eq(packNames(p).tmj, 'world.tmj', 'one level: no suffix');
+  M.addLevel(p, 'Level 1');
+  eq([packNames(p, p.levels[0]).tmj, packNames(p, p.levels[1]).tmj, packNames(p).tsj], ['world-level-1.tmj', 'world-level-1-2.tmj', 'world-tileset.tsj']);
+});
+
+/* ---------- Phase 3: terrain transitions ---------- */
+function transitionProject() {
+  const p = proj(5, 5, 0);
+  const grass = T.newTerrain('Grass', 'blob'), sand = T.newTerrain('Sand', 'blob', grass.id);
+  for (const tr of [grass, sand]) for (const m of T.BLOB_MASKS) { tr.masks[m] = [p.tiles.length]; p.tiles.push(M.newTile(2, 2, solid(2, 2, p.tiles.length % 250, tr === grass ? 0 : 1, 9))); }
+  p.terrains.push(grass, sand);
+  return { p, grass, sand, L: p.map.layers[0] };
+}
+test('sand on grass: grass stays full around sand, sand edges face grass, erase puts grass back', () => {
+  const { p, grass, sand, L } = transitionProject();
+  const all = []; for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) all.push([x, y]);
+  T.paintTerrain(M.changes(p.map, L), p.map, L, grass, all, false, p.terrains);
+  T.paintTerrain(M.changes(p.map, L), p.map, L, sand, [[2, 2]], false, p.terrains);
+  const at = (x, y) => L.data[y * 5 + x];
+  eq(at(2, 2), sand.masks[0][0], 'lonely sand cell uses sand mask 0');
+  eq(at(2, 1), grass.masks[255][0], 'grass above sand is still full (sand counts as grass for grass)');
+  eq(at(1, 1), grass.masks[255][0]);
+  T.paintTerrain(M.changes(p.map, L), p.map, L, sand, [[3, 2]], false, p.terrains);
+  eq([at(2, 2), at(3, 2)], [sand.masks[T.E][0], sand.masks[T.W][0]], 'two sand cells join');
+  T.paintTerrain(M.changes(p.map, L), p.map, L, sand, [[2, 2]], true, p.terrains);
+  eq([at(2, 2), at(3, 2)], [grass.masks[255][0], sand.masks[0][0]], 'erased sand becomes grass; neighbour re-fits');
+  const ts = tiledTileset(p);
+  eq(ts.wangsets[1].colors.map(c => c.name), ['Sand', 'Grass']);
+  eq(ts.wangsets[1].wangtiles[0].wangid, [2, 2, 2, 2, 2, 2, 2, 2], 'sand mask 0: grass all round');
+  eq(kdlTilesetData(p).terrains[1].base, 'Grass');
+});
+test('normalize drops a terrain base that does not exist', () => {
+  const { p } = transitionProject();
+  p.terrains[0].base = 'nope';
+  const q = M.normalizeProject(M.cloneProject(p));
+  eq([q.terrains[0].base, q.terrains[1].base], [null, q.terrains[0].id]);
+});
+test('starter content includes Sand on Grass', () => {
+  const p = M.createProject({ tileW: 8, tileH: 8 });
+  addStarterContent(p);
+  eq(p.terrains.map(t => t.name), ['Grass', 'Water', 'Sand']);
+  eq(p.terrains[2].base, p.terrains[0].id);
+  eq(p.tiles.length, 127);
+  const sandLone = p.tiles[p.terrains[2].masks[0][0]].px;
+  ok([...Array(64).keys()].every(i => sandLone[i * 4 + 3] === 255), 'transition tiles are fully opaque (grass under sand)');
+});
+
+/* ---------- Phase 3: Godot ---------- */
+test('Godot tile_map_data: header, cells, atlas coords, flip flags', () => {
+  const p = proj(3, 2); p.tileCols = 2;
+  p.map.layers[0].data.set([0, -1, 3, -1, M.withFlags(1, M.FLIP_H | M.FLIP_D), -1]);
+  const bytes = G.tileMapData(p, p.map.layers[0]);
+  eq(bytes.length, 2 + 3 * 12); eq([bytes[0], bytes[1]], [0, 0]);
+  eq(G.readTileMapData(bytes), [[0, 0, 0, 0, 0, 0], [2, 0, 0, 1, 1, 0], [1, 1, 0, 1, 0, G.GD_FLIP_H | G.GD_TRANSPOSE]]);
+});
+test('Godot TileSet: atlas, collision polygons, one-way, terrains, custom data', () => {
+  const { p } = terrainProject('sides');
+  p.name = 'Forest "One"'; p.tileCols = 4;
+  p.tiles[0].collision = 'solid'; p.tiles[1].collision = 'platform';
+  p.tiles[2].props = { damage: 2, label: 'spike' }; p.tiles[3].props = { damage: 1.5 };
+  const t = G.godotTileSet(p);
+  const has = line => ok(t.split('\n').includes(line), 'missing: ' + line);
+  has('[gd_resource type="TileSet" load_steps=3 format=3]');
+  has('[ext_resource type="Texture2D" path="forest-one-tileset.png" id="1_tiles"]');
+  has('resource_name = "Forest \\"One\\""');
+  has('texture_region_size = Vector2i(2, 2)');
+  has('0:0/0 = 0'); has('3:3/0 = 0'); ok(!t.includes('0:4/0 = 0'), 'no tile past the end');
+  has('0:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-1, -1, 1, -1, 1, 1, -1, 1)');
+  has('1:0/0/physics_layer_0/polygon_0/one_way = true');
+  has('3:3/0/terrain_set = 0'); has('3:3/0/terrain = 0'); has('3:3/0/terrains_peering_bit/left_side = 0');
+  ok(!t.includes('0:0/0/terrains_peering_bit'), 'mask 0 tile has no peering bits');
+  has('terrain_set_0/mode = 2'); has('terrain_set_0/terrain_0/name = "G"');
+  has('custom_data_layer_0/name = "damage"'); has('custom_data_layer_0/type = 3'); has('custom_data_layer_1/type = 4');
+  has('2:0/0/custom_data_0 = 2.0'); has('3:0/0/custom_data_0 = 1.5'); has('2:0/0/custom_data_1 = "spike"');
+  has('sources/0 = SubResource("TileSetAtlasSource_main")');
+  ok(t.indexOf('/terrain_set = ') < t.indexOf('/terrain = 0'), 'terrain_set comes before terrain');
+});
+test('Godot scene: TileMapLayer per layer, hidden/opacity, objects as Marker2D / Area2D', () => {
+  const p = proj(2, 1); p.name = 'W';
+  M.addLayer(p, 'Ground'); p.map.layers[1].visible = false; p.map.layers[0].opacity = 0.5;
+  p.map.layers[0].data.set([1, -1]);
+  M.addObject(p.map, { type: 'spawn', name: 'start', x: 4, y: 6 });
+  M.addObject(p.map, { type: 'area', name: 'start', x: 0, y: 0, w: 4, h: 2, props: { ratio: 0.5, "on.enter": 'boss' } });
+  const sc = G.godotScene(p);
+  const lines = sc.split('\n'), has = l => ok(lines.includes(l), 'missing: ' + l);
+  has('[gd_scene load_steps=3 format=3]');
+  has('[ext_resource type="TileSet" path="w-tileset.tres" id="1_tileset"]');
+  has('[node name="Level_1" type="Node2D"]');
+  has('[node name="Ground" type="TileMapLayer" parent="."]'); has('[node name="Ground2" type="TileMapLayer" parent="."]');
+  has('visible = false'); has('modulate = Color(1, 1, 1, 0.5)');
+  has('tile_map_data = PackedByteArray(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)');
+  has('[node name="start" type="Marker2D" parent="Objects"]'); has('position = Vector2(4, 6)'); has('metadata/type = "spawn"');
+  has('[node name="start2" type="Area2D" parent="Objects"]'); has('position = Vector2(2, 1)');
+  has('[sub_resource type="RectangleShape2D" id="RectangleShape2D_2"]'); has('size = Vector2(4, 2)');
+  has('[node name="CollisionShape2D" type="CollisionShape2D" parent="Objects/start2"]');
+  has('metadata/ratio = 0.5'); has('metadata/on_enter = "boss"');
+  eq(G.gdValue('a"b\\c\nd'), '"a\\"b\\\\c\\nd"'); eq(G.gdValue(3, 'float'), '3.0'); eq(G.gdValue(true), 'true');
+  const nm = G.nodeNamer(); eq([nm('a.b:c'), nm('A.b:c'), nm(''), nm('', 'X')], ['abc', 'Abc2', 'Node', 'X']);
 });
 
 /* ---------- offline list ---------- */

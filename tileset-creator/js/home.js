@@ -47,7 +47,7 @@ function projectCard(m, open, refresh) {
     h('button', { class: 'pc-open', onclick: () => open(m.id), 'aria-label': `Open ${m.name}` },
       m.thumb ? h('img', { src: m.thumb, alt: '' }) : h('span', { class: 'pico' }, '🗺️'),
       h('span', { class: 'pc-name' }, m.name),
-      h('small', {}, `${m.mapW}×${m.mapH} · ${m.tiles} tiles · ${new Date(m.modified).toLocaleDateString()}`)),
+      h('small', {}, `${m.levels > 1 ? `${m.levels} levels` : `${m.mapW}×${m.mapH}`} · ${m.tiles} tiles · ${new Date(m.modified).toLocaleDateString()}`)),
     h('button', { class: 'icon-btn pc-more', 'aria-label': `Options for ${m.name}`, onclick: () => menuSheet(m.name, [
       { icon: '📂', label: 'Open', action: () => open(m.id) },
       { icon: '✏️', label: 'Rename', action: async () => {
@@ -86,7 +86,7 @@ function newMap(open) {
     h('p', { class: 'hint' }, 'If you import tiles next, their size can still be changed in the import step.'),
     h('h3', {}, 'Map size (tiles)'), mapSeg,
     h('details', { class: 'adv' }, h('summary', {}, 'Custom map size'), row('Width × height', h('span', { class: 'pair' }, mwF, '×', mhF))),
-    row('Start with starter tiles', toggle(starter, v => { starter = v; }), '12 simple tiles plus Grass and Water terrains to try things out. Off: import your own next'),
+    row('Start with starter tiles', toggle(starter, v => { starter = v; }), '12 simple tiles plus Grass, Water and Sand-on-grass terrains to try things out. Off: import your own next'),
     h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => s.close() }, 'Cancel'),
       h('button', { class: 'btn', onclick: async () => {
         const p = createProject({ name: name.trim() || 'My map', tileW: tw, tileH: th, mapW: mw, mapH: mh });

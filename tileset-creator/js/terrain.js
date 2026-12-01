@@ -5,8 +5,12 @@
 //  - 'blob'  (47 tiles): sides and corners. Bits N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128; a corner
 //    only counts when both sides next to it are also terrain (otherwise it can't be seen), which
 //    leaves 47 different tiles.
-// A terrain is { id, name, kind, masks: { [mask]: [tile, …variants] } }. Cells off the map count as
-// terrain, so a ground layer runs cleanly to the map edge.
+// A terrain is { id, name, kind, masks: { [mask]: [tile, …variants] }, base }. Cells off the map count
+// as terrain, so a ground layer runs cleanly to the map edge.
+//
+// Transitions: a terrain can sit on another (`base`: e.g. Sand on Grass). Its edge tiles show the base
+// in their open parts, erasing it puts the base back, and for the base's own edges a cell of a terrain
+// sitting on it counts as the base, so grass never draws an edge against sand.
 import { EMPTY, inMap, tileOf, uid } from './model.js';
 
 export const N = 1, NE = 2, E = 4, SE = 8, S = 16, SW = 32, W = 64, NW = 128;
@@ -25,8 +29,8 @@ export const SIDE_MASKS = [...Array(16).keys()];
 export const masksFor = kind => (kind === 'sides' ? SIDE_MASKS : BLOB_MASKS);
 export const FULL = kind => (kind === 'sides' ? 15 : 255);
 
-export function newTerrain(name = 'Terrain', kind = 'blob') {
-  return { id: uid(), name: String(name).slice(0, 40), kind: kind === 'sides' ? 'sides' : 'blob', masks: {} };
+export function newTerrain(name = 'Terrain', kind = 'blob', base = null) {
+  return { id: uid(), name: String(name).slice(0, 40), kind: kind === 'sides' ? 'sides' : 'blob', masks: {}, base };
 }
 
 export function members(tr) {
@@ -78,31 +82,52 @@ export function tileFor(tr, mask, x = 0, y = 0) {
 const popcount = m => { let c = 0; while (m) { c += m & 1; m >>= 1; } return c; };
 
 /**
- * Paint (or erase) terrain at `cells` ([[x, y], …]) on a layer, then fix up every touched cell and
- * its neighbours. Erase only removes cells that belong to this terrain. Returns the changed indexes.
+ * Helpers for a group of terrains: which terrain owns a tile, and the "counts as" test used for each
+ * terrain's masks (its own tiles, plus tiles of any terrain sitting on it, directly or further up).
  */
-export function paintTerrain(ch, map, layer, tr, cells, erase = false) {
-  const set = members(tr);
-  if (!set.size) return [];
-  const isMember = v => v >= 0 && set.has(tileOf(v));
-  const full = tileFor(tr, FULL(tr.kind));
+export function terrainIndex(all) {
+  const owner = new Map();
+  for (const tr of all) for (const t of members(tr)) if (!owner.has(t)) owner.set(t, tr);
+  const byId = new Map(all.map(t => [t.id, t]));
+  const sitsOn = (tr, base) => { for (let t = tr, n = 0; t && n < 8; t = byId.get(t.base), n++) if (t === base) return true; return false; };
+  const ownerOf = v => (v >= 0 ? owner.get(tileOf(v)) || null : null);
+  const countsAs = tr => v => { const o = ownerOf(v); return !!o && sitsOn(o, tr); };
+  return { ownerOf, countsAs, byId };
+}
+
+/**
+ * Paint (or erase) terrain at `cells` ([[x, y], …]) on a layer, then fix up every touched cell and
+ * its neighbours (whatever terrain they belong to). Erase only removes cells of this terrain and puts
+ * its base back if it has one. `all` = every terrain in the project. Returns the changed indexes.
+ */
+export function paintTerrain(ch, map, layer, tr, cells, erase = false, all = [tr]) {
+  if (!all.includes(tr)) all = [...all, tr];
+  if (!members(tr).size) return [];
+  const ix = terrainIndex(all);
+  const own = v => ix.ownerOf(v) === tr;
+  const base = tr.base ? ix.byId.get(tr.base) : null;
   const touched = new Set();
   for (const [x, y] of cells) {
     if (!inMap(map, x, y)) continue;
     const i = y * map.w + x;
-    if (erase) { if (isMember(layer.data[i])) { ch.set(x, y, EMPTY); touched.add(i); } }
-    else { if (!isMember(layer.data[i])) ch.set(x, y, full); touched.add(i); }
+    if (erase) {
+      if (own(layer.data[i])) { ch.set(x, y, base && members(base).size ? tileFor(base, FULL(base.kind), x, y) : EMPTY); touched.add(i); }
+    } else { if (!own(layer.data[i])) ch.set(x, y, tileFor(tr, FULL(tr.kind), x, y)); touched.add(i); }
   }
   const fix = new Set();
   for (const i of touched) {
     const x = i % map.w, y = (i - x) / map.w;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (inMap(map, x + dx, y + dy)) fix.add((y + dy) * map.w + x + dx);
   }
+  // Re-fit with the masks computed from the state before this pass changes anything else.
+  const updates = [];
   for (const i of fix) {
-    if (!isMember(layer.data[i])) continue;
+    const o = ix.ownerOf(layer.data[i]);
+    if (!o) continue;
     const x = i % map.w, y = (i - x) / map.w;
-    ch.set(x, y, tileFor(tr, maskAt(map, layer, x, y, tr.kind, isMember), x, y));
+    updates.push([x, y, tileFor(o, maskAt(map, layer, x, y, o.kind, ix.countsAs(o)), x, y)]);
   }
+  for (const [x, y, t] of updates) ch.set(x, y, t);
   return [...fix];
 }
 
@@ -133,6 +158,7 @@ export function drawTerrainTile(tw, th, mask, kind, style, seed) {
     : { n: mask & N, e: mask & E, s: mask & S, w: mask & W, ne: mask & NE, se: mask & SE, sw: mask & SW, nw: mask & NW };
   if (kind === 'sides') { has.ne = has.n && has.e; has.se = has.s && has.e; has.sw = has.s && has.w; has.nw = has.n && has.w; }
   const m = Math.max(1, Math.round(tw / 8)), b = Math.max(1, Math.round(tw / 16));
+  const under = style.under; // transition terrains: the base shows through instead of transparency
   const inside = (x, y) => {
     if (!has.n && y < m) return false;
     if (!has.s && y >= th - m) return false;
@@ -152,7 +178,11 @@ export function drawTerrainTile(tw, th, mask, kind, style, seed) {
     return true;
   };
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
-    if (!inside(x, y)) continue;
+    if (!inside(x, y)) {
+      if (under) { const c = r() < 0.12 ? under.light : under.fill[Math.floor(r() * under.fill.length)]; const [R, G, B] = hex(c), o = (y * tw + x) * 4; px[o] = R; px[o + 1] = G; px[o + 2] = B; px[o + 3] = 255; }
+      else r(); // keep the random sequence the same either way
+      continue;
+    }
     let near = false;
     for (let dy = -b; dy <= b && !near; dy++) for (let dx = -b; dx <= b && !near; dx++) {
       const nx = x + dx, ny = y + dy;
@@ -170,9 +200,12 @@ export function drawTerrainTile(tw, th, mask, kind, style, seed) {
   return px;
 }
 
+const GRASS = { fill: ['#3f9a3a', '#47a83f', '#3a8f36'], light: '#6fcf4f' };
 export const STARTER_TERRAINS = [
-  { name: 'Grass', kind: 'blob', style: { fill: ['#3f9a3a', '#47a83f', '#3a8f36'], light: '#6fcf4f', edge: '#235c25', edgeTop: '#8be06a' } },
+  { name: 'Grass', kind: 'blob', style: { ...GRASS, edge: '#235c25', edgeTop: '#8be06a' } },
   { name: 'Water', kind: 'sides', style: { fill: ['#2f7fd1', '#2a74c2'], light: '#8fd3ff', edge: '#e8f6ff' } },
+  // A transition: sand paths on grass (the open parts of each tile show grass).
+  { name: 'Sand', kind: 'blob', base: 'Grass', style: { fill: ['#e8cf86', '#e0c57a'], light: '#fff0b3', edge: '#b8954f', under: GRASS } },
 ];
 
 /** Tiles for a starter terrain, in slot order: [{ mask, px }]. */

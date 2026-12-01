@@ -1,5 +1,26 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 9 – 1 Dec 2026 (v0.9.0) – Tileset Creator Phase 3 (objects, levels, transitions, Godot) – complete
+**Done**
+- **Levels**: `p.levels` + `p.level`, `p.map` always the open level (re-linked by `normalizeProject`; old single-`map` projects and 0.7/0.8 project files load as one level). Add / duplicate / rename / reorder / delete in the Levels sheet (tap the map name, or ☰ → Levels). Tile usage and tile removal/reordering cover every level; structural undo snapshots every level; undo history is cleared on a level switch (honest limit, said in the UI).
+- **Objects** (`map.objects`, map pixels): 📍 Objects tool (key O), type chips Spawn / Enemy / Item / Door / Sign (gets a `text` property) / Area, 🧲 snap (points to cell centres, boxes to the grid). Tap = point (box types: one-tile box), drag = box, drag an object to move, white corner to resize, tap the selected one again or ✏️ to edit name, built-in or custom type, x/y/w/h and typed properties; Delete/Del; own cheap undo entries. Drawn as coloured dots with icons / tinted boxes; labels only when zoomed in or selected (they overlapped on phones). Resize Map shifts objects with the anchor. ☰ → Show objects.
+- **Terrain transitions**: `terrain.base` ("Sits on" in the terrain editor, no loops offered). `paintTerrain(..., all)` now re-fits every touched neighbour with its own terrain, a terrain sitting on another counts as that terrain for the other's masks, erasing puts the base back. New starter **Sand** (on Grass) drawn with grass in the open parts. Tiled wangsets give transitions a second colour.
+- **Godot 4 export** (`js/godot.js`): `godotTileSet` (atlas, physics polygons, one_way, terrain sets/peering bits, custom data layers) and `godotScene` (TileMapLayer per layer with `tile_map_data` bytes, visible/modulate, Objects with Marker2D / Area2D + RectangleShape2D, metadata, safe unique node names). In the game pack under `godot/` and as its own Export button.
+- **Exports**: Tiled object layer (`objectgroup`, points, typed properties, nextobjectid); KDL tilemap `level` + `objects`; per-level file names (`<project>-<level>.*`) when there is more than one level (one level keeps the old names).
+- Tests: unit 67/67 (levels, legacy loading, objects, transitions, Godot bytes/tres/tscn); `e2e.cjs` 18/18, `e2e-phase2.cjs` 15/15 (updated for 127 starter tiles / Sand), new `e2e-phase3.cjs` 12/12. Audio Lab and Pixel Art suites still pass.
+
+**Stubs / known limits (be honest)**
+- **The Godot files have not been opened in Godot.** Downloading and running the Godot binary here was blocked by the session's permission rules, so they are written from Godot's documented text formats and checked by unit/e2e tests (including decoding `tile_map_data`). Please open the export in Godot 4.3+ and report anything it complains about. Needs 4.3+ (TileMapLayer).
+- Godot export leaves out tile animations and terrain transitions (the Sand terrain still works as its own terrain set).
+- One object list per level (no multiple object layers); objects can't be rotated; no object templates yet.
+- Undo history resets on level switch.
+- Not yet tested on a real phone/tablet (objects dragging and the 7-tool toolbar especially).
+
+**Next (ideas, not promised)**
+- Verify the Godot export in Godot itself and fix whatever it flags; tile animations for Godot (re-pack frames side by side).
+- Object templates (an "enemy" with default properties), polygon areas, multiple object layers.
+- Send maps to the Storyboard tool when it exists; hub news post for Tileset Creator.
+
 ## Session 8 – 1 Dec 2026 (v0.8.0) – Tileset Creator Phase 2 (smarter painting)
 **Done**
 - **Flip / rotate**: cells now hold `tile | flags << 24` (H=1, V=2, D=4, Tiled's order: D first). `model.js` composes orientations by applying them to a 2×2 test image (no hand tables), and works out the 8 canvas transforms the same way (`FLAG_MATRIX`); `transformStamp` turns whole stamps; rotation is only offered for square tiles. Keys X / Y / Z, buttons ⇋ ⇵ ⟳ in the new tool-options strip. Every place that reads a cell (usage, collision, remapping, normalise, exports, render) goes through `tileOf` / `flagsOf`.

@@ -5,7 +5,7 @@
 //         three-finger tap = redo.
 // Mouse:  left = tool · right or middle drag (or Space + drag) = pan · wheel = zoom.
 import { CHUNK, ctx2d } from './render.js';
-import { collisionGrid, tileOf, animFrame } from './model.js';
+import { collisionGrid, tileOf, animFrame, objectStyle, isPoint } from './model.js';
 
 const MIN_ZOOM = 0.1, MAX_ZOOM = 64;
 
@@ -103,7 +103,7 @@ export class MapView {
   toCell(sx, sy) {
     const p = this.o.getProject();
     const mx = (sx - this.ox) / this.zoom, my = (sy - this.oy) / this.zoom;
-    return { x: Math.floor(mx / p.tileW), y: Math.floor(my / p.tileH) };
+    return { x: Math.floor(mx / p.tileW), y: Math.floor(my / p.tileH), px: mx, py: my }; // px/py: map pixels (objects)
   }
   local(e) { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 
@@ -215,6 +215,7 @@ export class MapView {
       for (let y = gy0; y <= gy1; y++) { const Y = Math.round((this.oy + y * th * z) * dpr) / dpr + 0.5 / dpr; g.moveTo(Math.max(this.ox, 0), Y); g.lineTo(Math.min(this.ox + mw, this.cssW), Y); }
       g.stroke();
     }
+    if (st.showObjects !== false) this.drawObjects(g, p);
     // Map border.
     g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1;
     g.strokeRect(Math.round(this.ox) - 0.5, Math.round(this.oy) - 0.5, Math.round(mw) + 1, Math.round(mh) + 1);
@@ -266,12 +267,51 @@ export class MapView {
     }
     // Hover ghost (mouse/pen hover, not touch).
     const hv = this.hover, st = this.o.state;
-    if (!hv || this.mode || st.tool === 'select') return;
+    if (!hv || this.mode || st.tool === 'select' || st.tool === 'objects') return;
     const sz = st.tool === 'brush' && st.stamp ? st.stamp : { w: 1, h: 1 };
     if (st.tool === 'brush' && st.stamp) this.drawStamp(g, p, st.stamp, hv.x, hv.y, hv.x + sz.w - 1, hv.y + sz.h - 1, 0.55);
     const r = cellRect(hv.x, hv.y, hv.x + sz.w - 1, hv.y + sz.h - 1);
     g.strokeStyle = st.tool === 'erase' ? '#ff6b7f' : '#ffffff'; g.lineWidth = 1.5;
     g.strokeRect(r[0] + 0.75, r[1] + 0.75, r[2] - 1.5, r[3] - 1.5);
+  }
+
+  /** Objects: points as a dot with their icon, areas as a tinted box; labels when zoomed in enough. */
+  drawObjects(g, p) {
+    const st = this.o.state, z = this.zoom, list = p.map.objects || [];
+    if (!list.length) return;
+    const drag = this.preview && this.preview.kind === 'object' ? this.preview : null;
+    g.save();
+    g.font = '600 11px system-ui, sans-serif'; g.textBaseline = 'middle';
+    const labels = []; // drawn last, so a dot never covers a name
+    for (const o0 of list) {
+      const o = drag && drag.id === o0.id ? { ...o0, x: drag.x, y: drag.y, w: drag.w ?? o0.w, h: drag.h ?? o0.h } : o0;
+      const s = objectStyle(o.type), X = this.ox + o.x * z, Y = this.oy + o.y * z, sel = st.object === o.id;
+      if (isPoint(o)) {
+        const r = Math.max(7, Math.min(14, p.tileW * z * 0.35));
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(X, Y, r + 2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = s.color; g.beginPath(); g.arc(X, Y, r, 0, Math.PI * 2); g.fill();
+        if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(X, Y, r + 4, 0, Math.PI * 2); g.stroke(); }
+        g.font = `${Math.round(r * 1.2)}px system-ui, sans-serif`; g.textAlign = 'center';
+        g.fillText(s.icon, X, Y + 1);
+        g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'left';
+        if (o.name && (sel || z * p.tileW >= 40)) labels.push([o.name, X + r + 4, Y]);
+      } else {
+        const W = o.w * z, H = o.h * z;
+        g.fillStyle = s.color + '33'; g.fillRect(X, Y, W, H);
+        g.strokeStyle = sel ? '#fff' : s.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash(sel ? [] : [5, 3]);
+        g.strokeRect(X + 0.75, Y + 0.75, W - 1.5, H - 1.5); g.setLineDash([]);
+        if (sel || z * p.tileW >= 24) labels.push([`${s.icon} ${o.name || s.label}`, X + 4, Y + 10]);
+        if (sel) { g.fillStyle = '#fff'; g.fillRect(X + W - 7, Y + H - 7, 10, 10); } // resize handle
+      }
+    }
+    g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'left';
+    for (const [t, x, y] of labels) this.tag(g, t, x, y);
+    g.restore();
+  }
+  tag(g, text, x, y) {
+    const w = g.measureText(text).width + 8;
+    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x, y - 8, w, 16);
+    g.fillStyle = '#fff'; g.fillText(text, x + 4, y);
   }
 
   /** Stamp pattern over a cell rectangle, semi-transparent. */

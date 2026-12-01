@@ -69,7 +69,8 @@ export function addStarterContent(p, { tiles = true, terrains = true } = {}) {
   if (terrains) {
     for (const def of STARTER_TERRAINS) {
       padRow();
-      const tr = newTerrain(def.name, def.kind);
+      const base = def.base ? p.terrains.find(t => t.name === def.base) : null;
+      const tr = newTerrain(def.name, def.kind, base ? base.id : null);
       for (const { mask, px } of starterTerrainTiles(def, p.tileW, p.tileH)) {
         const nt = newTile(p.tileW, p.tileH, px);
         nt.collision = def.name === 'Water' ? 'none' : 'solid';

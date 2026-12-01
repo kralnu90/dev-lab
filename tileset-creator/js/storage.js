@@ -36,7 +36,7 @@ function run(stores, mode, fn) {
 }
 
 export function metaOf(p, thumb) {
-  return { id: p.id, name: p.name, modified: p.modified, created: p.created, tileW: p.tileW, tileH: p.tileH, mapW: p.map.w, mapH: p.map.h, tiles: p.tiles.length, layers: p.map.layers.length, thumb: thumb || '' };
+  return { id: p.id, name: p.name, modified: p.modified, created: p.created, tileW: p.tileW, tileH: p.tileH, mapW: p.map.w, mapH: p.map.h, tiles: p.tiles.length, layers: p.map.layers.length, levels: p.levels.length, thumb: thumb || '' };
 }
 
 export async function listProjects() {

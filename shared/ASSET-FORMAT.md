@@ -210,7 +210,8 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
 }
 ```
 - `animation` and `properties` only appear on tiles that have them. An animated tile plays its frames wherever it is on the map.
-- `terrains` are autotile sets. `masks` maps a neighbour mask to one or more tiles (variants). For `sides`: N=1, E=2, S=4, W=8.
+- `terrains` are autotile sets; `base` (a terrain name) means it sits on that terrain (Sand on Grass): the open parts of its tiles show the base.
+  `masks` maps a neighbour mask to one or more tiles (variants). For `sides`: N=1, E=2, S=4, W=8.
   For `blob` (47 tiles): N=1, NE=2, E=4, SE=8, S=16, SW=32, W=64, NW=128, and a corner bit only counts when both sides next to it are set.
 
 ### `tilemap` (`<name>.tilemap.json`)
@@ -230,6 +231,9 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
 - `flags` (only when something is flipped or rotated): per cell, 1 = mirrored left-right, 2 = mirrored up-down, 4 = x/y swapped
   (applied first, like Tiled). Rotated 90° clockwise = 4 + 1, anticlockwise = 4 + 2, 180° = 1 + 2.
 - `collision.data` is worked out from every visible layer (solid beats platform). Platform = stand on it, jump through from below.
+- `level` is the level's name. A project with several levels exports one `tilemap` per level (`<name>-<level>.tilemap.json`), all sharing one `tileset`.
+- `objects` (map pixels): `[{ "id": 1, "name": "Start", "type": "spawn | enemy | item | door | sign | area | your own", "x": 40, "y": 56, "w": 0, "h": 0, "properties": { "text": "Hello" } }]`.
+  `x, y` is the top-left of a box, or the point itself when `w = h = 0`.
 - Tile `t` sits at column `t % columns`, row `floor(t / columns)` of the tileset image.
 - The same map is also exported as a Tiled map (`.tmj` + `.tsj`): there tile `t` is gid `t + 1` and `0` is empty;
   collision is a `collision` string property (and the tile `type`) on each solid/platform tile; flips use Tiled's gid bits
@@ -237,4 +241,14 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
 
 ### Project file (`.kdltiles`)
 
-Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, terrains, tiles: [{ px: base64 RGBA, collision, anim?, props? }], map: { w, h, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] } } }`. In memory and in this file a cell is the tile index in the low 24 bits with the flip flags (1/2/4) in bits 24-26.
+Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, terrains, tiles: [{ px: base64 RGBA, collision, anim?, props? }], level, levels: [{ name, w, h, objects, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] }] } }` (0.7/0.8 files with a single `map` still open). In memory and in this file a cell is the tile index in the low 24 bits with the flip flags (1/2/4) in bits 24-26.
+
+### Godot 4 export (`godot/` in the game pack, or Export → Godot 4)
+
+- `<name>-tileset.tres`: TileSet with one atlas source on `<name>-tileset.png`; solid tiles get a full-tile polygon on physics
+  layer 0 (platforms the same, `one_way`); one terrain set per terrain (mode 0 = corners and sides for 47-tile sets, 2 = sides
+  for 16); tile properties as custom data layers (bool/int/float/string; mixed types become string).
+- `<level>.tscn`: Node2D → one `TileMapLayer` per layer (Godot 4.3+, `tile_map_data`: uint16 format 0, then per cell 6 × uint16
+  x, y, source, atlas x, atlas y, alternative; flips as alternative flags 4096 H, 8192 V, 16384 transpose), plus `Objects`
+  with `Marker2D` (points) and `Area2D` + `RectangleShape2D` (boxes); type and properties as `metadata/…`.
+- Paths are relative, so keep the files together. Not exported to Godot (yet): tile animations and terrain transitions.

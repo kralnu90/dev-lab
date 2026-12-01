@@ -21,6 +21,7 @@ const TOOLS = [
   { id: 'rect', icon: '▭', label: 'Box', key: 'r', hint: 'Drag a box and fill it' },
   { id: 'select', icon: '⬚', label: 'Select', key: 's', alt: 'i', hint: 'Tap: pick up a tile. Drag: select an area to copy, cut, flip or move' },
   { id: 'terrain', icon: '🌿', label: 'Terrain', key: 't', hint: 'Paint a terrain: edges and corners pick themselves' },
+  { id: 'objects', icon: '📍', label: 'Objects', key: 'o', hint: 'Place spawn points, enemies, items, signs, doors and trigger areas' },
 ];
 const WIDE = '(min-width: 900px)';
 
@@ -33,6 +34,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
     random: false, line: false,
     selection: null, clipboard: null,
     terrain: p.terrains[0] ? p.terrains[0].id : null, terrainErase: false,
+    objType: 'spawn', object: null, showObjects: true, snap: settings.get('snap', true),
     recent: [],
   };
   function firstReal(from) { const i = p.tiles.findIndex((t, k) => k >= from && !M.isEmptyPixels(t.px)); return i < 0 ? 0 : i; }
@@ -46,7 +48,9 @@ export function openEditor(root, p, { onHome, version, settings }) {
   let saveTimer = 0, lastThumb = 0, thumbData = '', saving = null, destroyed = false, dirty = false;
 
   /* ---------- DOM ---------- */
-  const nameBtn = h('button', { class: 'proj-btn', title: 'Rename', onclick: rename }, h('span', { class: 'pname' }, p.name), h('span', { class: 'save-state', title: 'Saved' }, '✓'));
+  const levelLbl = h('small', { class: 'plevel' });
+  const nameBtn = h('button', { class: 'proj-btn', title: 'Levels and name', onclick: () => openLevels() }, h('span', { class: 'pnames' }, h('span', { class: 'pname' }, p.name), levelLbl), h('span', { class: 'save-state', title: 'Saved' }, '✓'));
+  const refreshName = () => { nameBtn.querySelector('.pname').textContent = p.name; levelLbl.textContent = p.levels.length > 1 ? `${p.map.name} (${p.level + 1}/${p.levels.length})` : ''; };
   const undoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Undo', title: 'Undo (Ctrl+Z)', disabled: true, onclick: () => undo() }, '↶');
   const redoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', disabled: true, onclick: () => redo() }, '↷');
   const top = h('header', { class: 'ts-top' },
@@ -175,6 +179,14 @@ export function openEditor(root, p, { onHome, version, settings }) {
         optBtn('⇵', 'Flip up-down', null, () => selFlip('v'), { 'aria-label': 'Flip selection up-down' }),
         optBtn('✕', 'Deselect (Esc)', null, deselect, { 'aria-label': 'Deselect' }));
       else items.push(h('span', { class: 'opt-hint' }, 'Tap: pick up a tile · Drag: select an area (then drag it to move)'));
+    } else if (t === 'objects') {
+      const o = selectedObject();
+      if (o) items.push(
+        optBtn('✏️ Edit', 'Name, type and properties (or tap it again)', null, () => openObject(o)),
+        optBtn('🗑', 'Delete object (Del)', null, deleteObject, { 'aria-label': 'Delete object' }),
+        optBtn('✕', 'Deselect', null, () => { st.object = null; refreshOpts(); view.requestDraw(); }, { 'aria-label': 'Deselect object' }));
+      items.push(...M.OBJECT_TYPES.map(ty => optBtn(`${ty.icon} ${ty.label}`, `New objects: ${ty.label}${ty.shape === 'rect' ? ' (drag a box)' : ' (tap; drag for a box)'}`, st.objType === ty.type, () => { st.objType = ty.type; refreshOpts(); })),
+        optBtn('🧲 Snap', 'Snap to the tile grid', st.snap, () => { st.snap = !st.snap; settings.set('snap', st.snap); refreshOpts(); }));
     } else if (t === 'terrain') {
       const tr = p.terrains.find(x => x.id === st.terrain);
       items.push(optBtn(tr ? '🌿 ' + tr.name : '🌿 Choose…', 'Choose or set up terrains', null, () => openTerrains(ctx)),
@@ -186,6 +198,8 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function setTool(id) {
     if (stroke) onCancel();
     if (id !== 'select' && st.selection) { st.selection = null; }
+    if (id !== 'objects') st.object = null;
+    else st.showObjects = true;
     st.tool = id;
     toolBtns.forEach(b => b.classList.toggle('on', b.dataset.tool === id));
     view.preview = null; view.requestDraw();
@@ -222,6 +236,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function onDown(c, e) {
     stroke = null;
     const tool = st.tool;
+    if (tool === 'objects') { objectDown(c); return; }
     if (tool === 'select') {
       if (inSel(c)) {
         const L = layerReady(); if (!L) return;
@@ -287,13 +302,14 @@ export function openEditor(root, p, { onHome, version, settings }) {
   }
   function terrainAt(c) {
     const s = stroke;
-    const idx = paintTerrain(s.ch, p.map, s.layer, s.tr, M.lineCells(s.last.x, s.last.y, c.x, c.y), st.terrainErase);
+    const idx = paintTerrain(s.ch, p.map, s.layer, s.tr, M.lineCells(s.last.x, s.last.y, c.x, c.y), st.terrainErase, p.terrains);
     touched(s.layer, idx);
     s.last = c;
     view.requestDraw();
   }
   function onMove(c) {
     const s = stroke; if (!s) return;
+    if (s.kind === 'obj') { objectMove(c); return; }
     const moved = c.x !== s.last?.x || c.y !== s.last?.y;
     if (s.kind === 'brush' || s.kind === 'erase') { if (moved) paintAt(c); }
     else if (s.kind === 'terrain') { if (moved) terrainAt(c); }
@@ -311,6 +327,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function onUp(c) {
     const s = stroke; stroke = null;
     if (!s) return;
+    if (s.kind === 'obj') { objectUp(c, s); return; }
     if (s.kind === 'select') {
       const pv = view.preview; view.preview = null;
       if (s.start.x === c.x && s.start.y === c.y) { pickFrom(c); return; }
@@ -363,6 +380,177 @@ export function openEditor(root, p, { onHome, version, settings }) {
     setTool('brush');
   }
 
+  /* ---------- objects ---------- */
+  const selectedObject = () => (st.object ? p.map.objects.find(o => o.id === st.object) || null : null);
+  const snapPx = (v, size) => (st.snap ? Math.round(v / size) * size : Math.round(v));
+  function objectDown(c) {
+    const tapR = Math.max(6, 14 / view.zoom);
+    const sel = selectedObject();
+    // the resize handle of the selected box
+    if (sel && !M.isPoint(sel) && Math.abs(c.px - (sel.x + sel.w)) <= tapR && Math.abs(c.py - (sel.y + sel.h)) <= tapR) {
+      stroke = { kind: 'obj', mode: 'resize', o: sel, start: c };
+      view.preview = { kind: 'object', id: sel.id, x: sel.x, y: sel.y, w: sel.w, h: sel.h };
+      return;
+    }
+    const hit = M.objectAt(p.map, c.px, c.py, tapR);
+    if (hit) {
+      const again = st.object === hit.id;
+      st.object = hit.id; refreshOpts();
+      stroke = { kind: 'obj', mode: 'move', o: hit, start: c, again };
+      view.preview = { kind: 'object', id: hit.id, x: hit.x, y: hit.y };
+      view.requestDraw();
+      return;
+    }
+    st.object = null; refreshOpts();
+    stroke = { kind: 'obj', mode: 'new', start: c };
+    view.preview = { kind: 'rect', x0: c.x, y0: c.y, x1: c.x, y1: c.y, color: M.objectStyle(st.objType).color };
+    view.requestDraw();
+  }
+  function objectMove(c) {
+    const s = stroke, pv = view.preview;
+    if (s.mode === 'move') {
+      const dx = c.px - s.start.px, dy = c.py - s.start.py;
+      if (Math.hypot(dx, dy) * view.zoom > 4) s.moved = true;
+      const pt = M.isPoint(s.o);
+      pv.x = pt && st.snap ? snapPx(s.o.x + dx - p.tileW / 2, p.tileW) + p.tileW / 2 : snapPx(s.o.x + dx, p.tileW);
+      pv.y = pt && st.snap ? snapPx(s.o.y + dy - p.tileH / 2, p.tileH) + p.tileH / 2 : snapPx(s.o.y + dy, p.tileH);
+    } else if (s.mode === 'resize') {
+      pv.w = Math.max(st.snap ? p.tileW : 2, snapPx(s.o.w + c.px - s.start.px, p.tileW));
+      pv.h = Math.max(st.snap ? p.tileH : 2, snapPx(s.o.h + c.py - s.start.py, p.tileH));
+    } else {
+      pv.x1 = Math.max(0, Math.min(p.map.w - 1, c.x)); pv.y1 = Math.max(0, Math.min(p.map.h - 1, c.y));
+    }
+    view.requestDraw();
+  }
+  function objectUp(c, s) {
+    const pv = view.preview; view.preview = null;
+    if (s.mode === 'move') {
+      if (!s.moved) { if (s.again) openObject(s.o); view.requestDraw(); return; }
+      if (pv.x !== s.o.x || pv.y !== s.o.y) objectEdit('Move object', () => { s.o.x = pv.x; s.o.y = pv.y; });
+      return;
+    }
+    if (s.mode === 'resize') {
+      if (pv.w !== s.o.w || pv.h !== s.o.h) objectEdit('Resize object', () => { s.o.w = pv.w; s.o.h = pv.h; });
+      return;
+    }
+    // new object: tap = point (or a one-tile box for box types), drag = box
+    const ty = M.objectStyle(st.objType), r = M.normRect(pv);
+    const dragged = r.x0 !== r.x1 || r.y0 !== r.y1;
+    let o;
+    objectEdit('Add object', () => {
+      const n = p.map.objects.filter(x => x.type === ty.type).length + 1;
+      const name = `${ty.label} ${n}`;
+      if (dragged || ty.shape === 'rect') o = M.addObject(p.map, { type: ty.type, name, x: r.x0 * p.tileW, y: r.y0 * p.tileH, w: (r.x1 - r.x0 + 1) * p.tileW, h: (r.y1 - r.y0 + 1) * p.tileH });
+      else o = M.addObject(p.map, { type: ty.type, name, x: st.snap ? (c.x + 0.5) * p.tileW : Math.round(c.px), y: st.snap ? (c.y + 0.5) * p.tileH : Math.round(c.py) });
+    });
+    if (o) { st.object = o.id; refreshOpts(); }
+    else toast(`This level has the most objects allowed (${M.MAX_OBJECTS})`, { type: 'warn' });
+  }
+  /** Cheap undo for object changes: only this level's objects are copied. */
+  function objectEdit(label, fn) {
+    const m = p.map, before = M.cloneObjects(m.objects), nb = m.nextObjectId;
+    fn();
+    const after = M.cloneObjects(m.objects), na = m.nextObjectId;
+    const apply = (list, n) => { m.objects = M.cloneObjects(list); m.nextObjectId = n; if (st.object && !m.objects.some(o => o.id === st.object)) st.object = null; refreshOpts(); view.requestDraw(); changed(); };
+    history.push({ label, undo: () => apply(before, nb), redo: () => apply(after, na) });
+    refreshOpts(); view.requestDraw(); changed();
+  }
+  function deleteObject() {
+    const o = selectedObject(); if (!o) return;
+    objectEdit('Delete object', () => { M.removeObject(p.map, o.id); });
+    st.object = null; refreshOpts();
+  }
+  function openObject(o) {
+    const s = sheet({ title: o.name || M.objectStyle(o.type).label });
+    let type = o.type;
+    const name = h('input', { class: 'field', value: o.name, maxlength: 40, 'aria-label': 'Object name' });
+    const custom = h('input', { class: 'field', value: M.OBJECT_TYPES.some(t => t.type === o.type) ? '' : o.type, maxlength: 40, placeholder: 'or your own type, e.g. checkpoint', 'aria-label': 'Custom type' });
+    custom.oninput = () => { if (custom.value.trim()) { type = custom.value.trim(); [...seg.children].forEach(b => b.setAttribute('aria-checked', 'false')); } };
+    const seg = segmented(M.OBJECT_TYPES.map(t => ({ value: t.type, label: `${t.icon} ${t.label}` })), o.type, v => { type = v; custom.value = ''; }, 'Object type');
+    const num = (v, aria) => numberField(v, { min: -100000, max: 100000, aria });
+    const fx = num(o.x, 'X (pixels)'), fy = num(o.y, 'Y (pixels)'), fw = num(o.w, 'Width (pixels)'), fh = num(o.h, 'Height (pixels)');
+    const rows = Object.entries(o.props || {}).map(([k, v]) => ({ k, v: String(v) }));
+    const list = h('div', { class: 'prop-list' });
+    const renderProps = () => {
+      list.replaceChildren(...rows.map((r, i) => {
+        const k = h('input', { class: 'field', value: r.k, placeholder: 'name', maxlength: 40, 'aria-label': 'Property name' });
+        const v = h('input', { class: 'field', value: r.v, placeholder: 'value', maxlength: 200, 'aria-label': 'Property value' });
+        k.oninput = () => { r.k = k.value; }; v.oninput = () => { r.v = v.value; };
+        return h('div', { class: 'prop-row' }, k, v, h('button', { class: 'icon-btn', 'aria-label': 'Remove property', onclick: () => { rows.splice(i, 1); renderProps(); } }, '✕'));
+      }));
+    };
+    renderProps();
+    s.body.append(
+      h('label', { class: 'field-label' }, 'Name'), name,
+      h('h3', {}, 'Type'), seg, custom,
+      h('h3', {}, 'Position and size (pixels)'),
+      row('X / Y', h('span', { class: 'pair' }, fx, fy), 'Top-left of a box, or the point itself'),
+      row('Width / height', h('span', { class: 'pair' }, fw, fh), '0 × 0 = a point'),
+      h('h3', {}, 'Properties'), list,
+      h('button', { class: 'btn ghost small', onclick: () => { rows.push({ k: '', v: '' }); renderProps(); } }, '＋ Add property'),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn danger small', onclick: () => { s.close(); st.object = o.id; deleteObject(); } }, 'Delete'),
+        h('button', { class: 'btn', onclick: () => {
+          const props = {};
+          for (const r of rows) { const k = r.k.trim(); if (!k) continue; if (!/^[\w.-]{1,40}$/.test(k)) { toast(`"${k}": use letters, numbers, _ . or - only`, { type: 'warn' }); return; } props[k] = M.parseProp(r.v); }
+          objectEdit('Edit object', () => {
+            o.name = name.value.trim().slice(0, 40); o.type = (type || 'spawn').slice(0, 40);
+            o.x = +fx.value || 0; o.y = +fy.value || 0; o.w = Math.max(0, +fw.value || 0); o.h = Math.max(0, +fh.value || 0);
+            if (Object.keys(props).length) o.props = props; else delete o.props;
+          });
+          s.close();
+        } }, 'Save')));
+  }
+
+  /* ---------- levels ---------- */
+  function openLevels() {
+    const s = sheet({ title: 'Levels', className: 'levels-sheet' });
+    const render = () => {
+      const list = h('div', { class: 'layer-list' });
+      p.levels.forEach((m, i) => list.append(h('div', { class: 'layer-row' + (i === p.level ? ' on' : '') },
+        h('button', { class: 'layer-name', onclick: () => { switchLevel(i); render(); } }, h('b', {}, m.name), h('small', {}, `${m.w} × ${m.h} · ${m.layers.length} layer${m.layers.length === 1 ? '' : 's'} · ${m.objects.length} object${m.objects.length === 1 ? '' : 's'}${i === p.level ? ' · open' : ''}`)),
+        h('button', { class: 'icon-btn', 'aria-label': `Options for ${m.name}`, onclick: () => levelMenu(i, render) }, '⋯'))));
+      s.body.replaceChildren(
+        h('div', { class: 'btn-row tight' }, h('button', { class: 'btn ghost small', onclick: rename }, '✏️ Rename project')),
+        list,
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', disabled: p.levels.length >= M.MAX_LEVELS, onclick: async () => {
+          const n = await promptSheet({ title: 'New level', value: `Level ${p.levels.length + 1}`, maxlength: 40, okLabel: 'Add' });
+          if (!n) return;
+          structural('Add level', () => { M.addLevel(p, n, p.map.w, p.map.h); });
+          afterLevelChange(); render();
+        } }, '＋ New level')),
+        h('p', { class: 'hint' }, 'Levels share the tileset, terrains and tile settings. Each has its own size, layers and objects, and exports as its own map. Undo history starts fresh when you switch level.'));
+    };
+    render();
+  }
+  function levelMenu(i, render) {
+    const m = p.levels[i];
+    menuSheet(m.name, [
+      { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename level', value: m.name, maxlength: 40 }); if (n) { m.name = n; refreshName(); changed(); render(); } } },
+      { icon: '⧉', label: 'Duplicate', disabled: p.levels.length >= M.MAX_LEVELS, action: () => { structural('Duplicate level', () => { M.duplicateLevel(p, i); }); afterLevelChange(); render(); } },
+      { icon: '⬆️', label: 'Move up', disabled: i === 0, action: () => { M.moveLevel(p, i, i - 1); refreshName(); changed(); render(); } },
+      { icon: '⬇️', label: 'Move down', disabled: i >= p.levels.length - 1, action: () => { M.moveLevel(p, i, i + 1); refreshName(); changed(); render(); } },
+      { icon: '🗑️', label: 'Delete level', danger: true, disabled: p.levels.length <= 1, action: async () => {
+        if (!(await confirmSheet({ title: `Delete "${m.name}"?`, message: 'Its layers and objects are removed. The tileset is kept. You can undo this straight away.', confirmLabel: 'Delete', danger: true }))) return;
+        structural('Delete level', () => { M.removeLevel(p, i); }); afterLevelChange(); render();
+      } },
+    ]);
+  }
+  function switchLevel(i) {
+    if (i === p.level) return;
+    if (stroke) onCancel();
+    M.setLevel(p, i);
+    history.clear();
+    afterLevelChange();
+    toast(`Opened "${p.map.name}"`, { ms: 1400 });
+    changed();
+  }
+  function afterLevelChange() {
+    st.selection = null; st.object = null; st.layer = p.map.layers.length - 1;
+    cache.clear(); view.refreshCollision(); view.fit();
+    refreshName(); refreshTray(); refreshOpts();
+  }
+
   /* ---------- selection actions ---------- */
   function selStamp() { const r = st.selection, L = p.map.layers[st.layer]; return M.stampFromMap(p.map, L, r.x0, r.y0, r.x1, r.y1); }
   function selCopy(toBrush) {
@@ -387,17 +575,26 @@ export function openEditor(root, p, { onHome, version, settings }) {
   }
 
   /* ---------- structural edits (snapshot undo) ---------- */
+  // Structural snapshots cover every level, because tile changes remap all of them.
   function snap() {
     return {
-      w: p.map.w, h: p.map.h, nextLayerId: p.map.nextLayerId, tileCols: p.tileCols, tileW: p.tileW, tileH: p.tileH,
+      tileCols: p.tileCols, tileW: p.tileW, tileH: p.tileH,
       tiles: p.tiles.map(t => ({ t, c: t.collision, a: t.anim ? t.anim.map(f => ({ ...f })) : null, pr: t.props ? { ...t.props } : null })),
       terrains: M.cloneTerrains(p.terrains),
-      layers: p.map.layers.map(l => ({ l, data: l.data.slice(), name: l.name })),
+      levels: p.levels.map(m => ({ m, w: m.w, h: m.h, nextLayerId: m.nextLayerId, nextObjectId: m.nextObjectId, objects: M.cloneObjects(m.objects), layers: m.layers.map(l => ({ l, data: l.data.slice(), name: l.name })) })),
+      level: p.level,
       layer: st.layer,
     };
   }
   function restore(s) {
-    Object.assign(p.map, { w: s.w, h: s.h, nextLayerId: s.nextLayerId });
+    p.levels = s.levels.map(x => {
+      Object.assign(x.m, { w: x.w, h: x.h, nextLayerId: x.nextLayerId, nextObjectId: x.nextObjectId, objects: M.cloneObjects(x.objects) });
+      x.m.layers = x.layers.map(y => { y.l.data = y.data.slice(); y.l.name = y.name; return y.l; });
+      return x.m;
+    });
+    const levelChanged = p.levels[s.level] !== p.map;
+    M.setLevel(p, s.level);
+    if (levelChanged) { cache.clear(); st.selection = null; st.object = null; refreshName(); }
     Object.assign(p, { tileCols: s.tileCols, tileW: s.tileW, tileH: s.tileH });
     p.tiles = s.tiles.map(x => {
       x.t.collision = x.c;
@@ -406,7 +603,6 @@ export function openEditor(root, p, { onHome, version, settings }) {
       return x.t;
     });
     p.terrains = M.cloneTerrains(s.terrains);
-    p.map.layers = s.layers.map(x => { x.l.data = x.data.slice(); x.l.name = x.name; return x.l; });
     st.layer = Math.min(s.layer, p.map.layers.length - 1);
     fullRefresh();
   }
@@ -449,6 +645,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
     if (st.stamp && st.stamp.cells.some(v => M.tileOf(v) >= p.tiles.length)) { st.stamp = p.tiles.length ? M.stamp1(firstReal(0)) : null; st.sel = null; }
     if (st.selection && (st.selection.x1 >= p.map.w || st.selection.y1 >= p.map.h)) st.selection = null;
     if (st.terrain && !p.terrains.find(t => t.id === st.terrain)) st.terrain = p.terrains[0] ? p.terrains[0].id : null;
+    if (st.object && !p.map.objects.some(o => o.id === st.object)) st.object = null;
     st.layer = Math.max(0, Math.min(st.layer, p.map.layers.length - 1));
     refreshTray(); refreshOpts(); panel && panel.layout(); view.requestDraw();
   }
@@ -590,11 +787,13 @@ export function openEditor(root, p, { onHome, version, settings }) {
     menuSheet('Map', [
       { icon: '🗂️', label: 'Layers', hint: `${p.map.layers.length} · drawing on "${p.map.layers[st.layer].name}"`, action: openLayers },
       { icon: '🌿', label: 'Terrains', hint: p.terrains.length ? `${p.terrains.length} set up` : 'Autotiles: edges and corners pick themselves', action: () => openTerrains(ctx) },
+      { icon: '🗺️', label: 'Levels', hint: `${p.levels.length} · open: "${p.map.name}"`, action: openLevels },
       { icon: '📐', label: 'Map size', hint: `${p.map.w} × ${p.map.h} tiles of ${p.tileW} × ${p.tileH} px`, action: openMapSize },
       { separator: true },
       { icon: st.showGrid ? '☑️' : '⬜', label: 'Show grid', hint: 'G', action: () => toggleGrid() },
       { icon: st.showCollision ? '☑️' : '⬜', label: 'Show collision', hint: 'C · red = solid, blue = platform', action: () => toggleCollision() },
       { icon: st.playAnims ? '☑️' : '⬜', label: 'Play animations', hint: 'A · animated tiles move on the map', action: () => toggleAnims() },
+      { icon: st.showObjects ? '☑️' : '⬜', label: 'Show objects', hint: `${p.map.objects.length} on this level`, action: () => { st.showObjects = !st.showObjects; view.requestDraw(); } },
       { icon: '🔍', label: 'Fit map to screen', hint: '0', action: () => view.fit() },
       { separator: true },
       { icon: '❓', label: 'How to use', action: openHowTo },
@@ -606,7 +805,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function toggleAnims() { st.playAnims = !st.playAnims; settings.set('playAnims', st.playAnims); view.refreshCollision(); }
   async function rename() {
     const n = await promptSheet({ title: 'Rename map', value: p.name });
-    if (n) { p.name = n.slice(0, 60); nameBtn.querySelector('.pname').textContent = p.name; changed(); }
+    if (n) { p.name = n.slice(0, 60); refreshName(); changed(); }
   }
 
   /* ---------- undo ---------- */
@@ -628,6 +827,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
     if (mod && k === 'a') { e.preventDefault(); setTool('select'); st.selection = { x0: 0, y0: 0, x1: p.map.w - 1, y1: p.map.h - 1 }; refreshOpts(); view.requestDraw(); return; }
     if (mod || e.altKey) return;
     if ((k === 'delete' || k === 'backspace') && st.selection) { e.preventDefault(); selDelete(); return; }
+    if ((k === 'delete' || k === 'backspace') && st.object) { e.preventDefault(); deleteObject(); return; }
     const t = TOOLS.find(x => x.key === k || x.alt === k);
     if (t) { setTool(t.id); return; }
     if (k === 'x') turnStamp('h');
@@ -640,7 +840,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
     else if (k === '+' || k === '=') view.zoomStep(1);
     else if (k === '-') view.zoomStep(-1);
     else if (k === 'l') openLayers();
-    else if (k === 'escape') { if (stroke) onCancel(); else if (st.selection) deselect(); }
+    else if (k === 'escape') { if (stroke) onCancel(); else if (st.selection) deselect(); else if (st.object) { st.object = null; refreshOpts(); view.requestDraw(); } }
   }
   window.addEventListener('keydown', onKey);
 
@@ -687,11 +887,11 @@ export function openEditor(root, p, { onHome, version, settings }) {
   }
 
   /* ---------- start ---------- */
-  resetRecent(); setTool('brush'); refreshTray();
+  resetRecent(); setTool('brush'); refreshTray(); refreshName();
   zoomLbl.textContent = Math.round(view.zoom * 100) + '%';
   thumbData = thumbnail(p, sheetT); lastThumb = Date.now();
   if (!p.tiles.length) setTimeout(() => openAddTiles(p, applyImport), 300);
 
   // Exposed for tests and the app shell.
-  return { project: p, state: st, view, history, save, close, destroy, applyImport, addStarter, addStarterTerrains, setTool, undo, redo, openLayers, openMapSize, openTerrains: () => openTerrains(ctx), turnStamp };
+  return { project: p, state: st, view, history, save, close, destroy, applyImport, addStarter, addStarterTerrains, setTool, undo, redo, openLayers, openMapSize, openTerrains: () => openTerrains(ctx), turnStamp, openLevels, switchLevel };
 }

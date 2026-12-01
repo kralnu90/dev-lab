@@ -100,10 +100,22 @@ export function openTerrainEditor(ctx, tr0, onDone) {
     },
   };
   const pickerHost = h('div', { class: 'picker-host' });
+  // "Sits on": a transition terrain (Sand on Grass). Never offer itself or a terrain that sits on it (no loops).
+  const baseSel = h('select', { class: 'field', 'aria-label': 'Sits on' });
+  const fillBase = () => {
+    const tr = findTr(), above = new Set([tr.id]);
+    let grew = true;
+    while (grew) { grew = false; for (const t of p.terrains) if (t.base && above.has(t.base) && !above.has(t.id)) { above.add(t.id); grew = true; } }
+    baseSel.replaceChildren(h('option', { value: '' }, 'Nothing (transparent edges)'), ...p.terrains.filter(t => !above.has(t.id)).map(t => h('option', { value: t.id }, t.name)));
+    baseSel.value = tr.base || '';
+  };
+  baseSel.onchange = () => { const v = baseSel.value || null; ctx.terrainEdit('Terrain sits on', () => { findTr().base = v; }); };
+  fillBase();
   s.body.append(
     h('div', { class: 'tr-head' },
       h('button', { class: 'btn ghost small', onclick: async () => { const n = await promptSheet({ title: 'Rename terrain', value: findTr().name, maxlength: 40 }); if (n) { ctx.terrainEdit('Rename terrain', () => { findTr().name = n; }); s.setTitle(n); } } }, '✏️ Rename'),
       kindSeg),
+    row('Sits on', baseSel, 'For transitions like sand on grass: erasing puts this back, and its edges never fight yours'),
     slotsEl,
     row('Add as a variant', toggle(variant, v => { variant = v; }), 'Several tiles in one slot: cells pick between them for a natural look'),
     h('div', { class: 'btn-row tight' },

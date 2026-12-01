@@ -63,7 +63,7 @@ function unzip(buf) {
     await page.locator('.primary-btn').click();
     await sheetEl().getByRole('textbox', { name: 'Name' }).fill('Phase Two');
     await sheetEl().getByRole('button', { name: 'Create', exact: true }).click();
-    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 80);
+    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 127);
   });
 
   await step('terrain brush paints a 3×3 blob with the exact edge, corner and centre tiles', async () => {
@@ -211,7 +211,7 @@ function unzip(buf) {
     const files = unzip(fs.readFileSync(await dl.path()));
     const tmj = JSON.parse(files['phase-two.tmj']), tsj = JSON.parse(files['phase-two-tileset.tsj']);
     assert(tmj.layers[0].data[2 * 20 + 10] === 6 + 0x80000000, 'H flip bit in gid');
-    assert(tsj.wangsets.length === 3 && tsj.wangsets.map(w => w.name).join() === 'Grass,Water,Pond', 'wangsets');
+    assert(tsj.wangsets.length === 4 && tsj.wangsets.map(w => w.name).join() === 'Grass,Water,Sand,Pond', 'wangsets');
     assert(tsj.wangsets[0].type === 'mixed' && tsj.wangsets[0].wangtiles.length === 47, 'blob wangset');
     const t0 = tsj.tiles.find(t => t.id === 0), t11 = tsj.tiles.find(t => t.id === 11);
     assert(t0.animation.length === 3 && t0.animation[1].duration === 250, 'animation');
@@ -219,7 +219,7 @@ function unzip(buf) {
     const tm = JSON.parse(files['phase-two.tilemap.json']).data;
     assert(tm.layers[0].flags[2 * 20 + 10] === 1 && tm.layers[0].data[2 * 20 + 10] === 5, 'kdl flags + plain index');
     const ts = JSON.parse(files['phase-two.tileset.json']).data;
-    assert(ts.terrains.length === 3 && ts.tiles[0].animation.length === 3 && ts.tiles[11].properties.damage === 2, 'kdl tileset');
+    assert(ts.terrains.length === 4 && ts.tiles[0].animation.length === 3 && ts.tiles[11].properties.damage === 2, 'kdl tileset');
     await page.keyboard.press('Escape');
   });
 
@@ -229,7 +229,7 @@ function unzip(buf) {
     await page.locator('.primary-btn').click();
     await page.waitForFunction(() => window.tsEditor && tsEditor.project.name === 'Phase Two');
     const s = await E(() => ({ tr: tsEditor.project.terrains.length, anim: tsEditor.project.tiles[0].anim.length, prop: tsEditor.project.tiles[11].props.damage, flip: tsEditor.project.map.layers[0].data[2 * 20 + 10] }));
-    assert(s.tr === 3 && s.anim === 3 && s.prop === 2 && s.flip === 5 + (1 << 24), JSON.stringify(s));
+    assert(s.tr === 4 && s.anim === 3 && s.prop === 2 && s.flip === 5 + (1 << 24), JSON.stringify(s));
   });
 
   await step('phone: options strip, terrain tap, select buttons', async () => {
@@ -241,7 +241,7 @@ function unzip(buf) {
     await pg.locator('.primary-btn').click();
     await pg.locator('.ts-overlay').last().getByRole('button', { name: 'Create', exact: true }).click();
     await pg.waitForSelector('.opts .opt');
-    assert(await pg.locator('.toolbar .tool').count() === 6, 'six tools');
+    assert(await pg.locator('.toolbar .tool').count() === 7, 'seven tools');
     await pg.locator('.tool[data-tool="terrain"]').tap();
     const at = await pg.evaluate(() => { const v = tsEditor.view, p = tsEditor.project, b = v.canvas.getBoundingClientRect(); return { x: b.left + v.ox + 4.5 * p.tileW * v.zoom, y: b.top + v.oy + 4.5 * p.tileH * v.zoom }; });
     await pg.touchscreen.tap(at.x, at.y);

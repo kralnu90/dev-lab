@@ -90,9 +90,9 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     await page.locator('.ts-overlay').getByRole('textbox', { name: 'Name' }).fill('E2E Forest');
     await sheetBtn('Create').click();
     await page.waitForSelector('.editor .map-canvas');
-    // 12 starter tiles + Grass (47) + Water (16), each group on a fresh row of 8
-    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 80);
-    assert(await E(() => tsEditor.project.terrains.map(t => t.name).join()) === 'Grass,Water', 'starter terrains');
+    // 12 starter tiles + Grass (47) + Water (16) + Sand on grass (47), each group on a fresh row of 8
+    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 127);
+    assert(await E(() => tsEditor.project.terrains.map(t => t.name).join()) === 'Grass,Water,Sand', 'starter terrains');
     const p = await E(() => ({ w: tsEditor.project.map.w, h: tsEditor.project.map.h, tw: tsEditor.project.tileW, name: tsEditor.project.name }));
     assert(p.w === 20 && p.h === 15 && p.tw === 16 && p.name === 'E2E Forest', JSON.stringify(p));
     assert(await page.locator('.editor.wide .dock .tile-panel').count() === 1, 'dock on desktop');
@@ -200,9 +200,9 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     const summary = await sheetEl.locator('.slice-summary').textContent();
     assert(/4 tiles/.test(summary) && /2 new/.test(summary) && /1 empty/.test(summary) && /1 duplicate/.test(summary), summary);
     await sheetEl.getByRole('button', { name: 'Add tiles' }).click();
-    await page.waitForFunction(() => tsEditor.project.tiles.length === 82);
+    await page.waitForFunction(() => tsEditor.project.tiles.length === 129);
     const d = await layerData(1);
-    assert(d[0] === 80 && d[1] === 81 && d[2] === 80 && d[3] === -1, 'picture rebuilt: ' + d.slice(0, 4));
+    assert(d[0] === 127 && d[1] === 128 && d[2] === 127 && d[3] === -1, 'picture rebuilt: ' + d.slice(0, 4));
   });
 
   await step('import a Pixel Art sprite (read from its database), frames side by side', async () => {
@@ -243,7 +243,7 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     assert(zipName === 'e2e-forest.zip', zipName);
     const files = unzip(fs.readFileSync(await dl.path()));
     const names = Object.keys(files).sort();
-    assert(JSON.stringify(names) === JSON.stringify(['README.txt', 'e2e-forest-map.png', 'e2e-forest-tileset.png', 'e2e-forest-tileset.tsj', 'e2e-forest.tilemap.json', 'e2e-forest.tileset.json', 'e2e-forest.tmj']), names.join());
+    assert(JSON.stringify(names) === JSON.stringify(['README.txt', 'e2e-forest-map.png', 'e2e-forest-tileset.png', 'e2e-forest-tileset.tsj', 'e2e-forest.tilemap.json', 'e2e-forest.tileset.json', 'e2e-forest.tmj', 'godot/README-godot.txt', 'godot/e2e-forest-tileset.png', 'godot/e2e-forest-tileset.tres', 'godot/e2e-forest.tscn']), names.join());
     const p = await E(() => ({ cols: tsEditor.project.tileCols, n: tsEditor.project.tiles.length, w: tsEditor.project.map.w, h: tsEditor.project.map.h, L1: Array.from(tsEditor.project.map.layers[1].data) }));
     const tmj = JSON.parse(files['e2e-forest.tmj']);
     assert(tmj.layers.length === 2 && tmj.layers[1].data.length === p.w * p.h, 'tmj layers');

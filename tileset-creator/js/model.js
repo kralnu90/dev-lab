@@ -1,6 +1,8 @@
 // Tileset Creator – the document model. Pure functions, no DOM, so Node can unit-test them.
 //
-// A project holds ONE tileset (a list of same-size tiles) and ONE map with any number of layers.
+// A project holds ONE tileset (a list of same-size tiles) shared by one or more levels (maps).
+// p.levels is the list, p.level the open one, and p.map always points at p.levels[p.level].
+// Each map has tile layers plus one list of objects (spawn points, items, trigger areas …).
 // Tiles are raw RGBA pixel arrays (tileW*tileH*4), so they can be stored in IndexedDB as-is and
 // re-packed into an atlas PNG on export. Map cells hold a tile index, or EMPTY (-1).
 //
@@ -20,6 +22,8 @@ export const MAX_TILE = 128;         // pixels per tile side
 export const MAX_TILES = 4096;
 export const MAX_LAYERS = 16;
 export const COLLISIONS = ['none', 'solid', 'platform'];
+export const MAX_LEVELS = 32;
+export const MAX_OBJECTS = 2000;
 
 export function uid() {
   const a = new Uint8Array(8);
@@ -41,12 +45,95 @@ export function createProject({ name = 'Untitled map', tileW = 16, tileH = 16, m
     tileCols: 8,               // tileset layout width in tiles (kept from the imported sheet, so multi-tile objects stay together)
     tiles: [],                 // [{ px: Uint8ClampedArray, collision, anim?: [{ tile, ms }], props?: { key: value } }]
     terrains: [],              // autotile sets, see terrain.js
-    map: { w: mapW, h: mapH, layers: [], nextLayerId: 1 },
+    levels: [], level: 0, map: null,
     view: null,                // last zoom/pan, restored on open
   };
-  addLayer(p, 'Ground');
+  addLevel(p, 'Level 1', mapW, mapH);
   return p;
 }
+
+/* ---------- levels ---------- */
+
+export function newMap(name, w, h) {
+  return { id: uid(), name: String(name || 'Level').slice(0, 40), w: clampInt(w, 1, MAX_MAP), h: clampInt(h, 1, MAX_MAP), layers: [], nextLayerId: 1, objects: [], nextObjectId: 1 };
+}
+/** Add a level (with one empty Ground layer) and open it. */
+export function addLevel(p, name, w = p.map ? p.map.w : 20, h = p.map ? p.map.h : 15, at = p.levels.length) {
+  if (p.levels.length >= MAX_LEVELS) return null;
+  const m = newMap(name || `Level ${p.levels.length + 1}`, w, h);
+  p.levels.splice(at, 0, m);
+  setLevel(p, at);
+  addLayer(p, 'Ground');
+  return m;
+}
+export function setLevel(p, i) { p.level = Math.max(0, Math.min(p.levels.length - 1, i)); p.map = p.levels[p.level]; return p.map; }
+export function duplicateLevel(p, i) {
+  if (p.levels.length >= MAX_LEVELS) return null;
+  const src = p.levels[i];
+  const m = { ...src, id: uid(), name: (src.name + ' copy').slice(0, 40), layers: src.layers.map(l => ({ ...l, data: l.data.slice() })), objects: src.objects.map(o => ({ ...o, props: o.props ? { ...o.props } : undefined })) };
+  p.levels.splice(i + 1, 0, m);
+  setLevel(p, i + 1);
+  return m;
+}
+export function removeLevel(p, i) {
+  if (p.levels.length <= 1) return null;
+  const [m] = p.levels.splice(i, 1);
+  setLevel(p, Math.min(p.level >= i ? p.level - 1 : p.level, p.levels.length - 1));
+  return m;
+}
+export function moveLevel(p, from, to) {
+  to = Math.max(0, Math.min(p.levels.length - 1, to));
+  if (from === to || !p.levels[from]) return false;
+  const open = p.levels[p.level];
+  const [m] = p.levels.splice(from, 1);
+  p.levels.splice(to, 0, m);
+  setLevel(p, p.levels.indexOf(open));
+  return true;
+}
+/** Every tile layer of every level (for tile usage and remapping). */
+export const allLayers = p => p.levels.flatMap(m => m.layers);
+
+/* ---------- objects (spawn points, items, trigger areas …) ---------- */
+// Objects live in map pixels: x, y is the top-left (or the point itself when w = h = 0).
+
+export const OBJECT_TYPES = [
+  { type: 'spawn', icon: '🟢', label: 'Spawn', shape: 'point', color: '#2fd3a0' },
+  { type: 'enemy', icon: '👾', label: 'Enemy', shape: 'point', color: '#ff5d73' },
+  { type: 'item', icon: '⭐', label: 'Item', shape: 'point', color: '#ffd23f' },
+  { type: 'door', icon: '🚪', label: 'Door', shape: 'point', color: '#c99561' },
+  { type: 'sign', icon: '🪧', label: 'Sign', shape: 'point', color: '#e9e6dc', props: { text: '' } },
+  { type: 'area', icon: '⬚', label: 'Area', shape: 'rect', color: '#5ad1ff' },
+];
+export const objectStyle = type => OBJECT_TYPES.find(t => t.type === type) || { type, icon: '◆', label: type, shape: 'point', color: '#b9a8ff' };
+
+export function addObject(map, o) {
+  if (map.objects.length >= MAX_OBJECTS) return null;
+  const st = objectStyle(o.type || 'spawn');
+  const obj = {
+    id: map.nextObjectId++,
+    name: String(o.name ?? '').slice(0, 40),
+    type: String(o.type || 'spawn').slice(0, 40),
+    x: Math.round(o.x || 0), y: Math.round(o.y || 0), w: Math.max(0, Math.round(o.w || 0)), h: Math.max(0, Math.round(o.h || 0)),
+  };
+  const props = o.props || st.props;
+  if (props && Object.keys(props).length) obj.props = { ...props };
+  map.objects.push(obj);
+  return obj;
+}
+export const isPoint = o => !o.w && !o.h;
+/** Topmost object under a map-pixel position. Points have a tap radius of `r` pixels. */
+export function objectAt(map, px, py, r = 8) {
+  for (let i = map.objects.length - 1; i >= 0; i--) {
+    const o = map.objects[i];
+    if (isPoint(o) ? Math.hypot(px - o.x, py - o.y) <= r : px >= o.x && py >= o.y && px < o.x + o.w && py < o.y + o.h) return o;
+  }
+  return null;
+}
+export function removeObject(map, id) {
+  const i = map.objects.findIndex(o => o.id === id);
+  return i < 0 ? null : map.objects.splice(i, 1)[0];
+}
+export const cloneObjects = list => list.map(o => ({ ...o, ...(o.props ? { props: { ...o.props } } : {}) }));
 
 export function newTile(tileW, tileH, px) {
   return { px: px ? new Uint8ClampedArray(px) : new Uint8ClampedArray(tileW * tileH * 4), collision: 'none' };
@@ -348,6 +435,7 @@ export function resizeMap(p, w, h, anchor = 0) {
     }
     l.data = nd;
   }
+  for (const o of m.objects || []) { o.x += offX * p.tileW; o.y += offY * p.tileH; }
   m.w = w; m.h = h;
   return before;
 }
@@ -383,7 +471,7 @@ export function samePixels(a, b) {
 /** How many cells use each tile, across every layer. */
 export function tileUsage(p) {
   const n = new Uint32Array(p.tiles.length);
-  for (const l of p.map.layers) for (const v of l.data) { const t = tileOf(v); if (t >= 0 && t < n.length) n[t]++; }
+  for (const l of allLayers(p)) for (const v of l.data) { const t = tileOf(v); if (t >= 0 && t < n.length) n[t]++; }
   // A tile that is a frame of a used animation counts as used too.
   p.tiles.forEach((tile, i) => { if (n[i] && tile.anim) for (const f of tile.anim) if (f.tile !== i && f.tile < n.length) n[f.tile] = Math.max(n[f.tile], 1); });
   return n;
@@ -396,7 +484,7 @@ export function tileUsage(p) {
 export function removeTiles(p, indexes) {
   const del = new Set(indexes.filter(i => i >= 0 && i < p.tiles.length));
   if (!del.size) return null;
-  const before = { tiles: p.tiles.slice(), data: p.map.layers.map(l => l.data.slice()) };
+  const before = { tiles: p.tiles.slice(), data: allLayers(p).map(l => l.data.slice()) };
   const remap = new Int32Array(p.tiles.length);
   let k = 0;
   for (let i = 0; i < p.tiles.length; i++) remap[i] = del.has(i) ? EMPTY : k++;
@@ -423,7 +511,7 @@ export function moveTile(p, from, to) {
 /** After tiles were removed or reordered: point cells, animation frames and terrains at the new indexes. */
 function remapEverything(p, remap) {
   const r = t => (t >= 0 && t < remap.length ? remap[t] : EMPTY);
-  for (const l of p.map.layers) for (let i = 0; i < l.data.length; i++) {
+  for (const l of allLayers(p)) for (let i = 0; i < l.data.length; i++) {
     const v = l.data[i];
     if (v >= 0) { const t = r(tileOf(v)); l.data[i] = t < 0 ? EMPTY : withFlags(t, flagsOf(v)); }
   }
@@ -441,9 +529,9 @@ function remapEverything(p, remap) {
 
 export function cycleCollision(c) { return COLLISIONS[(COLLISIONS.indexOf(c) + 1) % COLLISIONS.length]; }
 
-/** Per-cell collision for the whole map: the "strongest" flag of any visible layer's tile (solid > platform > none). */
-export function collisionGrid(p, { visibleOnly = true } = {}) {
-  const m = p.map, out = new Uint8Array(m.w * m.h); // 0 none, 1 solid, 2 platform
+/** Per-cell collision for a whole map: the "strongest" flag of any visible layer's tile (solid > platform > none). */
+export function collisionGrid(p, { visibleOnly = true, map = p.map } = {}) {
+  const m = map, out = new Uint8Array(m.w * m.h); // 0 none, 1 solid, 2 platform
   for (const l of m.layers) {
     if (visibleOnly && !l.visible) continue;
     for (let i = 0; i < l.data.length; i++) {
@@ -458,8 +546,7 @@ export function collisionGrid(p, { visibleOnly = true } = {}) {
 }
 
 /** Map bounds actually used (for "crop to content" and thumbnails). null when the map is empty. */
-export function usedBounds(p) {
-  const m = p.map;
+export function usedBounds(p, m = p.map) {
   let x0 = m.w, y0 = m.h, x1 = -1, y1 = -1;
   for (const l of m.layers) for (let i = 0; i < l.data.length; i++) if (l.data[i] >= 0) {
     const x = i % m.w, y = (i - x) / m.w;
@@ -490,14 +577,17 @@ export function packAtlas(p, cols = layoutCols(p)) {
 /* ---------- snapshots (for structural undo and the project file) ---------- */
 
 export function cloneProject(p) {
-  return {
+  const q = {
     ...p,
     tiles: p.tiles.map(cloneTile),
     terrains: cloneTerrains(p.terrains),
-    map: { ...p.map, layers: p.map.layers.map(l => ({ ...l, data: l.data.slice() })) },
     view: p.view ? { ...p.view } : null,
   };
+  q.levels = p.levels.map(cloneMap);
+  q.map = q.levels[q.level];
+  return q;
 }
+export const cloneMap = m => ({ ...m, layers: m.layers.map(l => ({ ...l, data: l.data.slice() })), objects: cloneObjects(m.objects || []) });
 
 export function cloneTile(t) {
   const c = { px: t.px.slice(), collision: t.collision };
@@ -520,34 +610,60 @@ export function normalizeProject(raw) {
       const anim = t.anim.map(f => ({ tile: Math.round(+f.tile), ms: clampInt(f.ms, 10, 60000) })).filter(f => f.tile >= 0 && f.tile < (raw.tiles || []).length);
       if (anim.length >= 2) tile.anim = anim;
     }
-    if (t.props && typeof t.props === 'object') {
-      const props = {};
-      for (const [k, v] of Object.entries(t.props).slice(0, 50)) if (/^[\w.-]{1,40}$/.test(k) && ['string', 'number', 'boolean'].includes(typeof v)) props[k] = typeof v === 'string' ? v.slice(0, 200) : v;
-      if (Object.keys(props).length) tile.props = props;
-    }
+    const props = cleanProps(t.props);
+    if (props) tile.props = props;
     return tile;
   });
-  const m = raw.map || {};
-  const w = clampInt(m.w, 1, MAX_MAP), h = clampInt(m.h, 1, MAX_MAP);
-  let nextLayerId = 1;
-  const layers = (m.layers || []).slice(0, MAX_LAYERS).map(l => {
-    const data = l.data instanceof Int32Array ? l.data : Int32Array.from(l.data || []);
-    if (data.length !== w * h) throw new Error('A layer has the wrong size');
-    for (let i = 0; i < data.length; i++) if (data[i] < EMPTY || tileOf(data[i]) >= tiles.length) data[i] = EMPTY;
-    const id = Number.isFinite(l.id) ? l.id : nextLayerId;
-    nextLayerId = Math.max(nextLayerId, id + 1);
-    return { id, name: String(l.name || 'Layer').slice(0, 40), visible: l.visible !== false, opacity: Math.max(0, Math.min(1, Number(l.opacity ?? 1))), data };
-  });
+  // Older projects had a single `map`; newer ones a list of `levels`.
+  const rawLevels = Array.isArray(raw.levels) && raw.levels.length ? raw.levels : [{ name: 'Level 1', ...(raw.map || {}) }];
+  const levels = rawLevels.slice(0, MAX_LEVELS).map(m => normalizeMap(m, tiles.length));
   const p = {
     id: raw.id || uid(), name: String(raw.name || 'Untitled map').slice(0, 60),
     created: raw.created || Date.now(), modified: raw.modified || Date.now(),
     tileW, tileH, tileCols: clampInt(raw.tileCols ?? 8, 1, MAX_COLS), tiles,
     terrains: normalizeTerrains(raw.terrains, tiles.length),
-    map: { w, h, layers, nextLayerId: Math.max(nextLayerId, m.nextLayerId || 0) },
+    levels, level: 0, map: null,
     view: raw.view && Number.isFinite(raw.view.zoom) ? { zoom: raw.view.zoom, x: +raw.view.x || 0, y: +raw.view.y || 0 } : null,
   };
-  if (!p.map.layers.length) addLayer(p, 'Ground');
+  for (let i = 0; i < levels.length; i++) { setLevel(p, i); if (!p.map.layers.length) addLayer(p, 'Ground'); }
+  setLevel(p, Number.isInteger(raw.level) ? raw.level : 0);
+  // terrain bases must point at a terrain that exists (and not at itself)
+  for (const tr of p.terrains) if (tr.base && (tr.base === tr.id || !p.terrains.some(t => t.id === tr.base))) tr.base = null;
   return p;
+}
+
+function normalizeMap(m, nTiles) {
+  const w = clampInt(m.w, 1, MAX_MAP), h = clampInt(m.h, 1, MAX_MAP);
+  let nextLayerId = 1;
+  const layers = (m.layers || []).slice(0, MAX_LAYERS).map(l => {
+    const data = l.data instanceof Int32Array ? l.data : Int32Array.from(l.data || []);
+    if (data.length !== w * h) throw new Error('A layer has the wrong size');
+    for (let i = 0; i < data.length; i++) if (data[i] < EMPTY || tileOf(data[i]) >= nTiles) data[i] = EMPTY;
+    const id = Number.isFinite(l.id) ? l.id : nextLayerId;
+    nextLayerId = Math.max(nextLayerId, id + 1);
+    return { id, name: String(l.name || 'Layer').slice(0, 40), visible: l.visible !== false, opacity: Math.max(0, Math.min(1, Number(l.opacity ?? 1))), data };
+  });
+  let nextObjectId = 1;
+  const objects = (Array.isArray(m.objects) ? m.objects : []).slice(0, MAX_OBJECTS).map(o => {
+    const id = Number.isInteger(o.id) && o.id > 0 ? o.id : nextObjectId;
+    nextObjectId = Math.max(nextObjectId, id + 1);
+    const obj = { id, name: String(o.name || '').slice(0, 40), type: String(o.type || 'spawn').slice(0, 40), x: Math.round(+o.x || 0), y: Math.round(+o.y || 0), w: Math.max(0, Math.round(+o.w || 0)), h: Math.max(0, Math.round(+o.h || 0)) };
+    const props = cleanProps(o.props);
+    if (props) obj.props = props;
+    return obj;
+  });
+  return {
+    id: m.id || uid(), name: String(m.name || 'Level').slice(0, 40), w, h, layers,
+    nextLayerId: Math.max(nextLayerId, m.nextLayerId || 0), objects, nextObjectId: Math.max(nextObjectId, m.nextObjectId || 0),
+  };
+}
+
+/** Keep only simple, safely named values (tile and object properties). */
+export function cleanProps(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const props = {};
+  for (const [k, v] of Object.entries(raw).slice(0, 50)) if (/^[\w.-]{1,40}$/.test(k) && ['string', 'number', 'boolean'].includes(typeof v)) props[k] = typeof v === 'string' ? v.slice(0, 200) : v;
+  return Object.keys(props).length ? props : null;
 }
 
 function normalizeTerrains(list, n) {
@@ -560,7 +676,7 @@ function normalizeTerrains(list, n) {
       const ts = v.map(Number).filter(t => Number.isInteger(t) && t >= 0 && t < n);
       if (ts.length) masks[m] = ts;
     }
-    return { id: tr.id || uid(), name: String(tr.name || 'Terrain').slice(0, 40), kind: tr.kind === 'sides' ? 'sides' : 'blob', masks };
+    return { id: tr.id || uid(), name: String(tr.name || 'Terrain').slice(0, 40), kind: tr.kind === 'sides' ? 'sides' : 'blob', masks, base: typeof tr.base === 'string' ? tr.base : null };
   });
 }
 
@@ -587,8 +703,11 @@ export function projectToFile(p, version) {
       tileW: p.tileW, tileH: p.tileH, tileCols: p.tileCols,
       tiles: p.tiles.map(t => ({ px: b64(t.px), collision: t.collision, ...(t.anim ? { anim: t.anim } : {}), ...(t.props ? { props: t.props } : {}) })),
       terrains: p.terrains || [],
-      map: { w: p.map.w, h: p.map.h, nextLayerId: p.map.nextLayerId,
-        layers: p.map.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, data: b64(new Uint8Array(l.data.buffer, l.data.byteOffset, l.data.byteLength)) })) },
+      level: p.level,
+      levels: p.levels.map(m => ({
+        id: m.id, name: m.name, w: m.w, h: m.h, nextLayerId: m.nextLayerId, nextObjectId: m.nextObjectId, objects: m.objects,
+        layers: m.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, data: b64(new Uint8Array(l.data.buffer, l.data.byteOffset, l.data.byteLength)) })),
+      })),
     },
   };
 }
@@ -602,8 +721,11 @@ export function projectFromFile(json) {
     tileW: d.tileW, tileH: d.tileH, tileCols: d.tileCols,
     tiles: (d.tiles || []).map(t => ({ px: new Uint8ClampedArray(unb64(t.px)), collision: t.collision, anim: t.anim, props: t.props })),
     terrains: d.terrains,
-    map: { w: d.map?.w, h: d.map?.h, nextLayerId: d.map?.nextLayerId,
-      layers: (d.map?.layers || []).map(l => { const u = unb64(l.data); return { ...l, data: new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2).slice() }; }) },
+    level: d.level,
+    // version 0.7/0.8 files have one `map`, newer ones `levels`
+    levels: (d.levels || (d.map ? [{ name: 'Level 1', ...d.map }] : [])).map(m => ({
+      ...m, layers: (m.layers || []).map(l => { const u = unb64(l.data); return { ...l, data: new Int32Array(u.buffer, u.byteOffset, u.byteLength >> 2).slice() }; }),
+    })),
   };
   return normalizeProject(raw);
 }

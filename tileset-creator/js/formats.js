@@ -7,18 +7,35 @@ import { masksFor } from './terrain.js';
 
 export const slug = s => (String(s || 'map').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 40)) || 'map';
 
-/** Names of every file in a game pack, so exports and their JSON always agree. */
-export function packNames(p) {
+/**
+ * Names of every file in a game pack, so exports and their JSON always agree. The tileset files are
+ * shared; map files get the level name added when a project has more than one level.
+ */
+export function packNames(p, map = p.map) {
   const base = slug(p.name);
+  const lv = p.levels && p.levels.length > 1 ? `${base}-${levelSlug(p, map)}` : base;
   return {
-    base,
+    base, level: lv,
     tilesetPng: `${base}-tileset.png`,
-    mapPng: `${base}-map.png`,
-    tmj: `${base}.tmj`,
     tsj: `${base}-tileset.tsj`,
     kdlTileset: `${base}.tileset.json`,
-    kdlTilemap: `${base}.tilemap.json`,
+    godotTileset: `${base}-tileset.tres`,
+    mapPng: `${lv}-map.png`,
+    tmj: `${lv}.tmj`,
+    kdlTilemap: `${lv}.tilemap.json`,
+    godotScene: `${lv}.tscn`,
   };
+}
+/** A file-safe level name, unique within the project (two levels called "Cave" become cave and cave-2). */
+export function levelSlug(p, map) {
+  const used = new Map();
+  for (const m of p.levels) {
+    let s = slug(m.name), k = s, n = 2;
+    while ([...used.values()].includes(k)) k = `${s}-${n++}`;
+    used.set(m, k);
+    if (m === map) return k;
+  }
+  return slug(map.name);
 }
 
 /** A property value as Tiled wants it: { name, type, value }. */
@@ -53,7 +70,12 @@ function tiledWangsets(p) {
         : [b(1), b(2), b(4), b(8), b(16), b(32), b(64), b(128)];
       wangtiles.push({ tileid: t, wangid: id });
     }
-    return { name: tr.name, type: tr.kind === 'sides' ? 'edge' : 'mixed', tile: -1, colors: [{ name: tr.name, color: '#4fae4a', probability: 1, tile: -1 }], wangtiles };
+    const base = tr.base && p.terrains.find(t => t.id === tr.base);
+    // A transition terrain (Sand on Grass) uses colour 2 for its base wherever it isn't itself.
+    if (base) for (const w of wangtiles) w.wangid = w.wangid.map((v, k) => (v ? 1 : (tr.kind === 'sides' && k % 2 ? 0 : 2)));
+    const colors = [{ name: tr.name, color: '#4fae4a', probability: 1, tile: -1 }];
+    if (base) colors.push({ name: base.name, color: '#3f9a3a', probability: 1, tile: -1 });
+    return { name: tr.name, type: tr.kind === 'sides' ? 'edge' : 'mixed', tile: -1, colors, wangtiles };
   });
 }
 
@@ -86,8 +108,8 @@ export function tiledTileset(p, { image, cols = layoutCols(p) } = {}) {
  * Tiled map JSON (.tmj). Tile layers use global ids: 0 = empty, tile i = i + 1 (firstgid 1).
  * embedTileset true puts the tileset inside the map (one file + PNG), else it points at the .tsj.
  */
-export function tiledMap(p, { embedTileset = false, cols } = {}) {
-  const names = packNames(p);
+export function tiledMap(p, { embedTileset = false, cols, map = p.map } = {}) {
+  const names = packNames(p, map);
   const ts = tiledTileset(p, { cols });
   let tilesetRef = { firstgid: 1, source: names.tsj };
   if (embedTileset) {
@@ -97,16 +119,26 @@ export function tiledMap(p, { embedTileset = false, cols } = {}) {
   return {
     type: 'map', version: '1.10', tiledversion: '1.11.0',
     orientation: 'orthogonal', renderorder: 'right-down',
-    width: p.map.w, height: p.map.h, tilewidth: p.tileW, tileheight: p.tileH,
+    width: map.w, height: map.h, tilewidth: p.tileW, tileheight: p.tileH,
     infinite: false, compressionlevel: -1,
-    nextlayerid: p.map.layers.length + 1, nextobjectid: 1,
-    properties: [{ name: 'madeWith', type: 'string', value: 'Kralnu Dev Lab – Tileset Creator' }],
-    layers: p.map.layers.map((l, k) => ({
-      id: k + 1, name: l.name, type: 'tilelayer',
-      x: 0, y: 0, width: p.map.w, height: p.map.h,
-      opacity: l.opacity, visible: l.visible,
-      data: Array.from(l.data, tiledGid),
-    })),
+    nextlayerid: map.layers.length + 2, nextobjectid: (map.nextObjectId || 1),
+    properties: [{ name: 'madeWith', type: 'string', value: 'Kralnu Dev Lab – Tileset Creator' }, { name: 'level', type: 'string', value: map.name }],
+    layers: [
+      ...map.layers.map((l, k) => ({
+        id: k + 1, name: l.name, type: 'tilelayer',
+        x: 0, y: 0, width: map.w, height: map.h,
+        opacity: l.opacity, visible: l.visible,
+        data: Array.from(l.data, tiledGid),
+      })),
+      ...((map.objects || []).length ? [{
+        id: map.layers.length + 1, name: 'Objects', type: 'objectgroup', draworder: 'topdown', x: 0, y: 0, opacity: 1, visible: true,
+        objects: map.objects.map(o => ({
+          id: o.id, name: o.name, type: o.type, x: o.x, y: o.y, width: o.w, height: o.h, rotation: 0, visible: true,
+          ...(!o.w && !o.h ? { point: true } : {}),
+          ...(o.props ? { properties: Object.entries(o.props).map(([k, v]) => tiledProp(k, v)) } : {}),
+        })),
+      }] : []),
+    ],
     tilesets: [tilesetRef],
   };
 }
@@ -122,7 +154,7 @@ export function kdlTilesetData(p, { image, cols = layoutCols(p) } = {}) {
       ...(t.anim ? { animation: t.anim.map(f => ({ tile: f.tile, ms: f.ms })) } : {}),
       ...(t.props ? { properties: { ...t.props } } : {}),
     })),
-    terrains: (p.terrains || []).map(tr => ({ name: tr.name, kind: tr.kind, masks: tr.masks })),
+    terrains: (p.terrains || []).map(tr => ({ name: tr.name, kind: tr.kind, masks: tr.masks, ...(tr.base ? { base: (p.terrains.find(t => t.id === tr.base) || {}).name } : {}) })),
   };
 }
 
@@ -132,16 +164,19 @@ export function kdlTilesetData(p, { image, cols = layoutCols(p) } = {}) {
  * `collision` is ready to use in a game: one number per cell (0 none, 1 solid, 2 platform), worked
  * out from every visible layer.
  */
-export function kdlTilemapData(p, { tilesetId, tilesetFile } = {}) {
+export function kdlTilemapData(p, { tilesetId, tilesetFile, map = p.map } = {}) {
   return {
+    level: map.name,
     tileset: { id: tilesetId || null, file: tilesetFile || packNames(p).kdlTileset },
-    width: p.map.w, height: p.map.h, tileWidth: p.tileW, tileHeight: p.tileH,
-    layers: p.map.layers.map(l => {
+    width: map.w, height: map.h, tileWidth: p.tileW, tileHeight: p.tileH,
+    layers: map.layers.map(l => {
       const out = { name: l.name, visible: l.visible, opacity: l.opacity, data: Array.from(l.data, tileOf) };
       // Only when something is flipped: 1 = mirrored left-right, 2 = up-down, 4 = swapped x/y (applied first).
       if (l.data.some(v => flagsOf(v))) out.flags = Array.from(l.data, flagsOf);
       return out;
     }),
-    collision: { legend: { 0: 'none', 1: 'solid', 2: 'platform' }, data: Array.from(collisionGrid(p)) },
+    collision: { legend: { 0: 'none', 1: 'solid', 2: 'platform' }, data: Array.from(collisionGrid(p, { map })) },
+    // Objects in map pixels: x, y = top-left, or the point itself when w = h = 0.
+    objects: (map.objects || []).map(o => ({ id: o.id, name: o.name, type: o.type, x: o.x, y: o.y, w: o.w, h: o.h, ...(o.props ? { properties: { ...o.props } } : {}) })),
   };
 }
