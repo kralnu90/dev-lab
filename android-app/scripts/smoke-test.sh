@@ -18,14 +18,13 @@ adb logcat -d > smoke/logcat.txt
 echo "===== Capacitor / WebView log ====="
 grep -E "Capacitor|chromium|Console|WebView|AndroidRuntime|FATAL" smoke/logcat.txt | tail -n 200
 
-# The launcher builds one tile per tool; look for them in the accessibility tree.
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1
-echo "===== Visible text ====="
-grep -o 'text="[^"]\+"' smoke/ui.xml | head -n 60
-
-if grep -q 'text="Pixel Art' smoke/ui.xml && ! grep -q 'text="Reset all lab data"' smoke/ui.xml; then
-  echo "SMOKE TEST PASSED: tool tiles shown and closed panels hidden"
+# Look inside the WebView over DevTools (debug builds allow it): did the styles and scripts load?
+PID=$(adb shell pidof "$PKG" | tr -d '\r')
+SOCK=$(adb shell cat /proc/net/unix | grep -o "webview_devtools_remote_[0-9]*" | head -n 1)
+echo "app pid $PID, devtools socket $SOCK"
+adb forward tcp:9222 "localabstract:$SOCK"
+if node android-app/scripts/smoke-cdp.mjs 9222 smoke/cdp.jpg; then
+  echo "SMOKE TEST PASSED"
   exit 0
 fi
 echo "SMOKE TEST FAILED: launcher did not render properly"
