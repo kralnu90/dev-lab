@@ -1,5 +1,55 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 14 – 1 Dec 2026 (v0.14.0) – Storyboard Phase 2 (bring in the other tools)
+**Done**
+- **Reading other tools** (`js/sources.js`, read-only): opens another tool's IndexedDB only if it already exists (an `onupgradeneeded` means it didn't: the open is aborted, so nothing is ever created; tested with `indexedDB.databases()`). Sound Lab sounds are rendered to WAV with Sound Lab's own `normalizeSound` + `soundToWav`; Audio Lab samples (`kdl-audio-lab` / `samples`, the `blob`) are copied; audio files are kept as they are (duration via `decodeAudioData`). Pixel Art sprites via the Tileset Creator's `pixelart.js` + `compositeSpriteFrame` (all frames side by side, frame times kept); Tileset Creator levels via its `normalizeProject` + `TileSheet` + `renderMap`. Everything is copied into the board.
+- **Model**: `panel.sounds` (≤ 4: ref, `at` 0–30 s in 0.1 s, −30…+6 dB), `panel.stickers` (≤ 12: picture/strip, frames + times, pixel flag, centre x/y, width, rotation, flip, source), `panel.scene`, `board.cast` (≤ 24, unique names, 8 colours), `board.music` (ref, volume, fade out). `stickerFrame`, `castColor`, `renameSpeaker`, `soundEvents` / `soundsFrom` (what to start after a seek, part-way into sounds already playing), `musicLevel`. Storage, cloning (duplicate panel / board) and the `storyboard` file carry all of it (audio and sticker pictures as data URLs).
+- **Stickers**: panel → 🖼️ Stickers → Add: 🎨 Pixel Art (animated: all frames, or the first frame), 🧱 Level (pick a level → as the background, fill/fit, or as a sticker), 📂 picture file. New stickers start about 40 % of the panel's height (pixel art at a whole-number scale). New 🖐️ Move tool (V): tap to pick, drag to move, round handle to resize; bar: smaller, bigger, flip, turn 15°, front, back, copy, delete (or the Delete key); every change is one undo step in the panel's undo. Stickers draw on their own layer between the picture and the drawing, in thumbnails, Play, print, the contact sheet and the PNGs. Animated sprites animate in Play.
+- **Sounds**: panel → 🔊 Sounds → Add (Sound Lab / Audio Lab / File tabs, ▶ to listen first), each with "at" seconds and a volume slider, remove with Undo. Board menu → 🎵 Music: choose, listen, volume, fade out, change, remove. **Play** (`js/audio.js`) decodes everything, schedules panel sounds and the looping music with Web Audio, uses the audio clock while sound is on (pictures and sound stay together), reschedules on seek/skip, stops on pause, 🔊 mute button (M, remembered). Settings: music volume and sounds volume (separate, per the Kralnu standard).
+- **Cast and scenes**: board menu → 👥 Cast (add, "add everyone who speaks", tap a colour to change it, rename = renamed in every line, remove). Cast names come first in the dialogue suggestions; the "who" box shows the colour; subtitles show the name in it. 🎬 Scene heading field per panel: headings divide the board grid, print as headings, appear in the script, and show as a title card for the first 2.5 s in Play.
+- Exports: script text lists cast, music, scenes and sounds; print lists sounds per panel and the music; the zip is now "Panels, script, sounds" (each sound once, under `sounds/`).
+- Tests: unit 30/30 (+9: stickers, frames, sounds/music cleaning, cast, rename, clone, sound timing after a seek, music fade, file round trip with everything); `e2e.cjs` 18/18 (one menu label updated); new `e2e-phase2.cjs` 15/15 (seeds Sound Lab and Tileset Creator with their own code and Pixel Art/Audio Lab with their database layout; empty states create no databases; sticker crispness, Move with mouse and touch, undo; level background pixels; sounds from all three places; cast rename; music; Play schedules 3 sources on the audio clock, sprite frames change, mute/pause; file round trip and re-import plays; zip contents; other tools' data untouched; phone; no console errors).
+
+**Stubs / known limits (be honest)**
+- Sounds and pictures are copies: changing the original in Sound Lab / Pixel Art later doesn't update the board (said in the pickers).
+- Sounds start at a time inside their panel and play to their end (no trimming or fades per sound); a sound can't start in one panel and be set from another.
+- No pinch-to-resize for stickers (use the handle or −/+), rotation in 15° steps, no sticker opacity.
+- A level used as a sticker is drawn at 1 tile pixel = 1 picture pixel; very big levels make big pictures (fine for storyboards, heavy for 256×256-tile maps).
+- Storyboard files with sounds get large (audio is stored as WAV/base64).
+- Not yet tested on a real phone (audio unlock on iPhone happens on the Play tap; touch sticker dragging).
+
+**Next (Phase 3: out to games and video)**
+1. Video export of the animatic with sound (WebM via MediaRecorder; MP4 where the browser supports it).
+2. A cutscene file for game engines: JSON (+ a small Godot player script) with panels, timing, dialogue, cast colours and sound cues.
+3. Simple branching: a panel can end with choices that jump to other panels; Play lets you pick.
+
+## Session 13 – 1 Dec 2026 (v0.13.0) – Storyboard Phase 1 (panels, sketching, animatic)
+**Done**
+- PR #3 (Sound Lab part 3) merged; branch fast-forwarded to main.
+- New tool `storyboard/` (plain ES modules, no build; reuses the Tileset Creator's `ui.js`, `history.js` and base CSS, and Audio Lab's `zip.js`). Pure core `js/model.js`: boards (4 screen shapes, pictures stored at 960×540 / 800×600 / 720×720 / 540×960), panels (drawing + picture layers as PNG Blobs, paper colour, shot type, camera move, 0.5–30 s, transition, action, dialogue lines, notes, template prompt), cleaning/normalising, move/insert/remove, timeline, `panelAt`, eased camera moves (zoom/pan to 1.18×, shake; pans never show an edge: tested), transitions (`mixAt`: cut / cross-fade / fade from black; the first panel fades in), subtitle timing by line length, reading-time hint (~15 characters/s + 1 s), 4 starters (Blank, Cutscene 6 panels, Game intro 4, Comic strip 4 square) with prompts, `storyboard` asset in/out (layers as data URLs; prompts not exported).
+- Browser: `storage.js` (IndexedDB `kralnu-storyboard`: `boards` + `meta` with a small JPEG cover), `render.js` (cached ImageBitmaps, panel drawing, camera frames, cover, fitting imported pictures: cover/contain, pixel art kept sharp, refit on shape change), `sketch.js` (paper/picture + onion skin + ink + live canvases; smoothed strokes with coalesced events, pen pressure, see-through marker without overlap darkening, eraser; a second finger cancels the stroke; undo entries hold only the changed rectangle), `board.js` (board grid + panel view), `play.js` (animatic), `export.js`, `home.js`, `menus.js`, `main.js`.
+- **Board**: cards with number, thumbnail, shot/time/camera, action or first line (or the prompt, dim); ＋ Add panel; ⋯ play from here / duplicate / add after / move earlier/later / delete; drag to reorder (mouse straight away, touch after a 0.38 s press, edge auto-scroll); undo/redo for add, duplicate, move, delete and shape changes; board menu: rename, screen shape (pictures redrawn to fit, undoable), play, how to use, delete.
+- **Panel view**: big drawing area (fits the screen, tall boards too), tools Pen / Marker / Eraser / Colour (12 colours + any colour, 6 sizes) / Undo / Redo (per panel, kept while the board is open), keys P M E [ ] Ctrl+Z; details: shot, camera, time −/+ 0.5, transition, action, dialogue (speaker suggestions from the board, the next line suggests the other speaker), "these lines need about N s → Use N s", notes; ⋯ add/replace/remove picture (fill or show all), paper colour (or all panels), onion skin, clear drawing, play from here, duplicate, add after, delete. Fixed while testing: tapping the drawing didn't leave a text box (preventDefault stops focus moving), so shortcut keys typed into the dialogue.
+- **Play**: full-screen animatic with camera moves, cross-fades / fade from black, dialogue subtitles (Settings: dialogue / + action / off), tap to pause, ⏮ (start of panel, then previous) ⏭, scrub bar, Space / arrows / Esc, full screen. Fixed while testing: the scrub bar stopped following playback once it had been touched.
+- **Export**: print / Save as PDF (2/4/6 panels a page, A4, text on/off; print CSS shows only the print pages; fixed while testing: wide images pushed the right column off the page, number badges didn't print), contact sheet PNG, every panel as PNG + `script.txt` (zip), editable `.storyboard.json`. **Import**: storyboard files, or pictures → a new board with one panel each in natural name order.
+- Home per the Kralnu standard (Continue with cover, New, Import, Settings, More, Install, version), board cards with ⋯ rename / duplicate / download file / delete. Settings: shape and time for new boards, pen pressure, onion skin, subtitles, reset (this tool only).
+- Lab: launcher tile ready, `sw.js` `STORYBOARD` list (unit test enforces it), lab Reset deletes `kralnu-storyboard`, own manifest + generated icon. `shared/ASSET-FORMAT.md` documents the `storyboard` shape.
+- Tests: unit 21/21 (`storyboard/tests/unit.test.mjs`), e2e 18/18 (`storyboard/tests/e2e.cjs`: drawing incl. undo/marker alpha/colour, details, onion skin, pictures, board editing + drag + undo, animatic incl. subtitles/scrub/keys, exports incl. file round trip, zip contents and a real PDF from the print pages, shape change + undo, picture import order, reload, launcher, phone layout with touch drawing, pinch and long-press drag, no console errors). Sound Lab (unit 39, e2e-phase3 12), Tileset Creator (unit 67, e2e-phase3 12) and Audio Lab (unit 57) still pass.
+
+**Stubs / known limits (be honest)**
+- No sound yet: the animatic is silent (sounds from Sound Lab / Audio Lab are part 2). There is no music/SFX volume setting for that reason.
+- Drawing has no zoom, no fill bucket, no shapes or text tool, and one drawing layer per panel.
+- Undo for drawing lasts while the board is open (it is not saved); text boxes use the browser's own undo.
+- Changing the screen shape fits the old pictures inside the new shape (letterboxed), it does not crop or stretch.
+- No video export of the animatic yet (part 3).
+- Not yet tested on a real phone or with a real stylus (pressure, long-press drag on iPhone, printing from a phone).
+
+**Next (Phase 2: bring in the other tools)**
+1. Sounds per panel and a music bed from Sound Lab / Audio Lab (pick from their libraries, or import WAV); the animatic plays them, with a volume setting.
+2. Pictures from Pixel Art (sprites, animation frames) and Tileset Creator (a level as a backdrop) as movable, scalable stickers on a panel.
+3. A cast list (characters with colours used for their dialogue), scenes/acts to group panels.
+**Phase 3:** video export of the animatic (WebM with sound), a cutscene/dialogue file for game engines (JSON + Godot), simple branching choices.
+
 ## Session 12 – 1 Dec 2026 (v0.12.0) – Sound Lab Phase 3 (simple loops) – Sound Lab complete
 **Done**
 - **Drums** (`generate.js` `DRUMS`): seeded kick, snare, hi-hat, clap (uses the new repeat + tremolo), tom, bass recipes, offered in the loop editor.

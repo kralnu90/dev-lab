@@ -279,3 +279,39 @@ Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-proj
   x, y, source, atlas x, atlas y, alternative; flips as alternative flags 4096 H, 8192 V, 16384 transpose), plus `Objects`
   with `Marker2D` (points) and `Area2D` + `RectangleShape2D` (boxes); type and properties as `metadata/…`.
 - Paths are relative, so keep the files together. Not exported to Godot (yet): tile animations and terrain transitions.
+
+## Storyboard data shapes (v1)
+
+### `storyboard` (`<name>.storyboard.json`, made with `KDL.makeAsset('storyboard', name, data, { tool: 'storyboard' })`)
+
+```json
+{
+  "aspect": "16:9", "width": 960, "height": 540, "duration": 21.5,
+  "panels": [
+    { "id": "…", "start": 0, "duration": 4, "shot": "establishing", "move": "pan-right", "transition": "black",
+      "paper": "#ffffff", "action": "Night. Rain over the castle.", "dialogue": [{ "who": "Guard", "line": "Who goes there?" }],
+      "notes": "thunder", "ink": "data:image/png;base64,…", "background": "data:image/png;base64,…" }
+  ]
+}
+```
+
+- `aspect`: `16:9` (960×540), `4:3` (800×600), `1:1` (720×720) or `9:16` (540×960). Pictures are stored at that size.
+- `ink` is the drawing (transparent PNG), `background` the picture under it; either may be `null`. A panel looks like:
+  paper colour, then `background`, then `ink`. Only `data:image/…` URLs are read back.
+- `start` and `duration` are seconds (durations 0.5–30 in half seconds). `shot`: `"" | establishing | wide | medium | close |
+  extreme | over | pov | top | low`. `move`: `static | zoom-in | zoom-out | pan-left | pan-right | pan-up | pan-down | shake`
+  (zoom/pan go to 1.18× and back; pans keep the picture covering the frame). `transition`: `cut | fade` (cross-fade from the
+  previous panel) `| black` (fade up from black), lasting min(0.6 s, a third of the panel); the first panel always fades in.
+- Template prompts (the faint guidance text) are not saved in files.
+- Part 2 (v0.14.0) adds, all optional:
+  - `panels[].scene`: a scene heading (a new scene starts at this panel).
+  - `panels[].stickers`: `[{ id, name, image: "data:image/png;base64,…", frames, durations: [ms…], pixel, x, y, w, rot, flip, from }]`.
+    `image` holds all `frames` side by side (same width each). `x, y` is the centre and `w` the width, as fractions of
+    the panel (height keeps the frame's shape). `rot` is degrees clockwise, `flip` mirrors left–right, `pixel` means
+    draw without smoothing. `from`: `pixel-art | tileset | file`. Drawn after `background`, before `ink`, in list order.
+  - `panels[].sounds`: `[{ id, at, gainDb, name, duration, from, audio: "data:audio/wav;base64,…" }]`; `at` is
+    seconds into the panel (played at the panel's end at the latest), `from`: `sound-lab | audio-lab | file`.
+  - `music`: `{ name, duration, from, audio, gainDb, fadeOut }`, looping under the whole board, fading out over the
+    last min(1.5 s, a third of the board) when `fadeOut`.
+  - `cast`: `[{ id, name, color }]`; dialogue `who` matches a cast `name` (case-insensitive) for its colour.
+  - Sounds and pictures brought in from other tools are copies (the board never points at another tool's data).
