@@ -202,10 +202,16 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
   "data": {
     "image": "forest-tileset.png",
     "tileWidth": 16, "tileHeight": 16, "columns": 8, "rows": 3, "count": 20,
-    "tiles": [{ "index": 0, "collision": "none | solid | platform" }]
+    "tiles": [{ "index": 0, "collision": "none | solid | platform",
+                "animation": [{ "tile": 0, "ms": 120 }, { "tile": 1, "ms": 120 }],
+                "properties": { "damage": 2, "sound": "splash", "slippery": true } }],
+    "terrains": [{ "name": "Grass", "kind": "blob | sides", "masks": { "255": [16], "0": [17, 18] } }]
   }
 }
 ```
+- `animation` and `properties` only appear on tiles that have them. An animated tile plays its frames wherever it is on the map.
+- `terrains` are autotile sets. `masks` maps a neighbour mask to one or more tiles (variants). For `sides`: N=1, E=2, S=4, W=8.
+  For `blob` (47 tiles): N=1, NE=2, E=4, SE=8, S=16, SW=32, W=64, NW=128, and a corner bit only counts when both sides next to it are set.
 
 ### `tilemap` (`<name>.tilemap.json`)
 
@@ -221,11 +227,14 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
 }
 ```
 - `layers` are bottom first; `data` is row by row from the top-left, `width × height` numbers.
+- `flags` (only when something is flipped or rotated): per cell, 1 = mirrored left-right, 2 = mirrored up-down, 4 = x/y swapped
+  (applied first, like Tiled). Rotated 90° clockwise = 4 + 1, anticlockwise = 4 + 2, 180° = 1 + 2.
 - `collision.data` is worked out from every visible layer (solid beats platform). Platform = stand on it, jump through from below.
 - Tile `t` sits at column `t % columns`, row `floor(t / columns)` of the tileset image.
 - The same map is also exported as a Tiled map (`.tmj` + `.tsj`): there tile `t` is gid `t + 1` and `0` is empty;
-  collision is a `collision` string property (and the tile `type`) on each solid/platform tile.
+  collision is a `collision` string property (and the tile `type`) on each solid/platform tile; flips use Tiled's gid bits
+  (0x80000000 H, 0x40000000 V, 0x20000000 D); animations, properties and terrains (as `wangsets`) are included.
 
 ### Project file (`.kdltiles`)
 
-Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, tiles: [{ px: base64 RGBA, collision }], map: { w, h, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] } } }`.
+Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, terrains, tiles: [{ px: base64 RGBA, collision, anim?, props? }], map: { w, h, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] } } }`. In memory and in this file a cell is the tile index in the low 24 bits with the flip flags (1/2/4) in bits 24-26.

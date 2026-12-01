@@ -24,7 +24,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 |---|---|---|
 | `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
-| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Part 1 of 3: import (image / Pixel Art), layered map painting, stamps, collision, game pack export (PNG + Tiled + JSON) |
+| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Part 2 of 3: + terrains (autotiles), flip/rotate, random brush, lines, select/move/copy, animated tiles, tile properties |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
@@ -68,8 +68,9 @@ The Android APK is still built and released from the [pixel-editor](https://gith
 Tileset Creator (no install beyond Node; the e2e test uses Playwright + Chromium):
 
 ```
-node tileset-creator/tests/unit.test.mjs   # map editing, layers, resize, slicing, Pixel Art compositing, exports, project file, undo, sw.js list
+node tileset-creator/tests/unit.test.mjs   # map editing, layers, resize, slicing, flips, terrains, animation, properties, exports, project file, undo, sw.js list
 node tileset-creator/tests/e2e.cjs         # launcher → new map → paint/fill/box/pick → layers → collision → imports → export → reload → offline → phone
+node tileset-creator/tests/e2e-phase2.cjs  # terrains, flip/rotate, random, line, select/move/copy, animation, properties, export, reload, phone
 ```
 
 Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):

@@ -1,5 +1,29 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 8 – 1 Dec 2026 (v0.8.0) – Tileset Creator Phase 2 (smarter painting)
+**Done**
+- **Flip / rotate**: cells now hold `tile | flags << 24` (H=1, V=2, D=4, Tiled's order: D first). `model.js` composes orientations by applying them to a 2×2 test image (no hand tables), and works out the 8 canvas transforms the same way (`FLAG_MATRIX`); `transformStamp` turns whole stamps; rotation is only offered for square tiles. Keys X / Y / Z, buttons ⇋ ⇵ ⟳ in the new tool-options strip. Every place that reads a cell (usage, collision, remapping, normalise, exports, render) goes through `tileOf` / `flagsOf`.
+- **Terrains / autotiles** (`js/terrain.js`): `blob` (47 masks, corners only when both sides set) and `sides` (16). `paintTerrain` sets cells then re-fits them and their 8 neighbours; erase only removes this terrain's cells; off-map counts as connected; missing slots fall back (fewer corners → full tile → anything); variants are picked by a stable per-cell hash. Starter terrains Grass (blob) and Water (sides) are drawn by code at any tile size (`drawTerrainTile`: border on open sides, rounded outer corners, notched inner corners). New maps with starter tiles now also get both terrains (80 tiles, 8 columns).
+- **Terrain UI** (`js/tileui.js`): ☰ → Terrains / the 🌿 tool: list (use, edit), New terrain, Starter terrains; editor with type (47 / 16), slot grid with mask diagrams, a tileset picker (reused TilePanel in `pickerOnly` mode) that fills the highlighted slot and jumps to the next empty one, drag a block to fill every slot in mask order, variants toggle, clear slot, delete. Terrain edits have their own cheap undo entries.
+- **Tools**: now Brush, Erase, Fill, Box, **Select**, **Terrain** (Pick merged into Select: tap = pick a tile, drag = select an area; drag inside to move; Copy (as stamp → Brush), Cut, Delete, Flip; Ctrl+C/X/V, Del, Ctrl+A, Esc). **Random** (brush/box/fill pick a random non-empty cell of the stamp) and **Line** (or Shift+drag) in the options strip.
+- **Animated tiles**: `tile.anim = [{ tile, ms }]`; ⋯ → Animate selected tiles / Edit animation (per-frame ms, same time for all, remove frames, live preview); the map plays them (animated tiles are left out of the chunk cache and drawn live per frame; ☰ / A toggles playback, remembered). Pixel Art import: "Animate across frames" (on by default) turns each tile position into an animation through the frames, with Pixel Art's frame times. Removing/reordering tiles remaps frames; frames of a used animation count as used.
+- **Tile properties**: ⋯ → Tile properties: key/value rows, numbers and true/false typed automatically (`parseProp`), validated keys.
+- **Exports**: Tiled gids with flip bits, `animation`, typed `properties`, terrains as `wangsets` (mixed / edge); KDL tilemap adds `flags` arrays only when needed; KDL tileset adds `animation`, `properties`, `terrains`. Project file carries everything. `shared/ASSET-FORMAT.md` updated.
+- Tests: unit 54/54 (orientation algebra, stamps, random, regions, animation, properties, terrains incl. exact 3×3 tiles, fallbacks, exports, round trip); `e2e.cjs` 18/18 (updated for the 8-column starter layout, plus Pixel Art auto-animation); new `e2e-phase2.cjs` 15/15 (desktop + phone, no console errors).
+
+**Stubs / known limits (be honest)**
+- Collision ignores flips (a platform flipped upside down is still a platform on its top side in the collision grid).
+- Terrains: one terrain per cell (no terrain-to-terrain transitions like grass-meets-sand in a single tile yet); Tiled wangsets are written but not checked inside Tiled itself.
+- Select works on the current layer only; no rotate for a selection (rotate the copied stamp instead).
+- Animated tiles show their first frame in exported PNGs and thumbnails (correct for engines, but the map PNG doesn't animate).
+- Undo for structural edits still snapshots every layer (memory on huge maps).
+- Not yet tested on a real phone/tablet.
+
+**Next (Phase 3)**
+1. Object layer: spawn points, triggers, signs with properties (Tiled object layer + JSON).
+2. Native Godot 4 export (TileSet .tres with terrains + TileMap scene), and maybe LDtk.
+3. Several levels per project sharing one tileset; send a map to Storyboard; terrain transitions (two terrains in one tile).
+
 ## Session 7 – 30 Nov 2026 (v0.7.0) – Tileset Creator Phase 1 (import, paint, collision, export)
 **Done**
 - New tool `tileset-creator/` (plain ES modules, no build step, like Audio Lab). Files: `js/model.js` (pure document model: layers, cells, stamps, fill, rect, resize with anchor, remove/move tiles with map remapping, collision grid, atlas packing, project file), `js/slice.js` (cut images into tiles with offset/gaps, skip empty, merge duplicates incl. against existing tiles, keep-sheet-layout placement, Pixel Art sprite compositing), `js/formats.js` (Tiled .tmj/.tsj, KDL `tileset`/`tilemap`), `js/starter.js` (12 code-drawn starter tiles at any size), `js/render.js` (tile sheet, chunked layer cache of 32×32 tiles, map/atlas images, thumbnails), `js/mapview.js` (canvas, pan/zoom, pinch, two/three-finger tap undo/redo, grid, collision overlay, previews), `js/tilepanel.js`, `js/importer.js`, `js/editor.js`, `js/export.js`, `js/home.js`, `js/menus.js`, `js/storage.js` (IndexedDB `kralnu-tileset-creator`), `js/pixelart.js` (reads Pixel Art's IndexedDB read-only, never creates it), `js/ui.js`, `js/history.js`.

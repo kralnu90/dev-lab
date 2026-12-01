@@ -42,7 +42,7 @@ async function pixelArtPicker(p, parent, onDone) {
       if (!doc) { toast('Could not open that sprite', { type: 'error' }); return; }
       const img = spriteToImage(doc);
       s.close(); parent.close();
-      sliceSheet(p, img, { name: sp.name, hint: doc.grid && doc.grid.w ? { w: doc.grid.w, h: doc.grid.h } : { w: doc.width, h: doc.height }, frames: doc.frames.length }, onDone);
+      sliceSheet(p, img, { name: sp.name, hint: doc.grid && doc.grid.w ? { w: doc.grid.w, h: doc.grid.h } : { w: doc.width, h: doc.height }, frames: doc.frames.length, frameW: doc.width, frameH: doc.height, durations: doc.frames.map(f => f.duration || 100) }, onDone);
     } },
     sp.thumb ? h('img', { src: sp.thumb, alt: '' }) : h('span', { class: 'ph' }, '🎨'),
     h('span', {}, h('b', {}, sp.name || 'Untitled'), h('small', {}, `${sp.width} × ${sp.height}${sp.frames > 1 ? ` · ${sp.frames} frames` : ''}`))));
@@ -53,12 +53,12 @@ async function pixelArtPicker(p, parent, onDone) {
 /**
  * Step 2: slice preview. onDone({ add, cols, tileW, tileH, srcIndex, srcCols, srcRows, place, name })
  */
-export function sliceSheet(p, img, { name = 'image', hint, frames } = {}, onDone) {
+export function sliceSheet(p, img, { name = 'image', hint, frames, frameW, frameH, durations } = {}, onDone) {
   const canChangeSize = p.tiles.length === 0;
   let tw = p.tileW, th = p.tileH;
   if (canChangeSize) { const g = guessTileSize(img.width, img.height, hint); tw = g.w; th = g.h; }
   const o = { offX: 0, offY: 0, gapX: 0, gapY: 0 };
-  let keepLayout = true, place = false;
+  let keepLayout = true, place = false, animate = frames > 1;
 
   const s = sheet({ title: `Add tiles: ${name}`, wide: true });
   const src = imageToCanvas(img);
@@ -77,6 +77,7 @@ export function sliceSheet(p, img, { name = 'image', hint, frames } = {}, onDone
     row('Tile size', h('span', { class: 'pair' }, twF, '×', thF), canChangeSize ? 'Sets the tile size for this map' : 'Fixed: this map already has tiles'),
     row('Keep sheet layout', toggle(keepLayout, v => { keepLayout = v; update(); }), 'Groups (trees, houses) stay together. Off: skip empty and duplicate tiles'),
     row('Also paint it on the map', toggle(place, v => { place = v; }), 'Rebuilds the picture on the current layer, from the top-left'),
+    frames > 1 ? row('Animate across frames', toggle(animate, v => { animate = v; update(); }), `Each tile plays through the ${frames} frames, with Pixel Art's timing`) : null,
     h('details', { class: 'adv' }, h('summary', {}, 'Margins and gaps'),
       row('Offset X / Y', h('span', { class: 'pair' }, f('offX'), f('offY')), 'Pixels to skip at the left and top'),
       row('Gap X / Y', h('span', { class: 'pair' }, f('gapX'), f('gapY')), 'Pixels between tiles')),
@@ -115,7 +116,20 @@ export function sliceSheet(p, img, { name = 'image', hint, frames } = {}, onDone
     if (total > MAX_TILES) warn = ` That is more than ${MAX_TILES} tiles in total: try turning Keep sheet layout off.`;
     summary.innerHTML = esc(parts.join(' · ') + '.') + (warn ? `<br><span class="warn-text">${esc(warn.trim())}</span>` : '');
     addBtn.disabled = !placed.add.length || total > MAX_TILES;
-    result = { ...placed, tileW: tw, tileH: th, srcCols: sliced.cols, srcRows: sliced.rows, name };
+    result = { ...placed, tileW: tw, tileH: th, srcCols: sliced.cols, srcRows: sliced.rows, name, anims: animate ? frameAnims(placed.srcIndex, sliced.cols) : [] };
+    if (result.anims.length) summary.append(h('br'), `▶ ${result.anims.length} animated tile${result.anims.length === 1 ? '' : 's'} will be made from the frames.`);
+    else if (animate && frames > 1) summary.append(h('br'), h('span', { class: 'hint' }, 'No animation: the frames must split into whole tiles with no offset or gaps, and differ from each other.'));
+  }
+  /** One animation per tile position inside a frame: the same position in frame 1, 2, 3 … */
+  function frameAnims(srcIndex, srcCols) {
+    if (!(frames > 1) || o.offX || o.offY || o.gapX || o.gapY || frameW % tw || frameH % th) return [];
+    const fc = frameW / tw, fr = frameH / th, out = [];
+    for (let r = 0; r < fr; r++) for (let c = 0; c < fc; c++) {
+      const tiles = [];
+      for (let k = 0; k < frames; k++) tiles.push(srcIndex[r * srcCols + k * fc + c]);
+      if (tiles.every(t => t >= 0) && new Set(tiles).size > 1) out.push({ tiles, ms: durations });
+    }
+    return out;
   }
   addBtn.onclick = () => { if (!result) return; s.close(); onDone({ ...result, place }); };
   requestAnimationFrame(update);

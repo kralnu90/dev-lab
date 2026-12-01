@@ -5,7 +5,8 @@
 import * as M from '../js/model.js';
 import { sliceImage, gridFor, guessTileSize, spriteToImage, compositeSpriteFrame, placeSlice } from '../js/slice.js';
 import { starterTiles } from '../js/starter.js';
-import { tiledMap, tiledTileset, kdlTilemapData, kdlTilesetData, packNames, slug } from '../js/formats.js';
+import { tiledMap, tiledTileset, kdlTilemapData, kdlTilesetData, packNames, slug, tiledGid } from '../js/formats.js';
+import * as T from '../js/terrain.js';
 import { History } from '../js/history.js';
 import fs from 'node:fs';
 
@@ -286,6 +287,198 @@ test('History undo/redo, redo cleared by a new edit, capped', () => {
   h.undo(); h.undo(); eq(v, 3); h.redo(); eq(v, 7);
   v += 100; h.push(step(100)); ok(!h.canRedo);
   h.undo(); h.undo(); h.undo(); eq(h.undo(), null); eq(v, 1);
+});
+
+/* ---------- Phase 2: flips and rotation ---------- */
+test('cell values carry flip flags; EMPTY stays -1', () => {
+  const v = M.withFlags(5, M.FLIP_H | M.FLIP_D);
+  eq([M.tileOf(v), M.flagsOf(v), v >= 0], [5, 5, true]);
+  eq([M.tileOf(-1), M.flagsOf(-1), M.withFlags(-1, 3)], [-1, 0, -1]);
+});
+test('composeFlags: flips undo themselves, four turns = none, cw then ccw = none', () => {
+  for (let f = 0; f < 8; f++) {
+    eq(M.composeFlags('h', M.composeFlags('h', f)), f, 'hh ' + f);
+    eq(M.composeFlags('v', M.composeFlags('v', f)), f, 'vv ' + f);
+    let g = f; for (let k = 0; k < 4; k++) g = M.composeFlags('cw', g); eq(g, f, 'cw×4 ' + f);
+    eq(M.composeFlags('ccw', M.composeFlags('cw', f)), f, 'cw ccw ' + f);
+  }
+  eq(M.composeFlags('cw', 0), M.FLIP_D | M.FLIP_H, 'Tiled: 90° clockwise = D + H');
+  eq(M.composeFlags('ccw', 0), M.FLIP_D | M.FLIP_V, 'Tiled: 90° anticlockwise = D + V');
+  eq(M.composeFlags('h', M.composeFlags('v', 0)), M.FLIP_H | M.FLIP_V, '180°');
+});
+test('FLAG_MATRIX has a canvas transform for all 8 orientations', () => {
+  eq(M.FLAG_MATRIX.length, 8); ok(M.FLAG_MATRIX.every(m => Array.isArray(m)));
+  eq(M.FLAG_MATRIX[0], [1, 0, 0, 1]); eq(M.FLAG_MATRIX[M.FLIP_H], [-1, 0, 0, 1]); eq(M.FLAG_MATRIX[M.FLIP_V], [1, 0, 0, -1]);
+});
+test('transformStamp moves cells and turns each tile', () => {
+  const st = { w: 2, h: 1, cells: [1, -1] };
+  const h = M.transformStamp(st, 'h');
+  eq(h.cells, [-1, M.withFlags(1, M.FLIP_H)]);
+  const r = M.transformStamp({ w: 2, h: 1, cells: [1, 2] }, 'cw');
+  eq([r.w, r.h], [1, 2]);
+  eq(r.cells.map(M.tileOf), [1, 2], 'left-to-right becomes top-to-bottom');
+  eq(r.cells.map(M.flagsOf), [5, 5]);
+  const back = M.transformStamp(r, 'ccw');
+  eq(back.cells, [1, 2], 'turned back');
+  ok(M.canRotate({ tileW: 16, tileH: 16 }) && !M.canRotate({ tileW: 16, tileH: 8 }));
+});
+test('flags survive removeTiles / moveTile; Tiled gid flag bits', () => {
+  const p = proj(3, 1); p.map.layers[0].data.set([M.withFlags(2, M.FLIP_V), 3, 0]);
+  M.removeTiles(p, [0]);
+  eq(Array.from(p.map.layers[0].data), [M.withFlags(1, M.FLIP_V), 2, -1]);
+  eq(tiledGid(M.withFlags(1, M.FLIP_V)), 2 + 0x40000000);
+  eq(tiledGid(M.withFlags(0, 7)), 1 + 0x80000000 + 0x40000000 + 0x20000000);
+  eq(tiledGid(-1), 0);
+  eq(M.tileUsage(p)[1], 1, 'usage ignores flags');
+});
+
+/* ---------- Phase 2: random brush, regions ---------- */
+test('random picker only returns non-empty stamp cells, seeded', () => {
+  const pick = M.randomPicker({ w: 3, h: 1, cells: [4, -1, 7] }, M.rng(42));
+  const got = new Set([...Array(200)].map(pick));
+  eq([...got].sort(), [4, 7]);
+  eq(M.randomPicker({ w: 1, h: 1, cells: [-1] })(), -1);
+  const p = proj(4, 4), L = p.map.layers[0];
+  M.fillRect(M.changes(p.map, L), { w: 2, h: 1, cells: [1, 2] }, 0, 0, 3, 3, M.randomPicker({ w: 2, h: 1, cells: [1, 2] }, M.rng(7)));
+  const d = Array.from(L.data); ok(d.every(v => v === 1 || v === 2) && d.includes(1) && d.includes(2), 'random fill uses both');
+});
+test('moveRegion clears the old place, keeps overlap right, drops cells off the map', () => {
+  const p = proj(4, 2), L = p.map.layers[0];
+  L.data.set([0, 1, -1, -1, 2, 3, -1, -1]);
+  const ch = M.changes(p.map, L);
+  const r = M.moveRegion(ch, p.map, L, { x0: 0, y0: 0, x1: 1, y1: 1 }, 1, 0);
+  eq(Array.from(L.data), [-1, 0, 1, -1, -1, 2, 3, -1]);
+  eq(r, { x0: 1, y0: 0, x1: 2, y1: 1 });
+  M.moveRegion(M.changes(p.map, L), p.map, L, r, 2, 0);
+  eq(Array.from(L.data), [-1, -1, -1, 0, -1, -1, -1, 2], 'right column fell off');
+  eq(ch.list().length > 0, true);
+});
+test('flipRegion mirrors cells and tiles; clampRect', () => {
+  const p = proj(3, 1), L = p.map.layers[0]; L.data.set([0, 1, 2]);
+  M.flipRegion(M.changes(p.map, L), p.map, L, { x0: 0, y0: 0, x1: 2, y1: 0 }, 'h');
+  eq(Array.from(L.data).map(M.tileOf), [2, 1, 0]); eq(M.flagsOf(L.data[0]), M.FLIP_H);
+  eq(M.clampRect(p.map, { x0: 5, y0: -3, x1: -1, y1: 9 }), { x0: 0, y0: 0, x1: 2, y1: 0 });
+});
+
+/* ---------- Phase 2: animation, properties ---------- */
+test('animFrame walks frames by duration and loops', () => {
+  const tiles = [{ anim: [{ tile: 0, ms: 100 }, { tile: 2, ms: 50 }] }, {}, {}];
+  eq([0, 99, 100, 149, 150, 260].map(ms => M.animFrame(tiles, 0, ms)), [0, 0, 2, 2, 0, 2]);
+  eq(M.animFrame(tiles, 1, 500), 1);
+});
+test('removing a frame tile shortens or drops the animation; usage counts frames', () => {
+  const p = proj(2, 1);
+  p.tiles[0].anim = [{ tile: 0, ms: 100 }, { tile: 2, ms: 100 }, { tile: 3, ms: 100 }];
+  p.map.layers[0].data.set([0, -1]);
+  eq(Array.from(M.tileUsage(p)), [1, 0, 1, 1], 'frames 2 and 3 count as used');
+  M.removeTiles(p, [2]);
+  eq(p.tiles[0].anim, [{ tile: 0, ms: 100 }, { tile: 2, ms: 100 }], 'tile 3 became 2');
+  M.removeTiles(p, [2]);
+  eq(p.tiles[0].anim, undefined, 'one frame left: no animation');
+});
+test('parseProp types values', () => {
+  eq([M.parseProp('12'), M.parseProp('-1.5'), M.parseProp('true'), M.parseProp(' door '), M.parseProp('1e3')], [12, -1.5, true, 'door', '1e3']);
+});
+test('normalize keeps valid anim/props/terrains and drops broken ones', () => {
+  const p = proj(1, 1);
+  p.tiles[0].anim = [{ tile: 0, ms: 5 }, { tile: 99, ms: 100 }, { tile: 1, ms: 100 }];
+  p.tiles[1].props = { damage: 3, 'bad key!': 1, ok: true, obj: {} };
+  p.terrains = [{ name: 'G', kind: 'nope', masks: { 255: [1, 50], 999: [1], x: [2] } }];
+  const q = M.normalizeProject(M.cloneProject(p));
+  eq(q.tiles[0].anim, [{ tile: 0, ms: 10 }, { tile: 1, ms: 100 }]);
+  eq(q.tiles[1].props, { damage: 3, ok: true });
+  eq([q.terrains[0].kind, q.terrains[0].masks], ['blob', { 255: [1] }]);
+});
+
+/* ---------- Phase 2: terrains ---------- */
+test('47 blob masks and 16 side masks', () => {
+  eq(T.BLOB_MASKS.length, 47); eq(T.SIDE_MASKS.length, 16);
+  ok(T.BLOB_MASKS.includes(255) && T.BLOB_MASKS.includes(0));
+  eq(T.normBlob(T.NE), 0, 'lonely corner dropped'); eq(T.normBlob(T.N | T.E | T.NE), T.N | T.E | T.NE);
+});
+function terrainProject(kind = 'blob') {
+  const p = proj(5, 5, 0);
+  const tr = T.newTerrain('G', kind);
+  const masks = T.masksFor(kind);
+  masks.forEach((m, k) => { p.tiles.push(M.newTile(2, 2, solid(2, 2, k, 1, 1))); tr.masks[m] = [k]; });
+  p.terrains.push(tr);
+  return { p, tr, idx: m => masks.indexOf(m) };
+}
+test('painting a 3×3 blob picks the right tile for every cell', () => {
+  const { p, tr, idx } = terrainProject('blob'), L = p.map.layers[0];
+  const cells = []; for (let y = 1; y <= 3; y++) for (let x = 1; x <= 3; x++) cells.push([x, y]);
+  T.paintTerrain(M.changes(p.map, L), p.map, L, tr, cells);
+  const at = (x, y) => L.data[y * 5 + x];
+  eq(at(2, 2), idx(255), 'centre is full');
+  eq(at(1, 1), idx(T.E | T.SE | T.S), 'top-left corner');
+  eq(at(2, 1), idx(T.E | T.SE | T.S | T.SW | T.W), 'top edge');
+  eq(at(0, 0), -1, 'outside untouched');
+});
+test('terrain: map edge counts as connected; erase updates neighbours; erase ignores other tiles', () => {
+  const { p, tr, idx } = terrainProject('sides'), L = p.map.layers[0];
+  const row = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]];
+  T.paintTerrain(M.changes(p.map, L), p.map, L, tr, row);
+  eq(L.data[0], idx(1 | 2 | 8), 'left end joins the map edge on N, E, W (open to the south)');
+  T.paintTerrain(M.changes(p.map, L), p.map, L, tr, [[2, 0]], true);
+  eq(L.data[2], -1); eq(L.data[1], idx(1 | 8), 'neighbour lost its east side');
+  p.tiles.push(M.newTile(2, 2, solid(2, 2, 200, 0, 0))); // not part of the terrain
+  L.data[10] = 16;
+  T.paintTerrain(M.changes(p.map, L), p.map, L, tr, [[0, 2], [1, 2]], true);
+  eq([L.data[10], L.data[11]], [16, -1], 'erase leaves other tiles and empty cells alone');
+});
+test('tileFor falls back to fewer corners, then the full tile; variants are stable per cell', () => {
+  const tr = T.newTerrain('x', 'blob');
+  tr.masks[255] = [9]; tr.masks[T.N | T.E | T.S | T.W] = [5]; tr.masks[0] = [3, 4];
+  eq(T.tileFor(tr, 255 & ~T.NE), 5, 'missing corner → sides-only tile');
+  eq(T.tileFor(tr, T.N), 9, 'missing everything → full');
+  const a = T.tileFor(tr, 0, 3, 7); eq(T.tileFor(tr, 0, 3, 7), a);
+  const seen = new Set([...Array(50)].map((_, i) => T.tileFor(tr, 0, i, i * 3))); eq([...seen].sort(), [3, 4], 'both variants used');
+});
+test('assignInOrder and starter terrains', () => {
+  const tr = T.assignInOrder(T.newTerrain('s', 'sides'), [...Array(16).keys()].map(k => k + 100));
+  eq(tr.masks[0], [100]); eq(tr.masks[15], [115]); eq(T.slotCount(tr), 16);
+  for (const def of T.STARTER_TERRAINS) {
+    const tiles = T.starterTerrainTiles(def, 16, 16);
+    eq(tiles.length, def.kind === 'blob' ? 47 : 16);
+    eq(new Set(tiles.map(t => M.tileHash(t.px))).size, tiles.length, def.name + ' tiles all different');
+    ok(!M.isEmptyPixels(tiles[0].px));
+  }
+  const full = T.starterTerrainTiles(T.STARTER_TERRAINS[0], 8, 8).find(t => t.mask === 255).px;
+  ok([...Array(64).keys()].every(i => full[i * 4 + 3] === 255), 'full tile is solid edge to edge');
+});
+test('removeTiles remaps terrain slots', () => {
+  const { p, tr } = terrainProject('sides');
+  M.removeTiles(p, [0]);
+  eq(tr.masks[0], undefined); eq(tr.masks[1], [0]);
+});
+
+/* ---------- Phase 2: exports ---------- */
+test('exports carry flips, animations, properties and terrains', () => {
+  const { p } = terrainProject('sides');
+  p.tiles[2].anim = [{ tile: 2, ms: 80 }, { tile: 3, ms: 120 }];
+  p.tiles[3].props = { damage: 2, name: 'lava', hot: true, speed: 1.5 };
+  p.map.layers[0].data[0] = M.withFlags(1, M.FLIP_H);
+  const ts = tiledTileset(p);
+  const t2 = ts.tiles.find(t => t.id === 2), t3 = ts.tiles.find(t => t.id === 3);
+  eq(t2.animation, [{ tileid: 2, duration: 80 }, { tileid: 3, duration: 120 }]);
+  eq(t3.properties, [{ name: 'damage', type: 'int', value: 2 }, { name: 'name', type: 'string', value: 'lava' }, { name: 'hot', type: 'bool', value: true }, { name: 'speed', type: 'float', value: 1.5 }]);
+  eq(ts.wangsets[0].type, 'edge'); eq(ts.wangsets[0].wangtiles.length, 16);
+  eq(ts.wangsets[0].wangtiles[15].wangid, [1, 0, 1, 0, 1, 0, 1, 0]);
+  eq(tiledMap(p).layers[0].data[0], 2 + 0x80000000);
+  const km = kdlTilemapData(p);
+  eq([km.layers[0].data[0], km.layers[0].flags[0], km.layers[0].flags[1]], [1, M.FLIP_H, 0]);
+  const kt = kdlTilesetData(p);
+  eq(kt.tiles[2].animation, [{ tile: 2, ms: 80 }, { tile: 3, ms: 120 }]); eq(kt.tiles[3].properties.name, 'lava');
+  eq(kt.terrains[0].kind, 'sides');
+  const plain = proj(2, 1); eq(kdlTilemapData(plain).layers[0].flags, undefined, 'no flags array when nothing is flipped');
+});
+test('project file round trip keeps anim, props, terrains and flags', () => {
+  const { p } = terrainProject('blob');
+  p.tiles[0].anim = [{ tile: 0, ms: 90 }, { tile: 1, ms: 90 }]; p.tiles[1].props = { k: 'v' };
+  p.map.layers[0].data[3] = M.withFlags(4, 6);
+  const q = M.projectFromFile(JSON.parse(JSON.stringify(M.projectToFile(p, '0.8.0'))));
+  eq(q.tiles[0].anim, p.tiles[0].anim); eq(q.tiles[1].props, { k: 'v' });
+  eq(q.terrains[0].masks[255], p.terrains[0].masks[255]); eq(q.map.layers[0].data[3], M.withFlags(4, 6));
 });
 
 /* ---------- offline list ---------- */

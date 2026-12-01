@@ -1,5 +1,7 @@
 // Starter tiles: a small original set drawn by code at any tile size, so a new map has something
 // to paint with straight away. Seeded, so the same size always gives the same tiles.
+import { newTile } from './model.js';
+import { STARTER_TERRAINS, starterTerrainTiles, newTerrain } from './terrain.js';
 
 function rng(seed) {
   let s = seed >>> 0 || 1;
@@ -48,4 +50,36 @@ export function starterTiles(tw, th) {
     }],
   ];
   return defs.map(([name, collision, fn], i) => ({ name, collision, px: tile(tw, th, fn, 1234 + i * 977 + tw * 31 + th) }));
+}
+
+/**
+ * Add starter content to a project (mutates it). Each group starts on a fresh tileset row.
+ * Returns { firstTile, terrains: [terrain] } so the editor can select what was added.
+ */
+export function addStarterContent(p, { tiles = true, terrains = true } = {}) {
+  const cols = Math.max(1, p.tileCols || 8);
+  const padRow = () => { while (p.tiles.length % cols !== 0) p.tiles.push(newTile(p.tileW, p.tileH)); };
+  let firstTile = -1;
+  const added = [];
+  if (tiles) {
+    padRow();
+    firstTile = p.tiles.length;
+    for (const t of starterTiles(p.tileW, p.tileH)) { const nt = newTile(p.tileW, p.tileH, t.px); nt.collision = t.collision; p.tiles.push(nt); }
+  }
+  if (terrains) {
+    for (const def of STARTER_TERRAINS) {
+      padRow();
+      const tr = newTerrain(def.name, def.kind);
+      for (const { mask, px } of starterTerrainTiles(def, p.tileW, p.tileH)) {
+        const nt = newTile(p.tileW, p.tileH, px);
+        nt.collision = def.name === 'Water' ? 'none' : 'solid';
+        tr.masks[mask] = [p.tiles.length];
+        p.tiles.push(nt);
+      }
+      p.terrains.push(tr);
+      added.push(tr);
+      if (firstTile < 0) firstTile = tr.masks[255] ? tr.masks[255][0] : p.tiles.length - 1;
+    }
+  }
+  return { firstTile, terrains: added };
 }
