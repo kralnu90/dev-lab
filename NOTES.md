@@ -10,6 +10,8 @@
 - **`shared/lab.js`**: `KDL.NATIVE` (Capacitor native). In the app: no service worker; update check reads the latest dev-lab GitHub Release (needs an `.apk` asset); Update / Get Latest Version open the releases page (Browser plugin); `isStandalone()` is true so Install buttons hide; `<a download>` with blob:/data: links (WebView ignores them) are written to the cache and sent to the share sheet. New `KDL.openExternal`, `KDL.RELEASES_URL`.
 - **Pixel Art lab build**: `build-lab.mjs` sets `KDL_LAB=1` → vite `define __DEV_LAB__` → `IN_DEV_LAB`: its native update check compares the bundled `../version.json` with the latest dev-lab release and links there (was pixel-editor's). Rebuilt; Vitest 99/99.
 
+- **v0.19.1**: first signed release v0.19.0 published (cert SHA-256 69:8A:FC:AB…5A:5B). Its manifest had AD_ID / ADSERVICES_* / install-referrer permissions merged in from Google libraries (social login); removed with `tools:node="remove"` in `AndroidManifest.xml`.
+
 **Known limits**
 - Not yet run on a real phone or emulator (no Android SDK in the build container): first install needs a manual check of exports/share, microphone recording and Drive sign-in. Drive sign-in in the lab app also needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1.
 - Very large exports (long videos) go through the bridge as base64, so they can be slow or run out of memory.
