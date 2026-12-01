@@ -59,8 +59,30 @@ if (shot.result?.data) {
   console.log(shot.result.data);
   console.log('===== End screenshot =====');
 }
+// Open every tool page (folder addresses, the way the launcher links them) and check each one
+// really is that tool's page with all its files loaded.
+const TOOLS = ['pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio-lab', 'storyboard'];
+const pageExpr = `JSON.stringify({
+  url: location.href, title: document.title, launcher: !!document.getElementById('toolGrid'),
+  sheets: [...document.styleSheets].map(s => { try { return s.cssRules.length; } catch (e) { return -1; } }),
+  bad: performance.getEntriesByType('resource').filter(e => e.responseStatus >= 400).map(e => e.name + ' ' + e.responseStatus),
+  errors: (window.__smokeErrors || []),
+})`;
+let toolsOk = true;
+console.log('===== Tool pages =====');
+for (const t of TOOLS) {
+  events.length = 0;
+  await send('Page.navigate', { url: `https://localhost/${t}/` });
+  await new Promise((r) => setTimeout(r, 5000));
+  const pr = await send('Runtime.evaluate', { expression: pageExpr, returnByValue: true });
+  let info; try { info = JSON.parse(pr.result.result.value); } catch { info = { error: JSON.stringify(pr) }; }
+  const exceptions = events.filter((e) => e.method === 'Runtime.exceptionThrown').map((e) => e.params.exceptionDetails.exception?.description || e.params.exceptionDetails.text);
+  const good = info && !info.launcher && info.bad?.length === 0 && info.sheets?.length > 0 && info.sheets.every((n) => n > 0) && exceptions.length === 0;
+  if (!good) toolsOk = false;
+  console.log((good ? 'OK   ' : 'FAIL ') + t, JSON.stringify({ ...info, exceptions }));
+}
 ws.close();
 let ok = false;
-try { const j = JSON.parse(report); ok = j.tiles > 0 && j.settingsHidden === 'none'; } catch {}
+try { const j = JSON.parse(report); ok = j.tiles > 0 && j.settingsHidden === 'none' && toolsOk; } catch {}
 console.log(ok ? 'CDP CHECK PASSED' : 'CDP CHECK FAILED');
 process.exit(ok ? 0 : 1);

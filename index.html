@@ -9,7 +9,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script>window.__kdlLoadErrors=[];addEventListener('error',function(e){var t=e.target;if(t&&(t.src||t.href))window.__kdlLoadErrors.push(t.src||t.href);},true);</script>
-<link rel="stylesheet" crossorigin href="shared/lab.css">
+<link rel="stylesheet" href="shared/lab.css">
 </head>
 <body>
 <header class="topbar">
@@ -60,6 +60,7 @@
 <div class="overlay hidden" id="newsPanel">
   <div class="sheet">
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>What's New</h2></div>
+    <p><strong>v0.19.3</strong> – Android app: opening a tool now opens that tool. Before, the app showed the launcher page without its styles instead (every menu panel open at once).</p>
     <p><strong>v0.19.2</strong> – Android app: fix for the menu showing every panel at once with no styling on some phones (seen on a Pixel 10 with Android 17). If the lab ever can't load its files it now says so on screen instead of showing a broken page.</p>
     <p><strong>v0.19.1</strong> – Android app: removed advertising and install-tracking permissions that a Google sign-in library added. The lab has no ads and never tracks you.</p>
     <p><strong>v0.19.0</strong> – <strong>The lab is now an Android app.</strong> Download the APK from the dev-lab Releases page on GitHub and install it: every tool is inside, so it works offline from the first launch. In the app, saving or exporting a file opens Android's share sheet (Save to Files, Drive and more), and Update takes you to the newest APK.</p>
@@ -103,7 +104,7 @@
 
 <div class="version" id="versionTag"></div>
 
-<script crossorigin src="shared/lab.js"></script>
+<script src="shared/lab.js"></script>
 <script>
 (function () {
   const $ = id => document.getElementById(id);
