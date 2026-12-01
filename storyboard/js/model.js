@@ -1,0 +1,321 @@
+// Storyboard data and timing. Pure functions (no DOM), so Node can test them.
+//
+// A board is { id, name, aspect, panels: [panel], created, modified }.
+// A panel is { id, ink (Blob | null: your drawing, transparent PNG), bg (Blob | null: a picture under it),
+//   paper (colour), shot, move, duration (s), transition, action, dialogue: [{ who, line }], notes, prompt }.
+// `prompt` is template guidance shown faintly while a panel has no text of its own; it is never exported as text.
+
+export const ASPECTS = [
+  { id: '16:9', w: 960, h: 540, label: 'Wide 16:9', sub: 'TV, PC and console games' },
+  { id: '4:3', w: 800, h: 600, label: 'Classic 4:3', sub: 'Retro games, comics' },
+  { id: '1:1', w: 720, h: 720, label: 'Square', sub: 'Social posts, comic panels' },
+  { id: '9:16', w: 540, h: 960, label: 'Tall 9:16', sub: 'Phone games held upright' },
+];
+export const aspectOf = id => ASPECTS.find(a => a.id === id) || ASPECTS[0];
+
+export const SHOTS = [
+  { id: '', label: 'No shot type', short: '' },
+  { id: 'establishing', label: 'Establishing shot', short: 'EST' },
+  { id: 'wide', label: 'Wide shot', short: 'WS' },
+  { id: 'medium', label: 'Medium shot', short: 'MS' },
+  { id: 'close', label: 'Close-up', short: 'CU' },
+  { id: 'extreme', label: 'Extreme close-up', short: 'ECU' },
+  { id: 'over', label: 'Over the shoulder', short: 'OTS' },
+  { id: 'pov', label: 'Point of view', short: 'POV' },
+  { id: 'top', label: "Bird's-eye view", short: 'TOP' },
+  { id: 'low', label: 'Low angle', short: 'LOW' },
+];
+export const MOVES = [
+  { id: 'static', label: 'Still', icon: '⏹' },
+  { id: 'zoom-in', label: 'Zoom in', icon: '🔍' },
+  { id: 'zoom-out', label: 'Zoom out', icon: '🔭' },
+  { id: 'pan-left', label: 'Pan left', icon: '⬅️' },
+  { id: 'pan-right', label: 'Pan right', icon: '➡️' },
+  { id: 'pan-up', label: 'Pan up', icon: '⬆️' },
+  { id: 'pan-down', label: 'Pan down', icon: '⬇️' },
+  { id: 'shake', label: 'Shake', icon: '💥' },
+];
+export const TRANSITIONS = [
+  { id: 'cut', label: 'Cut' },
+  { id: 'fade', label: 'Cross-fade' },
+  { id: 'black', label: 'Fade from black' },
+];
+export const PAPERS = ['#ffffff', '#f4ecd8', '#dfe6ee', '#2a2c38', '#000000'];
+export const DUR_MIN = 0.5, DUR_MAX = 30, DEFAULT_DUR = 3;
+export const MAX_PANELS = 200;
+export const MAX_LINES = 12;
+
+const clampN = (v, lo, hi, d) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.max(lo, Math.min(hi, +v)) : d);
+const str = (v, max) => String(v == null ? '' : v).slice(0, max);
+const oneOf = (v, list, d) => (list.some(x => x.id === v) ? v : d);
+const isBlob = v => !!v && typeof v === 'object' && typeof v.arrayBuffer === 'function' && typeof v.size === 'number';
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+/** Round to the nearest half second, inside the allowed range. */
+export const cleanDuration = (v, d = DEFAULT_DUR) => Math.round(clampN(v, DUR_MIN, DUR_MAX, d) * 2) / 2;
+
+export function newPanel(o = {}) {
+  return {
+    id: uid(), ink: null, bg: null, paper: PAPERS[0],
+    shot: '', move: 'static', duration: DEFAULT_DUR, transition: 'cut',
+    action: '', dialogue: [], notes: '', prompt: '',
+    ...o,
+  };
+}
+
+export function newBoard(name = 'My storyboard', { aspect = '16:9', panels = null } = {}) {
+  const now = Date.now();
+  return { id: uid(), name: str(name, 60) || 'My storyboard', aspect: aspectOf(aspect).id, panels: panels && panels.length ? panels : [newPanel()], created: now, modified: now };
+}
+
+export function cleanLine(l) {
+  if (!l || typeof l !== 'object') return null;
+  return { who: str(l.who, 40).trim(), line: str(l.line, 400) };
+}
+
+export function cleanPanel(p) {
+  const r = p && typeof p === 'object' ? p : {};
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id.slice(0, 40) : uid(),
+    ink: isBlob(r.ink) ? r.ink : null,
+    bg: isBlob(r.bg) ? r.bg : null,
+    paper: /^#[0-9a-f]{6}$/i.test(r.paper) ? r.paper.toLowerCase() : PAPERS[0],
+    shot: oneOf(r.shot, SHOTS, ''),
+    move: oneOf(r.move, MOVES, 'static'),
+    duration: cleanDuration(r.duration),
+    transition: oneOf(r.transition, TRANSITIONS, 'cut'),
+    action: str(r.action, 2000),
+    dialogue: (Array.isArray(r.dialogue) ? r.dialogue : []).map(cleanLine).filter(Boolean).slice(0, MAX_LINES),
+    notes: str(r.notes, 2000),
+    prompt: str(r.prompt, 200),
+  };
+}
+
+/** Make anything that claims to be a board safe to use (old saves, imported files, damaged data). */
+export function normalizeBoard(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const now = Date.now();
+  const panels = (Array.isArray(r.panels) ? r.panels : []).slice(0, MAX_PANELS).map(cleanPanel);
+  // Two panels can't share an id (it would break selection and reordering).
+  const seen = new Set();
+  for (const p of panels) { while (seen.has(p.id)) p.id = uid(); seen.add(p.id); }
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id : uid(),
+    name: str(r.name, 60).trim() || 'My storyboard',
+    aspect: aspectOf(r.aspect).id,
+    panels: panels.length ? panels : [newPanel()],
+    created: Number.isFinite(r.created) ? r.created : now,
+    modified: Number.isFinite(r.modified) ? r.modified : now,
+  };
+}
+
+/** A copy whose panels and lines can be changed without touching the original (pictures are shared: Blobs never change). */
+export function clonePanel(p, { newId = false } = {}) {
+  return { ...p, id: newId ? uid() : p.id, dialogue: p.dialogue.map(l => ({ ...l })) };
+}
+export const snapshotPanels = panels => panels.map(p => clonePanel(p));
+
+/* ---------- editing helpers (return new arrays; the editor keeps them for undo) ---------- */
+
+export function movePanel(panels, from, to) {
+  const a = panels.slice();
+  if (from < 0 || from >= a.length) return a;
+  to = Math.max(0, Math.min(a.length - 1, to));
+  const [p] = a.splice(from, 1);
+  a.splice(to, 0, p);
+  return a;
+}
+export function insertPanel(panels, index, panel) {
+  const a = panels.slice();
+  a.splice(Math.max(0, Math.min(a.length, index)), 0, panel);
+  return a;
+}
+export function removePanel(panels, index) {
+  const a = panels.slice();
+  a.splice(index, 1);
+  return a.length ? a : [newPanel()];
+}
+
+/* ---------- timing (the animatic) ---------- */
+
+/** Start and end of each panel in seconds. */
+export function timeline(board) {
+  let t = 0;
+  return board.panels.map((p, i) => { const s = t; t += p.duration; return { index: i, start: s, end: t }; });
+}
+export const totalDuration = board => board.panels.reduce((t, p) => t + p.duration, 0);
+
+/** Which panel is showing at time t, and how far into it (seconds). t past the end = the last panel's end. */
+export function panelAt(board, t) {
+  const tl = timeline(board);
+  const total = tl.length ? tl[tl.length - 1].end : 0;
+  const tt = Math.max(0, Math.min(total, t));
+  for (const s of tl) if (tt < s.end) return { index: s.index, local: tt - s.start, start: s.start };
+  const last = tl[tl.length - 1];
+  return { index: last.index, local: last.end - last.start, start: last.start };
+}
+
+const ease = x => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+export const ZOOM = 1.18; // how far zoom and pan moves go (the picture is scaled up this much so pans never show an edge)
+
+/**
+ * The camera for a move at progress u (0..1 through the panel): { scale, x, y } where x and y are offsets
+ * as a fraction of the picture size (positive = the picture moves right / down). Pans keep the picture
+ * covering the frame: with scale s the spare margin each side is (s - 1) / 2.
+ */
+export function cameraAt(move, u, seed = 0) {
+  const k = ease(Math.max(0, Math.min(1, u)));
+  const m = (ZOOM - 1) / 2;
+  switch (move) {
+    case 'zoom-in': return { scale: 1 + (ZOOM - 1) * k, x: 0, y: 0 };
+    case 'zoom-out': return { scale: ZOOM - (ZOOM - 1) * k, x: 0, y: 0 };
+    // "Pan left" = the camera turns left, so the picture slides right.
+    case 'pan-left': return { scale: ZOOM, x: -m + 2 * m * k, y: 0 };
+    case 'pan-right': return { scale: ZOOM, x: m - 2 * m * k, y: 0 };
+    case 'pan-up': return { scale: ZOOM, x: 0, y: -m + 2 * m * k };
+    case 'pan-down': return { scale: ZOOM, x: 0, y: m - 2 * m * k };
+    case 'shake': {
+      // Strong at the start, settling down; deterministic so playback and export agree.
+      const a = 0.025 * Math.pow(1 - Math.max(0, Math.min(1, u)), 1.5);
+      const ph = u * 60 + seed;
+      return { scale: 1.06, x: a * Math.sin(ph * 1.7), y: a * Math.cos(ph * 2.3) };
+    }
+    default: return { scale: 1, x: 0, y: 0 };
+  }
+}
+
+/** Length of a panel's transition in seconds (never more than a third of the panel). */
+export const transitionSec = p => (p.transition === 'cut' ? 0 : Math.min(0.6, p.duration / 3));
+
+/**
+ * How a frame at `local` seconds into panel i is mixed: { from: index | null, alpha (0..1 of panel i), black (0..1) }.
+ * fade: cross-fade from the previous panel; black: fade up from black. The first panel cross-fades from black.
+ */
+export function mixAt(board, i, local) {
+  const p = board.panels[i];
+  const T = transitionSec(p);
+  if (!T || local >= T) return { from: null, alpha: 1, black: 0 };
+  const a = Math.max(0, local / T);
+  if (p.transition === 'black' || i === 0) return { from: null, alpha: 1, black: 1 - a };
+  return { from: i - 1, alpha: a, black: 0 };
+}
+
+/**
+ * The dialogue line showing at `local` seconds: panel time is shared out by line length (with a small
+ * minimum each) so long lines stay up longer. Returns { index, who, line } or null.
+ */
+export function lineAt(p, local) {
+  const lines = p.dialogue.filter(l => l.line.trim() || l.who);
+  if (!lines.length) return null;
+  const w = lines.map(l => 8 + l.line.length);
+  const sum = w.reduce((a, b) => a + b, 0);
+  let t = 0;
+  const u = Math.max(0, local) / p.duration;
+  for (let i = 0; i < lines.length; i++) {
+    t += w[i] / sum;
+    if (u < t || i === lines.length - 1) return { index: i, who: lines[i].who, line: lines[i].line };
+  }
+  return null;
+}
+
+/** Suggested reading time: about 15 characters a second plus a beat, so a panel with a lot of talk can be lengthened. */
+export function readingTime(p) {
+  const chars = p.dialogue.reduce((n, l) => n + l.line.length, 0);
+  return chars ? cleanDuration(1 + chars / 15) : 0;
+}
+
+export const fmtTime = s => {
+  const t = Math.max(0, Math.round(s * 10) / 10);
+  const m = Math.floor(t / 60), r = t - m * 60;
+  return m ? `${m}:${(r < 10 ? '0' : '') + r.toFixed(0)}` : `${r % 1 ? r.toFixed(1) : r.toFixed(0)} s`;
+};
+
+/** The text to show for a panel on its card: action, else the first line, else the template prompt (dim). */
+export function panelSummary(p) {
+  if (p.action.trim()) return { text: p.action.trim(), dim: false };
+  const l = p.dialogue.find(x => x.line.trim());
+  if (l) return { text: (l.who ? l.who + ': ' : '') + '“' + l.line.trim() + '”', dim: false };
+  return { text: p.prompt, dim: true };
+}
+
+/** Names used in dialogue so far (for quick picking), most used first. */
+export function speakers(board) {
+  const n = new Map();
+  for (const p of board.panels) for (const l of p.dialogue) if (l.who) n.set(l.who, (n.get(l.who) || 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+}
+
+/* ---------- starter boards ---------- */
+
+export const TEMPLATES = [
+  { id: 'blank', icon: '📄', label: 'Blank', sub: 'One empty panel', panels: [{}] },
+  { id: 'cutscene', icon: '🎬', label: 'Cutscene', sub: '6 panels with prompts', panels: [
+    { shot: 'establishing', move: 'pan-right', duration: 4, transition: 'black', prompt: 'Where are we? Show the place and the time of day.' },
+    { shot: 'wide', duration: 3, prompt: 'Who is here? Bring the characters in.' },
+    { shot: 'medium', duration: 3, prompt: 'What do they want? First line of dialogue.' },
+    { shot: 'close', move: 'zoom-in', duration: 2.5, prompt: 'Something changes. Show a face reacting.' },
+    { shot: 'pov', duration: 2.5, prompt: 'What do they see? The surprise, threat or goal.' },
+    { shot: 'wide', move: 'zoom-out', duration: 4, transition: 'fade', prompt: 'Hand back to the player: where do they go now?' },
+  ] },
+  { id: 'intro', icon: '🎮', label: 'Game intro', sub: '4 panels: setting to title', panels: [
+    { shot: 'establishing', move: 'zoom-out', duration: 4, transition: 'black', prompt: 'The world, before the trouble starts.' },
+    { shot: 'medium', duration: 3, prompt: 'Meet the hero.' },
+    { shot: 'wide', move: 'shake', duration: 3, prompt: 'The trouble arrives.' },
+    { shot: 'close', move: 'zoom-in', duration: 3, transition: 'fade', prompt: 'Title screen: the game\'s name.' },
+  ] },
+  { id: 'strip', icon: '💬', label: 'Comic strip', sub: '4 panels, set-up to punchline', aspect: '1:1', panels: [
+    { shot: 'wide', prompt: 'Set-up: where and who.' },
+    { shot: 'medium', prompt: 'Build-up: something happens.' },
+    { shot: 'close', prompt: 'Turn: a reaction.' },
+    { shot: 'wide', prompt: 'Punchline.' },
+  ] },
+];
+
+export function fromTemplate(id, { name, aspect } = {}) {
+  const t = TEMPLATES.find(x => x.id === id) || TEMPLATES[0];
+  return newBoard(name || (t.id === 'blank' ? 'My storyboard' : t.label), { aspect: aspect || t.aspect || '16:9', panels: t.panels.map(o => newPanel({ ...o })) });
+}
+
+/* ---------- files (shared `storyboard` asset) ---------- */
+
+export const FILE_EXT = '.storyboard.json';
+
+/**
+ * The editable data for a `storyboard` asset. encode(blob) → data URL string (async; the browser passes
+ * a FileReader, tests pass a fake). Pictures are kept as separate layers so the drawing stays editable.
+ */
+export async function toAssetData(board, encode) {
+  const a = aspectOf(board.aspect);
+  const panels = [];
+  let t = 0;
+  for (const p of board.panels) {
+    panels.push({
+      id: p.id, start: Math.round(t * 1000) / 1000, duration: p.duration,
+      shot: p.shot, move: p.move, transition: p.transition, paper: p.paper,
+      action: p.action, dialogue: p.dialogue.map(l => ({ who: l.who, line: l.line })), notes: p.notes,
+      ink: p.ink ? await encode(p.ink) : null,
+      background: p.bg ? await encode(p.bg) : null,
+    });
+    t += p.duration;
+  }
+  return { aspect: a.id, width: a.w, height: a.h, duration: Math.round(t * 1000) / 1000, panels };
+}
+
+/** Back from an asset (or the raw data). decode(dataUrl) → Blob (async). Throws a readable error for other files. */
+export async function fromAsset(json, decode) {
+  const asset = json && typeof json === 'object' ? json : null;
+  if (!asset) throw new Error('That is not a storyboard file.');
+  if (asset.kdl && asset.type && asset.type !== 'storyboard') throw new Error(`That is a ${asset.type} file, not a storyboard. Open it in the tool that made it.`);
+  const data = asset.kdl ? asset.data : asset;
+  if (!data || !Array.isArray(data.panels)) throw new Error('That is not a storyboard file.');
+  const panels = [];
+  for (const p of data.panels.slice(0, MAX_PANELS)) {
+    const q = cleanPanel({ ...p, id: undefined });
+    q.ink = typeof p.ink === 'string' && p.ink.startsWith('data:image/') ? await decode(p.ink) : null;
+    q.bg = typeof p.background === 'string' && p.background.startsWith('data:image/') ? await decode(p.background) : null;
+    panels.push(q);
+  }
+  return normalizeBoard({ name: asset.name || data.name, aspect: data.aspect, panels });
+}
+
+export const fileBase = name => (String(name || 'storyboard').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() || 'storyboard').slice(0, 50);

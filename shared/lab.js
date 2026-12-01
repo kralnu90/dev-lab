@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.12.0';
+  const VERSION = '0.13.0';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -10,7 +10,7 @@
     { id: 'tileset-creator', icon: '🧱', name: 'Tileset Creator', sub: 'Tiles & tilemaps',       ready: true  },
     { id: 'sound-lab',       icon: '🔊', name: 'Sound Lab',       sub: 'SFX & simple loops',     ready: true  },
     { id: 'audio-lab',       icon: '🎚️', name: 'Audio Lab',       sub: 'Music & mixing',         ready: true  },
-    { id: 'storyboard',      icon: '🎬', name: 'Storyboard',      sub: 'Scenes & cutscenes',     ready: false },
+    { id: 'storyboard',      icon: '🎬', name: 'Storyboard',      sub: 'Scenes & cutscenes',     ready: true  },
   ];
 
   /* ---------- Storage: every tool gets its own key prefix so they never overwrite each other ---------- */
@@ -43,7 +43,7 @@
 
   // Wipes data for every tool (used by Settings > Reset)
   // IndexedDB databases owned by tools (Pixel Art's sprites, Tileset Creator's maps).
-  const TOOL_DBS = ['kralnu-pixel-labs', 'kralnu-tileset-creator', 'kralnu-sound-lab'];
+  const TOOL_DBS = ['kralnu-pixel-labs', 'kralnu-tileset-creator', 'kralnu-sound-lab', 'kralnu-storyboard'];
   function resetAllData() {
     try { Object.keys(localStorage).filter(k => k.startsWith('kdl:')).forEach(k => localStorage.removeItem(k)); }
     catch (e) {}

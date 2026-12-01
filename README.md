@@ -28,7 +28,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Complete (3 of 3): + objects, multiple levels, terrain transitions, Godot 4 export (TileSet + TileMapLayer scenes) |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Complete (3 of 3): + seamless step-sequencer loops with drum sounds, swing, accents, loop-point WAVs |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
-| `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
+| `storyboard/` | Storyboard – scenes & cutscenes | Part 1 of 3: sketched panels with shots, camera moves, timing and dialogue; animatic playback; print/PDF, contact sheet, PNGs, storyboard file |
 
 ## How the repo is laid out
 

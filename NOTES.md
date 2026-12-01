@@ -1,5 +1,32 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 13 – 1 Dec 2026 (v0.13.0) – Storyboard Phase 1 (panels, sketching, animatic)
+**Done**
+- PR #3 (Sound Lab part 3) merged; branch fast-forwarded to main.
+- New tool `storyboard/` (plain ES modules, no build; reuses the Tileset Creator's `ui.js`, `history.js` and base CSS, and Audio Lab's `zip.js`). Pure core `js/model.js`: boards (4 screen shapes, pictures stored at 960×540 / 800×600 / 720×720 / 540×960), panels (drawing + picture layers as PNG Blobs, paper colour, shot type, camera move, 0.5–30 s, transition, action, dialogue lines, notes, template prompt), cleaning/normalising, move/insert/remove, timeline, `panelAt`, eased camera moves (zoom/pan to 1.18×, shake; pans never show an edge: tested), transitions (`mixAt`: cut / cross-fade / fade from black; the first panel fades in), subtitle timing by line length, reading-time hint (~15 characters/s + 1 s), 4 starters (Blank, Cutscene 6 panels, Game intro 4, Comic strip 4 square) with prompts, `storyboard` asset in/out (layers as data URLs; prompts not exported).
+- Browser: `storage.js` (IndexedDB `kralnu-storyboard`: `boards` + `meta` with a small JPEG cover), `render.js` (cached ImageBitmaps, panel drawing, camera frames, cover, fitting imported pictures: cover/contain, pixel art kept sharp, refit on shape change), `sketch.js` (paper/picture + onion skin + ink + live canvases; smoothed strokes with coalesced events, pen pressure, see-through marker without overlap darkening, eraser; a second finger cancels the stroke; undo entries hold only the changed rectangle), `board.js` (board grid + panel view), `play.js` (animatic), `export.js`, `home.js`, `menus.js`, `main.js`.
+- **Board**: cards with number, thumbnail, shot/time/camera, action or first line (or the prompt, dim); ＋ Add panel; ⋯ play from here / duplicate / add after / move earlier/later / delete; drag to reorder (mouse straight away, touch after a 0.38 s press, edge auto-scroll); undo/redo for add, duplicate, move, delete and shape changes; board menu: rename, screen shape (pictures redrawn to fit, undoable), play, how to use, delete.
+- **Panel view**: big drawing area (fits the screen, tall boards too), tools Pen / Marker / Eraser / Colour (12 colours + any colour, 6 sizes) / Undo / Redo (per panel, kept while the board is open), keys P M E [ ] Ctrl+Z; details: shot, camera, time −/+ 0.5, transition, action, dialogue (speaker suggestions from the board, the next line suggests the other speaker), "these lines need about N s → Use N s", notes; ⋯ add/replace/remove picture (fill or show all), paper colour (or all panels), onion skin, clear drawing, play from here, duplicate, add after, delete. Fixed while testing: tapping the drawing didn't leave a text box (preventDefault stops focus moving), so shortcut keys typed into the dialogue.
+- **Play**: full-screen animatic with camera moves, cross-fades / fade from black, dialogue subtitles (Settings: dialogue / + action / off), tap to pause, ⏮ (start of panel, then previous) ⏭, scrub bar, Space / arrows / Esc, full screen. Fixed while testing: the scrub bar stopped following playback once it had been touched.
+- **Export**: print / Save as PDF (2/4/6 panels a page, A4, text on/off; print CSS shows only the print pages; fixed while testing: wide images pushed the right column off the page, number badges didn't print), contact sheet PNG, every panel as PNG + `script.txt` (zip), editable `.storyboard.json`. **Import**: storyboard files, or pictures → a new board with one panel each in natural name order.
+- Home per the Kralnu standard (Continue with cover, New, Import, Settings, More, Install, version), board cards with ⋯ rename / duplicate / download file / delete. Settings: shape and time for new boards, pen pressure, onion skin, subtitles, reset (this tool only).
+- Lab: launcher tile ready, `sw.js` `STORYBOARD` list (unit test enforces it), lab Reset deletes `kralnu-storyboard`, own manifest + generated icon. `shared/ASSET-FORMAT.md` documents the `storyboard` shape.
+- Tests: unit 21/21 (`storyboard/tests/unit.test.mjs`), e2e 18/18 (`storyboard/tests/e2e.cjs`: drawing incl. undo/marker alpha/colour, details, onion skin, pictures, board editing + drag + undo, animatic incl. subtitles/scrub/keys, exports incl. file round trip, zip contents and a real PDF from the print pages, shape change + undo, picture import order, reload, launcher, phone layout with touch drawing, pinch and long-press drag, no console errors). Sound Lab (unit 39, e2e-phase3 12), Tileset Creator (unit 67, e2e-phase3 12) and Audio Lab (unit 57) still pass.
+
+**Stubs / known limits (be honest)**
+- No sound yet: the animatic is silent (sounds from Sound Lab / Audio Lab are part 2). There is no music/SFX volume setting for that reason.
+- Drawing has no zoom, no fill bucket, no shapes or text tool, and one drawing layer per panel.
+- Undo for drawing lasts while the board is open (it is not saved); text boxes use the browser's own undo.
+- Changing the screen shape fits the old pictures inside the new shape (letterboxed), it does not crop or stretch.
+- No video export of the animatic yet (part 3).
+- Not yet tested on a real phone or with a real stylus (pressure, long-press drag on iPhone, printing from a phone).
+
+**Next (Phase 2: bring in the other tools)**
+1. Sounds per panel and a music bed from Sound Lab / Audio Lab (pick from their libraries, or import WAV); the animatic plays them, with a volume setting.
+2. Pictures from Pixel Art (sprites, animation frames) and Tileset Creator (a level as a backdrop) as movable, scalable stickers on a panel.
+3. A cast list (characters with colours used for their dialogue), scenes/acts to group panels.
+**Phase 3:** video export of the animatic (WebM with sound), a cutscene/dialogue file for game engines (JSON + Godot), simple branching choices.
+
 ## Session 12 – 1 Dec 2026 (v0.12.0) – Sound Lab Phase 3 (simple loops) – Sound Lab complete
 **Done**
 - **Drums** (`generate.js` `DRUMS`): seeded kick, snare, hi-hat, clap (uses the new repeat + tremolo), tom, bass recipes, offered in the loop editor.

@@ -279,3 +279,28 @@ Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-proj
   x, y, source, atlas x, atlas y, alternative; flips as alternative flags 4096 H, 8192 V, 16384 transpose), plus `Objects`
   with `Marker2D` (points) and `Area2D` + `RectangleShape2D` (boxes); type and properties as `metadata/…`.
 - Paths are relative, so keep the files together. Not exported to Godot (yet): tile animations and terrain transitions.
+
+## Storyboard data shapes (v1)
+
+### `storyboard` (`<name>.storyboard.json`, made with `KDL.makeAsset('storyboard', name, data, { tool: 'storyboard' })`)
+
+```json
+{
+  "aspect": "16:9", "width": 960, "height": 540, "duration": 21.5,
+  "panels": [
+    { "id": "…", "start": 0, "duration": 4, "shot": "establishing", "move": "pan-right", "transition": "black",
+      "paper": "#ffffff", "action": "Night. Rain over the castle.", "dialogue": [{ "who": "Guard", "line": "Who goes there?" }],
+      "notes": "thunder", "ink": "data:image/png;base64,…", "background": "data:image/png;base64,…" }
+  ]
+}
+```
+
+- `aspect`: `16:9` (960×540), `4:3` (800×600), `1:1` (720×720) or `9:16` (540×960). Pictures are stored at that size.
+- `ink` is the drawing (transparent PNG), `background` the picture under it; either may be `null`. A panel looks like:
+  paper colour, then `background`, then `ink`. Only `data:image/…` URLs are read back.
+- `start` and `duration` are seconds (durations 0.5–30 in half seconds). `shot`: `"" | establishing | wide | medium | close |
+  extreme | over | pov | top | low`. `move`: `static | zoom-in | zoom-out | pan-left | pan-right | pan-up | pan-down | shake`
+  (zoom/pan go to 1.18× and back; pans keep the picture covering the frame). `transition`: `cut | fade` (cross-fade from the
+  previous panel) `| black` (fade up from black), lasting min(0.6 s, a third of the panel); the first panel always fades in.
+- Template prompts (the faint guidance text) are not saved in files.
+- Sound ids (Sound Lab / Audio Lab) and image asset ids from other tools are planned for part 2.
