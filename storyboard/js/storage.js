@@ -51,8 +51,8 @@ export async function saveBoard(b, cover) {
   if (cover === undefined) { const old = await run('meta', 'readonly', s => s.get(b.id)); cover = old ? old.cover : null; }
   const meta = metaOf(b, cover);
   // Store plain objects (the editor may hold extra runtime fields on panels).
-  const rec = { id: b.id, name: b.name, aspect: b.aspect, created: b.created, modified: b.modified,
-    panels: b.panels.map(p => ({ id: p.id, ink: p.ink, bg: p.bg, paper: p.paper, shot: p.shot, move: p.move, duration: p.duration, transition: p.transition, action: p.action, dialogue: p.dialogue, notes: p.notes, prompt: p.prompt })) };
+  const rec = { id: b.id, name: b.name, aspect: b.aspect, created: b.created, modified: b.modified, cast: b.cast || [], music: b.music || null,
+    panels: b.panels.map(p => ({ id: p.id, ink: p.ink, bg: p.bg, paper: p.paper, shot: p.shot, move: p.move, duration: p.duration, transition: p.transition, action: p.action, dialogue: p.dialogue, notes: p.notes, prompt: p.prompt, sounds: p.sounds || [], stickers: p.stickers || [], scene: p.scene || '' })) };
   await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.put(rec); ms.put(meta); });
   return meta;
 }

@@ -27,19 +27,29 @@ export async function zipPanels(b) {
     files.push({ name: `${fileBase(b.name)}-${String(i + 1).padStart(pad, '0')}.png`, data: await canvasToBlob(c) });
   }
   files.push({ name: 'script.txt', data: scriptText(b) });
+  // Every sound used, once each, so the board can be rebuilt in a game engine or video editor.
+  const seen = new Set();
+  const ext = blob => ({ 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/webm': 'webm' }[blob.type] || 'wav');
+  const refs = [...(b.music ? [b.music.ref] : []), ...b.panels.flatMap(p => (p.sounds || []).map(x => x.ref))];
+  for (const r of refs) { if (seen.has(r.blob)) continue; seen.add(r.blob); files.push({ name: `sounds/${fileBase(r.name)}.${ext(r.blob)}`, data: r.blob }); }
   return makeZip(files);
 }
 
 /** The board as plain text: panel by panel, with times, shots, action and dialogue. */
 export function scriptText(b) {
   const tl = timeline(b);
-  const out = [`${b.name}`, `${b.panels.length} panels · ${fmtTime(totalDuration(b))} · ${b.aspect}`, ''];
+  const out = [`${b.name}`, `${b.panels.length} panels · ${fmtTime(totalDuration(b))} · ${b.aspect}`];
+  if (b.cast && b.cast.length) out.push(`Cast: ${b.cast.map(c => c.name).join(', ')}`);
+  if (b.music) out.push(`Music: ${b.music.ref.name}`);
+  out.push('');
   b.panels.forEach((p, i) => {
+    if (p.scene && p.scene.trim()) out.push(`=== ${p.scene.trim().toUpperCase()} ===`, '');
     out.push(`PANEL ${i + 1}  (${fmtTime(tl[i].start)} – ${fmtTime(tl[i].end)})`);
     const bits = [p.shot && shotLabel(p.shot), p.move !== 'static' && moveLabel(p.move), p.transition !== 'cut' && transLabel(p.transition)].filter(Boolean);
     if (bits.length) out.push(bits.join(' · '));
     if (p.action.trim()) out.push(p.action.trim());
     for (const l of p.dialogue) if (l.line.trim()) out.push(`    ${(l.who || '?').toUpperCase()}: ${l.line.trim()}`);
+    for (const x of p.sounds || []) out.push(`  [Sound: ${x.ref.name} at ${fmtTime(x.at)}]`);
     if (p.notes.trim()) out.push(`  Notes: ${p.notes.trim()}`);
     out.push('');
   });
@@ -112,15 +122,17 @@ export async function buildPrint(b, { perPage = 4, withText = true } = {}) {
       const p = b.panels[i];
       const url = await blobToDataURL(await canvasToBlob(await panelCanvas(p, b.aspect, Math.min(a.w, 960)), 'image/jpeg', 0.9));
       const meta = [p.shot && shotLabel(p.shot), p.move !== 'static' && moveLabel(p.move), p.transition !== 'cut' && transLabel(p.transition), fmtTime(p.duration)].filter(Boolean).join(' · ');
+      if (p.scene && p.scene.trim()) grid.append(h('div', { class: 'pr-scene', style: { gridColumn: '1 / -1' } }, '🎬 ' + p.scene.trim()));
       grid.append(h('div', { class: 'pr-panel' },
         h('div', { class: 'pr-pic' }, h('img', { src: url, alt: `Panel ${i + 1}` }), h('span', { class: 'pr-n' }, String(i + 1))),
         h('div', { class: 'pr-meta' }, h('b', {}, `Panel ${i + 1}`), ` · ${fmtTime(tl[i].start)} · ${meta}`),
         withText && p.action.trim() ? h('p', { class: 'pr-action' }, p.action.trim()) : null,
         withText ? p.dialogue.filter(l => l.line.trim()).map(l => h('p', { class: 'pr-line' }, h('b', {}, (l.who || '?').toUpperCase() + ': '), l.line.trim())) : null,
+        withText && p.sounds && p.sounds.length ? h('p', { class: 'pr-notes' }, '🔊 ' + p.sounds.map(x => `${x.ref.name} (${fmtTime(x.at)})`).join(', ')) : null,
         withText && p.notes.trim() ? h('p', { class: 'pr-notes' }, p.notes.trim()) : null));
     }
     root.append(h('section', { class: 'pr-page' },
-      h('header', { class: 'pr-head' }, h('b', {}, b.name), h('span', {}, `Page ${pg + 1} of ${pages} · ${b.panels.length} panels · ${fmtTime(totalDuration(b))}`)),
+      h('header', { class: 'pr-head' }, h('b', {}, b.name), h('span', {}, `Page ${pg + 1} of ${pages} · ${b.panels.length} panels · ${fmtTime(totalDuration(b))}${b.music ? ' · 🎵 ' + b.music.ref.name : ''}`)),
       grid,
       h('footer', { class: 'pr-foot' }, 'Made with Kralnu Dev Lab – Storyboard')));
   }
@@ -146,8 +158,8 @@ export function openExport(b, settings, { onFlush } = {}) {
   });
   const sheetBtn = h('button', { class: 'btn ghost' }, '🖼️ Contact sheet');
   sheetBtn.onclick = () => busy(sheetBtn, async () => { downloadBlob(await contactSheet(b), fileBase(b.name) + '-sheet.png'); toast('Contact sheet saved', { type: 'ok' }); });
-  const zipBtn = h('button', { class: 'btn ghost' }, '📦 Panels as PNGs');
-  zipBtn.onclick = () => busy(zipBtn, async () => { downloadBlob(await zipPanels(b), fileBase(b.name) + '-panels.zip'); toast('Every panel saved (plus the script as text)', { type: 'ok' }); });
+  const zipBtn = h('button', { class: 'btn ghost' }, '📦 Panels, script, sounds');
+  zipBtn.onclick = () => busy(zipBtn, async () => { downloadBlob(await zipPanels(b), fileBase(b.name) + '-panels.zip'); toast('Every panel saved, plus the script and the sounds', { type: 'ok' }); });
   const fileBtn = h('button', { class: 'btn ghost' }, '💾 Storyboard file');
   fileBtn.onclick = () => busy(fileBtn, async () => { const f = await boardFile(b); downloadBlob(f.blob, f.name); toast('Saved: open it with Home → Import', { type: 'ok' }); });
   s.body.append(

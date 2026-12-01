@@ -178,7 +178,7 @@ const SHOTS = process.env.SHOTS; // folder for screenshots (optional)
     const file = path.join(OUT, 'sky.png'); fs.writeFileSync(file, Buffer.from(png, 'base64'));
     await page.locator('button[aria-label="Panel menu"]').click();
     const chooser = page.waitForEvent('filechooser');
-    await sheetEl().locator('.menu-item', { hasText: 'Add a picture' }).click();
+    await sheetEl().locator('.menu-item', { hasText: 'Background picture' }).click();
     await (await chooser).setFiles(file);
     await sheetEl().locator('.menu-item', { hasText: 'Show all of it' }).click();
     await page.waitForFunction(() => sbEditor.board.panels[1].bg);
@@ -304,7 +304,7 @@ const SHOTS = process.env.SHOTS; // folder for screenshots (optional)
     const png = fs.readFileSync(f2);
     assert(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) > 1000, 'contact sheet PNG ' + png.readUInt32BE(16));
     dl = page.waitForEvent('download');
-    await sheetEl().locator('button', { hasText: 'Panels as PNGs' }).click();
+    await sheetEl().locator('button', { hasText: 'Panels, script, sounds' }).click();
     d = await dl; const f3 = path.join(OUT, 'panels.zip'); await d.saveAs(f3);
     const zip = fs.readFileSync(f3).toString('latin1');
     assert(zip.includes('cutscene-1.png') && zip.includes('cutscene-6.png') && zip.includes('script.txt'), 'zip entries');

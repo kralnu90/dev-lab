@@ -211,6 +211,96 @@ await test('script text lists every panel with times and dialogue', async () => 
   ok(t.includes('PANEL 1') && t.includes('BO: Hi'));
 });
 
+/* ---------- part 2 ---------- */
+const png = (n = 1) => new Blob([new Uint8Array([n, n, n])], { type: 'image/png' });
+const wav = (n = 1) => new Blob([new Uint8Array([82, 73, 70, 70, n])], { type: 'audio/wav' });
+
+await test('stickers are cleaned (sizes, angles, frames, missing pictures)', () => {
+  eq(M.cleanSticker({ name: 'x' }), null, 'no picture, no sticker');
+  const st = M.cleanSticker({ img: png(), frames: 3, durations: [5, 200], x: 9, y: -9, w: 0, rot: -30, flip: 1, from: 'evil' });
+  eq([st.frames, st.durations, st.x, st.y, st.w, st.rot, st.flip, st.from], [3, [20, 200, 100], 1.5, -0.5, 0.02, 330, true, 'file']);
+  const n = M.normalizeBoard({ panels: [{ stickers: [{ img: png() }, { nope: 1 }, ...Array(20).fill({ img: png() })] }] });
+  eq(n.panels[0].stickers.length, M.MAX_STICKERS, 'capped, broken ones dropped');
+});
+
+await test('animated sticker frames follow their times and loop', () => {
+  const st = M.cleanSticker({ img: png(), frames: 3, durations: [100, 200, 100] });
+  eq([0, 99, 100, 299, 300, 399, 400, 550].map(ms => M.stickerFrame(st, ms)), [0, 0, 1, 1, 2, 2, 0, 1]);
+  eq(M.stickerFrame(M.cleanSticker({ img: png() }), 999), 0);
+});
+
+await test('panel sounds and music are cleaned; sounds without audio are dropped', () => {
+  const p = M.cleanPanel({ sounds: [{ ref: { name: 'Boom', blob: wav(), duration: 1.2, from: 'sound-lab' }, at: 2.26, gainDb: 99 }, { ref: { name: 'x' } }, null] });
+  eq(p.sounds.length, 1);
+  eq([p.sounds[0].at, p.sounds[0].gainDb, p.sounds[0].ref.from, p.sounds[0].ref.duration], [2.3, 6, 'sound-lab', 1.2]);
+  eq(M.cleanMusic({ ref: { name: 'm', blob: wav(), duration: 10 } }).gainDb, -6, 'music starts a little quieter');
+  eq(M.cleanMusic({ ref: {} }), null);
+  eq(M.normalizeBoard({ music: { ref: { blob: wav(), duration: 3 }, fadeOut: false } }).music.fadeOut, false);
+});
+
+await test('cast: names deduplicated, colours kept or given, used first for speakers', () => {
+  const c = M.cleanCast([{ name: 'Ann', color: '#ABCDEF' }, { name: 'ann' }, { name: '' }, { name: 'Bo' }]);
+  eq(c.map(x => [x.name, x.color]), [['Ann', '#abcdef'], ['Bo', M.CAST_COLORS[3]]]);
+  const b = M.newBoard('x', { panels: [M.newPanel({ dialogue: [{ who: 'Zed', line: 'a' }, { who: 'Zed', line: 'b' }] })] });
+  b.cast = M.cleanCast([{ name: 'Ann' }]);
+  eq(M.speakers(b), ['Ann', 'Zed'], 'cast first');
+  eq(M.castColor(b, ' ann '), b.cast[0].color); eq(M.castColor(b, 'Zed'), null);
+});
+
+await test('renaming a cast member renames their lines', () => {
+  const b = M.newBoard('x', { panels: [M.newPanel({ dialogue: [{ who: 'Ann', line: 'a' }, { who: 'Bo', line: 'b' }] }), M.newPanel({ dialogue: [{ who: 'ann ', line: 'c' }] })] });
+  eq(M.renameSpeaker(b, 'Ann', 'Anna'), 2);
+  eq(b.panels.flatMap(p => p.dialogue.map(l => l.who)), ['Anna', 'Bo', 'Anna']);
+});
+
+await test('clonePanel copies stickers and sounds (pictures and audio shared)', () => {
+  const img = png(), ref = { name: 's', blob: wav(), duration: 1, from: 'file' };
+  const p = M.cleanPanel({ stickers: [{ img, x: 0.2 }], sounds: [{ ref, at: 1 }] });
+  const c = M.clonePanel(p, { newId: true });
+  c.stickers[0].x = 0.9; c.sounds[0].at = 2;
+  eq([p.stickers[0].x, p.sounds[0].at], [0.2, 1]);
+  ok(c.stickers[0].img === img && c.sounds[0].ref.blob === ref.blob && c.sounds[0].ref === p.sounds[0].ref && c.stickers[0].id !== p.stickers[0].id);
+});
+
+await test('sound timing: events on the board clock, starting part-way after a seek', () => {
+  const ref = d => ({ name: 's', blob: wav(), duration: d, from: 'file' });
+  const b = M.newBoard('x', { panels: [M.newPanel({ duration: 2, sounds: [M.cleanPanelSound({ ref: ref(1), at: 0.5 })] }), M.newPanel({ duration: 3, sounds: [M.cleanPanelSound({ ref: ref(4), at: 9 }), M.cleanPanelSound({ ref: ref(0.5), at: 0, gainDb: -6 })] })] });
+  const ev = M.soundEvents(b);
+  eq(ev.map(e => [e.start, e.panel]), [[0.5, 0], [2, 1], [5, 1]], 'a late sound starts at its panel\'s end at the latest');
+  near(ev[1].gain, 0.501, 0.001);
+  const from = M.soundsFrom(ev, 2.2);
+  eq(from.map(f => [f.ev.start, Math.round(f.when * 10) / 10, Math.round(f.offset * 10) / 10]), [[2, 0, 0.2], [5, 2.8, 0]], 'finished sounds left out, playing ones join part-way');
+});
+
+await test('music fades out over the end of the board', () => {
+  const b = board(3, 3);
+  eq(M.musicLevel(b, 1), 0, 'no music, no level');
+  b.music = M.cleanMusic({ ref: { blob: wav(), duration: 2 } });
+  eq(M.musicLevel(b, 1), 1); near(M.musicLevel(b, 5.25), 0.5, 1e-9); eq(M.musicLevel(b, 6), 0);
+  b.music.fadeOut = false; eq(M.musicLevel(b, 5.9), 1);
+});
+
+await test('storyboard file round trip keeps stickers, sounds, music, cast and scenes', async () => {
+  const b = M.newBoard('Two', { panels: [
+    M.cleanPanel({ scene: 'Castle gate', stickers: [{ img: png(7), name: 'Knight', frames: 2, durations: [80, 120], pixel: true, x: 0.3, y: 0.6, w: 0.25, rot: 15, flip: true, from: 'pixel-art' }], sounds: [{ ref: { name: 'Door', blob: wav(5), duration: 0.8, from: 'sound-lab' }, at: 1.5, gainDb: -3 }] }),
+  ] });
+  b.cast = M.cleanCast([{ name: 'Knight', color: '#ff6fa8' }]);
+  b.music = M.cleanMusic({ ref: { name: 'Theme', blob: wav(9), duration: 30, from: 'audio-lab' }, gainDb: -9 });
+  const encodeAny = async blob => `data:${blob.type};base64,` + Buffer.from(await blob.arrayBuffer()).toString('base64');
+  const data = await M.toAssetData(b, encodeAny);
+  ok(data.panels[0].stickers[0].image.startsWith('data:image/png') && !('img' in data.panels[0].stickers[0]), 'sticker picture as data URL');
+  ok(data.panels[0].sounds[0].audio.startsWith('data:audio/wav') && data.music.audio.startsWith('data:audio/wav'), 'audio as data URLs');
+  const decodeAny = async url => new Blob([Buffer.from(url.split(',')[1], 'base64')], { type: url.slice(5, url.indexOf(';')) });
+  const back = await M.fromAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'storyboard', name: 'Two', data })), decodeAny);
+  const p = back.panels[0], st = p.stickers[0], x = p.sounds[0];
+  eq([p.scene, st.name, st.frames, st.durations, st.pixel, st.x, st.y, st.w, st.rot, st.flip, st.from], ['Castle gate', 'Knight', 2, [80, 120], true, 0.3, 0.6, 0.25, 15, true, 'pixel-art']);
+  eq([...new Uint8Array(await st.img.arrayBuffer())], [7, 7, 7]);
+  eq([x.ref.name, x.ref.from, x.at, x.gainDb, x.ref.duration], ['Door', 'sound-lab', 1.5, -3, 0.8]);
+  eq([...new Uint8Array(await x.ref.blob.arrayBuffer())].pop(), 5);
+  eq([back.music.ref.name, back.music.gainDb, back.music.ref.duration], ['Theme', -9, 30]);
+  eq(back.cast.map(c => [c.name, c.color]), [['Knight', '#ff6fa8']]);
+});
+
 await test('sw.js caches every Storyboard file', () => {
   const sw = fs.readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
   const dir = new URL('../', import.meta.url);

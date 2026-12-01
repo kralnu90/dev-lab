@@ -4,6 +4,10 @@
 // A panel is { id, ink (Blob | null: your drawing, transparent PNG), bg (Blob | null: a picture under it),
 //   paper (colour), shot, move, duration (s), transition, action, dialogue: [{ who, line }], notes, prompt }.
 // `prompt` is template guidance shown faintly while a panel has no text of its own; it is never exported as text.
+// Part 2 adds: panel.sounds [{ id, ref, at (s into the panel), gainDb }], panel.stickers (see cleanSticker),
+// panel.scene (a heading: a new scene starts at this panel), board.cast [{ id, name, color }] and
+// board.music ({ ref, gainDb } | null). A sound `ref` is { name, blob, duration, from } – a copy of the sound,
+// so the board keeps working if the original is changed or deleted.
 
 export const ASPECTS = [
   { id: '16:9', w: 960, h: 540, label: 'Wide 16:9', sub: 'TV, PC and console games' },
@@ -44,6 +48,10 @@ export const PAPERS = ['#ffffff', '#f4ecd8', '#dfe6ee', '#2a2c38', '#000000'];
 export const DUR_MIN = 0.5, DUR_MAX = 30, DEFAULT_DUR = 3;
 export const MAX_PANELS = 200;
 export const MAX_LINES = 12;
+export const MAX_SOUNDS = 4;     // per panel
+export const MAX_STICKERS = 12;  // per panel
+export const MAX_CAST = 24;
+export const CAST_COLORS = ['#ffb547', '#2fd3a0', '#ff6fa8', '#5cc8ff', '#c49bff', '#ff8a3d', '#a3e05c', '#f2e86d'];
 
 const clampN = (v, lo, hi, d) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.max(lo, Math.min(hi, +v)) : d);
 const str = (v, max) => String(v == null ? '' : v).slice(0, max);
@@ -59,13 +67,14 @@ export function newPanel(o = {}) {
     id: uid(), ink: null, bg: null, paper: PAPERS[0],
     shot: '', move: 'static', duration: DEFAULT_DUR, transition: 'cut',
     action: '', dialogue: [], notes: '', prompt: '',
+    sounds: [], stickers: [], scene: '',
     ...o,
   };
 }
 
 export function newBoard(name = 'My storyboard', { aspect = '16:9', panels = null } = {}) {
   const now = Date.now();
-  return { id: uid(), name: str(name, 60) || 'My storyboard', aspect: aspectOf(aspect).id, panels: panels && panels.length ? panels : [newPanel()], created: now, modified: now };
+  return { id: uid(), name: str(name, 60) || 'My storyboard', aspect: aspectOf(aspect).id, panels: panels && panels.length ? panels : [newPanel()], cast: [], music: null, created: now, modified: now };
 }
 
 export function cleanLine(l) {
@@ -88,7 +97,79 @@ export function cleanPanel(p) {
     dialogue: (Array.isArray(r.dialogue) ? r.dialogue : []).map(cleanLine).filter(Boolean).slice(0, MAX_LINES),
     notes: str(r.notes, 2000),
     prompt: str(r.prompt, 200),
+    sounds: (Array.isArray(r.sounds) ? r.sounds : []).map(cleanPanelSound).filter(Boolean).slice(0, MAX_SOUNDS),
+    stickers: (Array.isArray(r.stickers) ? r.stickers : []).map(cleanSticker).filter(Boolean).slice(0, MAX_STICKERS),
+    scene: str(r.scene, 80),
   };
+}
+
+/** A copied sound: { name, blob, duration (s), from: 'sound-lab' | 'audio-lab' | 'file' }. */
+export function cleanSoundRef(r) {
+  if (!r || typeof r !== 'object' || !isBlob(r.blob)) return null;
+  return { name: str(r.name, 60) || 'Sound', blob: r.blob, duration: clampN(r.duration, 0, 3600, 0), from: ['sound-lab', 'audio-lab', 'file'].includes(r.from) ? r.from : 'file' };
+}
+export function cleanPanelSound(x) {
+  const ref = x && cleanSoundRef(x.ref);
+  if (!ref) return null;
+  return { id: typeof x.id === 'string' && x.id ? x.id.slice(0, 40) : uid(), ref, at: Math.round(clampN(x.at, 0, DUR_MAX, 0) * 10) / 10, gainDb: Math.round(clampN(x.gainDb, -30, 6, 0)) };
+}
+export function cleanMusic(m) {
+  const ref = m && cleanSoundRef(m.ref);
+  return ref ? { ref, gainDb: Math.round(clampN(m.gainDb, -30, 6, -6)), fadeOut: m.fadeOut !== false } : null;
+}
+
+/**
+ * A sticker: a picture placed on top of the panel's picture and under the drawing.
+ * { id, name, img (PNG Blob: one frame, or frames side by side), frames, durations (ms each), pixel (draw sharp),
+ *   x, y (centre, fractions of the panel), w (width, fraction of the panel width), rot (degrees), flip, from }.
+ */
+export function cleanSticker(r) {
+  if (!r || typeof r !== 'object' || !isBlob(r.img)) return null;
+  const frames = Math.round(clampN(r.frames, 1, 64, 1));
+  const durs = Array.isArray(r.durations) ? r.durations : [];
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id.slice(0, 40) : uid(),
+    name: str(r.name, 60) || 'Sticker', img: r.img, frames,
+    durations: Array.from({ length: frames }, (_, i) => Math.round(clampN(durs[i], 20, 5000, 100))),
+    pixel: !!r.pixel,
+    x: clampN(r.x, -0.5, 1.5, 0.5), y: clampN(r.y, -0.5, 1.5, 0.5), w: clampN(r.w, 0.02, 4, 0.3),
+    rot: ((Math.round(clampN(r.rot, -720, 720, 0)) % 360) + 360) % 360,
+    flip: !!r.flip,
+    from: ['pixel-art', 'tileset', 'file'].includes(r.from) ? r.from : 'file',
+  };
+}
+export const cloneSticker = (st, { newId = false } = {}) => ({ ...st, id: newId ? uid() : st.id, durations: st.durations.slice() });
+
+/** Which frame of an animated sticker shows `ms` milliseconds in (frames loop). */
+export function stickerFrame(st, ms) {
+  if (st.frames <= 1) return 0;
+  const total = st.durations.reduce((a, b) => a + b, 0);
+  let t = ((ms % total) + total) % total;
+  for (let i = 0; i < st.frames; i++) { if (t < st.durations[i]) return i; t -= st.durations[i]; }
+  return st.frames - 1;
+}
+
+export function cleanCast(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).map((c, i) => {
+    const name = str(c && c.name, 40).trim();
+    if (!name || seen.has(name.toLowerCase())) return null;
+    seen.add(name.toLowerCase());
+    return { id: typeof c.id === 'string' && c.id ? c.id.slice(0, 40) : uid(), name, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color.toLowerCase() : CAST_COLORS[i % CAST_COLORS.length] };
+  }).filter(Boolean).slice(0, MAX_CAST);
+}
+/** The colour for a speaker (cast colour, or null for names not in the cast). */
+export function castColor(board, who) {
+  const n = String(who || '').trim().toLowerCase();
+  const c = n && (board.cast || []).find(x => x.name.toLowerCase() === n);
+  return c ? c.color : null;
+}
+/** Rename a cast member everywhere their name is used in dialogue. Returns how many lines changed. */
+export function renameSpeaker(board, from, to) {
+  const f = String(from).trim().toLowerCase();
+  let n = 0;
+  for (const p of board.panels) for (const l of p.dialogue) if (l.who.trim().toLowerCase() === f) { l.who = to; n++; }
+  return n;
 }
 
 /** Make anything that claims to be a board safe to use (old saves, imported files, damaged data). */
@@ -104,6 +185,8 @@ export function normalizeBoard(raw) {
     name: str(r.name, 60).trim() || 'My storyboard',
     aspect: aspectOf(r.aspect).id,
     panels: panels.length ? panels : [newPanel()],
+    cast: cleanCast(r.cast),
+    music: cleanMusic(r.music),
     created: Number.isFinite(r.created) ? r.created : now,
     modified: Number.isFinite(r.modified) ? r.modified : now,
   };
@@ -111,7 +194,8 @@ export function normalizeBoard(raw) {
 
 /** A copy whose panels and lines can be changed without touching the original (pictures are shared: Blobs never change). */
 export function clonePanel(p, { newId = false } = {}) {
-  return { ...p, id: newId ? uid() : p.id, dialogue: p.dialogue.map(l => ({ ...l })) };
+  return { ...p, id: newId ? uid() : p.id, dialogue: p.dialogue.map(l => ({ ...l })),
+    sounds: (p.sounds || []).map(x => ({ ...x, id: newId ? uid() : x.id })), stickers: (p.stickers || []).map(st => cloneSticker(st, { newId })) };
 }
 export const snapshotPanels = panels => panels.map(p => clonePanel(p));
 
@@ -241,6 +325,7 @@ export function panelSummary(p) {
 /** Names used in dialogue so far (for quick picking), most used first. */
 export function speakers(board) {
   const n = new Map();
+  for (const c of board.cast || []) n.set(c.name, 1000);
   for (const p of board.panels) for (const l of p.dialogue) if (l.who) n.set(l.who, (n.get(l.who) || 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
 }
@@ -286,19 +371,33 @@ export const FILE_EXT = '.storyboard.json';
  */
 export async function toAssetData(board, encode) {
   const a = aspectOf(board.aspect);
+  const ref = async r => ({ name: r.name, duration: r.duration, from: r.from, audio: await encode(r.blob) });
   const panels = [];
   let t = 0;
   for (const p of board.panels) {
+    const sounds = [];
+    for (const x of p.sounds || []) sounds.push({ id: x.id, at: x.at, gainDb: x.gainDb, ...(await ref(x.ref)) });
+    const stickers = [];
+    for (const st of p.stickers || []) {
+      const { img, ...rest } = st;
+      stickers.push({ ...rest, image: await encode(img) });
+    }
     panels.push({
       id: p.id, start: Math.round(t * 1000) / 1000, duration: p.duration,
-      shot: p.shot, move: p.move, transition: p.transition, paper: p.paper,
+      shot: p.shot, move: p.move, transition: p.transition, paper: p.paper, scene: p.scene || '',
       action: p.action, dialogue: p.dialogue.map(l => ({ who: l.who, line: l.line })), notes: p.notes,
       ink: p.ink ? await encode(p.ink) : null,
       background: p.bg ? await encode(p.bg) : null,
+      stickers, sounds,
     });
     t += p.duration;
   }
-  return { aspect: a.id, width: a.w, height: a.h, duration: Math.round(t * 1000) / 1000, panels };
+  return {
+    aspect: a.id, width: a.w, height: a.h, duration: Math.round(t * 1000) / 1000,
+    cast: (board.cast || []).map(c => ({ id: c.id, name: c.name, color: c.color })),
+    music: board.music ? { gainDb: board.music.gainDb, fadeOut: board.music.fadeOut, ...(await ref(board.music.ref)) } : null,
+    panels,
+  };
 }
 
 /** Back from an asset (or the raw data). decode(dataUrl) → Blob (async). Throws a readable error for other files. */
@@ -308,14 +407,51 @@ export async function fromAsset(json, decode) {
   if (asset.kdl && asset.type && asset.type !== 'storyboard') throw new Error(`That is a ${asset.type} file, not a storyboard. Open it in the tool that made it.`);
   const data = asset.kdl ? asset.data : asset;
   if (!data || !Array.isArray(data.panels)) throw new Error('That is not a storyboard file.');
+  const pic = async u => (typeof u === 'string' && u.startsWith('data:image/') ? decode(u) : null);
+  const snd = async x => (x && typeof x.audio === 'string' && /^data:(audio\/|application\/octet-stream)/.test(x.audio) ? { name: x.name, duration: x.duration, from: x.from, blob: await decode(x.audio) } : null);
   const panels = [];
   for (const p of data.panels.slice(0, MAX_PANELS)) {
-    const q = cleanPanel({ ...p, id: undefined });
-    q.ink = typeof p.ink === 'string' && p.ink.startsWith('data:image/') ? await decode(p.ink) : null;
-    q.bg = typeof p.background === 'string' && p.background.startsWith('data:image/') ? await decode(p.background) : null;
+    const stickers = [];
+    for (const st of (Array.isArray(p.stickers) ? p.stickers : []).slice(0, MAX_STICKERS)) stickers.push({ ...st, id: undefined, img: await pic(st && st.image) });
+    const sounds = [];
+    for (const x of (Array.isArray(p.sounds) ? p.sounds : []).slice(0, MAX_SOUNDS)) sounds.push({ at: x && x.at, gainDb: x && x.gainDb, ref: await snd(x) });
+    const q = cleanPanel({ ...p, id: undefined, ink: null, bg: null, stickers, sounds });
+    q.ink = await pic(p.ink);
+    q.bg = await pic(p.background);
     panels.push(q);
   }
-  return normalizeBoard({ name: asset.name || data.name, aspect: data.aspect, panels });
+  const music = data.music ? { gainDb: data.music.gainDb, fadeOut: data.music.fadeOut, ref: await snd(data.music) } : null;
+  return normalizeBoard({ name: asset.name || data.name, aspect: data.aspect, panels, cast: data.cast, music });
+}
+
+/* ---------- sound timing (the animatic) ---------- */
+
+export const dbToGain = db => Math.pow(10, (db || 0) / 20);
+
+/** Every panel sound as { start (s on the board), offset 0, dur, gain, ref, panel, id }, in time order. */
+export function soundEvents(board) {
+  const tl = timeline(board), out = [];
+  board.panels.forEach((p, i) => {
+    for (const x of p.sounds || []) out.push({ id: x.id, panel: i, start: tl[i].start + Math.min(x.at, p.duration), dur: x.ref.duration, gain: dbToGain(x.gainDb), ref: x.ref });
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * What to start when playback begins (or resumes) at time t: [{ ev, when (s from now), offset (s into the sound) }].
+ * Sounds already playing at t start part-way through; finished ones are left out.
+ */
+export function soundsFrom(events, t) {
+  return events.filter(e => e.start + e.dur > t + 1e-3).map(e => ({ ev: e, when: Math.max(0, e.start - t), offset: Math.max(0, t - e.start) }));
+}
+
+/** Music level (0..1 of its volume) at time t: loops under the whole board, fading out over the last 1.5 s. */
+export function musicLevel(board, t) {
+  const m = board.music; if (!m) return 0;
+  const total = totalDuration(board);
+  if (!m.fadeOut) return 1;
+  const f = Math.min(1.5, total / 3);
+  return t >= total ? 0 : t > total - f ? (total - t) / f : 1;
 }
 
 export const fileBase = name => (String(name || 'storyboard').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() || 'storyboard').slice(0, 50);

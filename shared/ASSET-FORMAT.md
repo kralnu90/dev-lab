@@ -303,4 +303,15 @@ Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-proj
   (zoom/pan go to 1.18× and back; pans keep the picture covering the frame). `transition`: `cut | fade` (cross-fade from the
   previous panel) `| black` (fade up from black), lasting min(0.6 s, a third of the panel); the first panel always fades in.
 - Template prompts (the faint guidance text) are not saved in files.
-- Sound ids (Sound Lab / Audio Lab) and image asset ids from other tools are planned for part 2.
+- Part 2 (v0.14.0) adds, all optional:
+  - `panels[].scene`: a scene heading (a new scene starts at this panel).
+  - `panels[].stickers`: `[{ id, name, image: "data:image/png;base64,…", frames, durations: [ms…], pixel, x, y, w, rot, flip, from }]`.
+    `image` holds all `frames` side by side (same width each). `x, y` is the centre and `w` the width, as fractions of
+    the panel (height keeps the frame's shape). `rot` is degrees clockwise, `flip` mirrors left–right, `pixel` means
+    draw without smoothing. `from`: `pixel-art | tileset | file`. Drawn after `background`, before `ink`, in list order.
+  - `panels[].sounds`: `[{ id, at, gainDb, name, duration, from, audio: "data:audio/wav;base64,…" }]`; `at` is
+    seconds into the panel (played at the panel's end at the latest), `from`: `sound-lab | audio-lab | file`.
+  - `music`: `{ name, duration, from, audio, gainDb, fadeOut }`, looping under the whole board, fading out over the
+    last min(1.5 s, a third of the board) when `fadeOut`.
+  - `cast`: `[{ id, name, color }]`; dialogue `who` matches a cast `name` (case-insensitive) for its colour.
+  - Sounds and pictures brought in from other tools are copies (the board never points at another tool's data).

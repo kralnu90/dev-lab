@@ -1,11 +1,15 @@
 // The board editor: the panel grid (add, reorder, duplicate, delete) and the panel view (sketch + details).
 // Board changes (adding, moving, deleting panels, changing the shape) have their own undo; drawing has an
-// undo history per panel for as long as the board is open. Everything autosaves.
+// undo history per panel for as long as the board is open (stickers share it). Everything autosaves.
+// Part 2: stickers (🖐️ Move), sounds per panel, scene headings, the cast and the music bed.
 import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, segmented, pickFiles } from '../../tileset-creator/js/ui.js';
 import { History } from '../../tileset-creator/js/history.js';
 import { saveBoard, deleteBoard } from './storage.js';
 import { SHOTS, MOVES, TRANSITIONS, PAPERS, ASPECTS, DUR_MIN, DUR_MAX, MAX_PANELS, MAX_LINES, aspectOf, newPanel, clonePanel, snapshotPanels,
-  movePanel, insertPanel, removePanel, totalDuration, fmtTime, panelSummary, speakers, readingTime, cleanDuration } from './model.js';
+  movePanel, insertPanel, removePanel, totalDuration, fmtTime, panelSummary, speakers, readingTime, cleanDuration,
+  MAX_SOUNDS, MAX_STICKERS, MAX_CAST, CAST_COLORS, castColor, cloneSticker, cleanSticker, cleanPanelSound, cleanMusic, renameSpeaker, dbToGain, uid } from './model.js';
+import { StickerArranger } from './stickers.js';
+import { pickSound, pickPicture, previewSound, stopPreview } from './pickers.js';
 import { panelCanvas, panelImages, bitmapOf, coverOf, fitPicture, refitLayer } from './render.js';
 import { Sketch, TOOLS, COLORS, SIZES, isDark } from './sketch.js';
 import { openPlayer } from './play.js';
@@ -17,7 +21,8 @@ export function openBoard(root, board, { onHome, settings }) {
   const inkHist = new Map(); // panel id → History of strokes
   let mode = 'board', cur = 0, destroyed = false;
   let saveTimer = 0, saving = Promise.resolve(), dirty = false;
-  let sketch = null, sketchAspect = null;
+  let sketch = null, sketchAspect = null, arranger = null, stBarHost = null, stickerListEl = null;
+  const stickerBmp = new WeakMap(); // sticker picture Blob → ImageBitmap (ready to draw)
   const saveState = h('span', { class: 'save-state', 'aria-live': 'polite' }, '');
   const view = h('div', { class: 'editor sb-editor' });
   root.replaceChildren(view);
@@ -61,7 +66,7 @@ export function openBoard(root, board, { onHome, settings }) {
   };
   const deletePanel = async i => {
     const p = board.panels[i];
-    const hasStuff = p.ink || p.bg || p.action.trim() || p.dialogue.length;
+    const hasStuff = p.ink || p.bg || p.action.trim() || p.dialogue.length || p.stickers.length || p.sounds.length;
     if (hasStuff && board.panels.length > 1 && !(await confirmSheet({ title: `Delete panel ${i + 1}?`, message: 'You can undo this with ↶ on the board.', confirmLabel: 'Delete', danger: true }))) return;
     structural('Delete panel', () => { board.panels = removePanel(board.panels, i); cur = Math.min(i, board.panels.length - 1); });
     inkHist.delete(p.id);
@@ -76,7 +81,10 @@ export function openBoard(root, board, { onHome, settings }) {
     const redoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', disabled: !boardHist.canRedo, onclick: redoBoard }, '↷');
     boardHist.onChange = () => { undoBtn.disabled = !boardHist.canUndo; redoBtn.disabled = !boardHist.canRedo; };
     const grid = h('div', { class: 'panel-grid', style: { '--ar': aspectOf(board.aspect).w / aspectOf(board.aspect).h } });
-    board.panels.forEach((p, i) => grid.append(panelCard(p, i)));
+    board.panels.forEach((p, i) => {
+      if (p.scene && p.scene.trim()) grid.append(h('div', { class: 'scene-head' }, h('span', {}, '🎬 ' + p.scene.trim())));
+      grid.append(panelCard(p, i));
+    });
     if (board.panels.length < MAX_PANELS) grid.append(h('button', { class: 'pcard add-card', 'aria-label': 'Add a panel', onclick: () => { if (addPanel()) showPanel(cur); } }, h('span', { class: 'add-plus' }, '＋'), h('span', {}, 'Add panel')));
     enableDrag(grid);
     view.replaceChildren(
@@ -100,7 +108,7 @@ export function openBoard(root, board, { onHome, settings }) {
     return h('div', { class: 'pcard', dataset: { i: String(i) } },
       h('button', { class: 'pc-main', 'aria-label': `Panel ${i + 1}${sum.text && !sum.dim ? ': ' + sum.text.slice(0, 60) : ''}`, onclick: e => { if (grid_dragged()) { e.preventDefault(); return; } showPanel(i); } },
         h('span', { class: 'pc-frame' }, thumb, h('span', { class: 'pc-num' }, String(i + 1)), p.transition !== 'cut' ? h('span', { class: 'pc-trans', title: TRANSITIONS.find(t => t.id === p.transition).label }, p.transition === 'fade' ? 'Fade' : 'From black') : null),
-        h('span', { class: 'pc-meta' }, [shot && shot.short, fmtTime(p.duration), p.move !== 'static' && move.icon].filter(Boolean).join(' · ')),
+        h('span', { class: 'pc-meta' }, [shot && shot.short, fmtTime(p.duration), p.move !== 'static' && move.icon, p.sounds.length && `🔊${p.sounds.length > 1 ? p.sounds.length : ''}`, p.stickers.length && `🖼️${p.stickers.length > 1 ? p.stickers.length : ''}`].filter(Boolean).join(' · ')),
         h('span', { class: 'pc-text' + (sum.dim ? ' dim' : '') }, sum.text || ' ')),
       h('button', { class: 'icon-btn pc-more', 'aria-label': `Options for panel ${i + 1}`, onclick: () => panelMenu(i) }, '⋯'));
   }
@@ -120,6 +128,8 @@ export function openBoard(root, board, { onHome, settings }) {
   function boardMenu() {
     menuSheet(board.name, [
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename storyboard', value: board.name }); if (!n) return; board.name = n.slice(0, 60); touch(); render(); } },
+      { icon: '👥', label: 'Cast', hint: board.cast.length ? `${board.cast.length} character${board.cast.length === 1 ? '' : 's'}` : 'Characters and their colours', action: openCast },
+      { icon: '🎵', label: 'Music', hint: board.music ? board.music.ref.name : 'A track under the whole animatic', action: openMusic },
       { icon: '🖼️', label: 'Screen shape', hint: `Now ${aspectOf(board.aspect).label}`, action: chooseShape },
       { icon: '▶', label: 'Play from the start', action: () => play(0) },
       { icon: '❓', label: 'How to use', action: openHowTo },
@@ -223,6 +233,16 @@ export function openBoard(root, board, { onHome, settings }) {
     sketch = new Sketch(document.createElement('div'), a.w, a.h);
     sketchAspect = board.aspect;
     sketch.tool = settings.get('tool', 'pen'); sketch.color = settings.get('color', COLORS[0]); sketch.size = settings.get('size', 4);
+    arranger = new StickerArranger(sketch, {
+      panel: () => board.panels[cur],
+      imgs: () => ({ stickers: board.panels[cur].stickers.map(st => stickerBmp.get(st.img) || null) }),
+      onCommit: (label, before) => {
+        const p = board.panels[cur], after = p.stickers.map(x => cloneSticker(x));
+        histFor(p).push({ label, undo: () => setStickers(p, before), redo: () => setStickers(p, after) });
+        touch(); drawStickerList();
+      },
+      onSelect: () => { renderStickerBar(); drawStickerList(); },
+    });
     sketch.onStroke = entry => {
       const p = board.panels[cur];
       const hh = histFor(p);
@@ -241,6 +261,26 @@ export function openBoard(root, board, { onHome, settings }) {
     return inkPending;
   }
 
+  async function loadStickerBitmaps(p) {
+    await Promise.all(p.stickers.map(async st => { if (!stickerBmp.has(st.img)) stickerBmp.set(st.img, await bitmapOf(st.img)); }));
+  }
+  /** Put a sticker list back (undo / redo) and show it if that panel is open. */
+  async function setStickers(p, list) {
+    p.stickers = list.map(x => cloneSticker(x));
+    touch();
+    if (mode === 'panel' && board.panels[cur] === p && arranger) {
+      await loadStickerBitmaps(p);
+      arranger.sel = -1; arranger.redraw(); renderStickerBar(); drawStickerList();
+    }
+  }
+  function renderStickerBar() {
+    if (!stBarHost || !arranger) return;
+    const p = board.panels[cur];
+    if (sketch.tool === 'move' && arranger.sel >= 0 && p.stickers[arranger.sel]) stBarHost.replaceChildren(arranger.bar());
+    else if (sketch.tool === 'move') stBarHost.replaceChildren(h('p', { class: 'hint st-hint' }, p.stickers.length ? 'Tap a sticker to pick it, drag to move it, pull the round handle to resize it.' : 'No stickers on this panel yet: add one under 🖼️ Stickers.'));
+    else stBarHost.replaceChildren();
+  }
+
   async function showPanel(i) {
     await inkPending;
     cur = Math.max(0, Math.min(board.panels.length - 1, i));
@@ -249,10 +289,13 @@ export function openBoard(root, board, { onHome, settings }) {
     const p = board.panels[cur];
     const sk = ensureSketch();
     sk.pressure = settings.get('pressure', true);
-    const [imgs, onionC] = await Promise.all([panelImages(p), settings.get('onion', false) && cur > 0 ? panelCanvas(board.panels[cur - 1], board.aspect) : null]);
+    const [imgs, onionC] = await Promise.all([panelImages(p), settings.get('onion', false) && cur > 0 ? panelCanvas(board.panels[cur - 1], board.aspect) : null, loadStickerBitmaps(p)]);
     if (destroyed || board.panels[cur] !== p || mode !== 'panel') return;
     sk.setBackground(p.paper, imgs.bg); sk.loadInk(imgs.ink); sk.setOnion(onionC);
+    arranger.sel = -1;
     renderPanelView(p);
+    arranger.redraw();
+    renderStickerBar();
   }
 
   function renderPanelView(p) {
@@ -266,6 +309,8 @@ export function openBoard(root, board, { onHome, settings }) {
     function setTool(id) {
       sketch.tool = id; settings.set('tool', id);
       toolBtns.forEach(b => { const on = b.dataset.tool === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      sketch.liveC.style.cursor = id === 'move' ? 'default' : 'crosshair';
+      arranger.drawSelection(); renderStickerBar();
     }
     function openColors() {
       const s = sheet({ title: 'Colour and size' });
@@ -294,6 +339,43 @@ export function openBoard(root, board, { onHome, settings }) {
     const action = h('textarea', { class: 'field ta', rows: 3, maxlength: 2000, placeholder: p.prompt || 'What happens in this panel?', 'aria-label': 'Action' });
     action.value = p.action;
     action.oninput = () => { p.action = action.value; touch(); };
+    const sceneIn = h('input', { class: 'field', type: 'text', maxlength: 80, value: p.scene, placeholder: 'Empty: carries on the scene before', 'aria-label': 'Scene heading' });
+    sceneIn.oninput = () => { p.scene = sceneIn.value; touch(); };
+
+    // Stickers card
+    stickerListEl = h('div', { class: 'st-list' });
+    const addStickerBtn = h('button', { class: 'btn ghost small', onclick: () => addFromPicker(p) }, '＋ Add a sticker or level');
+    // Sounds card
+    const soundList = h('div', { class: 'snd-list' });
+    const addSoundBtn = h('button', { class: 'btn ghost small', onclick: async () => {
+      if (p.sounds.length >= MAX_SOUNDS) return;
+      const ref = await pickSound({ settings, volume: settings.get('sfxVol', 0.9) });
+      if (!ref) return;
+      const x = cleanPanelSound({ ref, at: 0, gainDb: 0 });
+      p.sounds.push(x); touch(); drawSounds();
+      toast(`"${ref.name}" plays at the start of this panel: change "at" to move it`, { type: 'ok', ms: 4000 });
+    } }, '＋ Add a sound');
+    function drawSounds() {
+      soundList.replaceChildren(...p.sounds.map((x, k) => {
+        const at = h('input', { class: 'field num', type: 'number', min: 0, max: DUR_MAX, step: 0.1, value: x.at, 'aria-label': `When ${x.ref.name} starts (seconds into the panel)` });
+        at.onchange = () => { x.at = Math.round(Math.max(0, Math.min(p.duration, +at.value || 0)) * 10) / 10; at.value = x.at; touch(); };
+        const vol = h('input', { type: 'range', class: 'slider', min: -30, max: 6, step: 1, value: x.gainDb, 'aria-label': `Volume of ${x.ref.name}` });
+        vol.oninput = () => { x.gainDb = +vol.value; touch(); };
+        const src = { 'sound-lab': '🔊', 'audio-lab': '🎚️', file: '📂' }[x.ref.from];
+        return h('div', { class: 'snd-row' },
+          h('button', { class: 'icon-btn small-btn', 'aria-label': `Listen to ${x.ref.name}`, onclick: () => previewSound(x.ref.blob, settings.get('sfxVol', 0.9) * dbToGain(x.gainDb)) }, '▶'),
+          h('span', { class: 'snd-name' }, h('b', {}, `${src} ${x.ref.name}`), h('small', {}, fmtTime(x.ref.duration))),
+          h('label', { class: 'snd-at' }, 'at', at, 's'),
+          vol,
+          h('button', { class: 'icon-btn small-btn', 'aria-label': `Remove ${x.ref.name}`, onclick: () => {
+            stopPreview(); p.sounds.splice(k, 1); touch(); drawSounds();
+            toast(`Removed "${x.ref.name}"`, { action: { label: 'Undo', fn: () => { p.sounds.splice(Math.min(k, p.sounds.length), 0, x); touch(); drawSounds(); } } });
+          } }, '✕'));
+      }));
+      addSoundBtn.disabled = p.sounds.length >= MAX_SOUNDS;
+    }
+    drawSounds();
+
     const notes = h('textarea', { class: 'field ta', rows: 2, maxlength: 2000, placeholder: 'Sound, music, effects, reminders …', 'aria-label': 'Notes' });
     notes.value = p.notes;
     notes.oninput = () => { p.notes = notes.value; touch(); };
@@ -310,7 +392,9 @@ export function openBoard(root, board, { onHome, settings }) {
     function drawLines() {
       lines.replaceChildren(...p.dialogue.map((l, k) => {
         const who = h('input', { class: 'field who', type: 'text', maxlength: 40, value: l.who, placeholder: 'Who', list: listId, 'aria-label': `Line ${k + 1}: who says it` });
-        who.oninput = () => { l.who = who.value; touch(); };
+        const tint = () => { const c = castColor(board, who.value); who.style.borderLeft = c ? `5px solid ${c}` : ''; };
+        tint();
+        who.oninput = () => { l.who = who.value; touch(); tint(); };
         who.onchange = () => { l.who = who.value.trim(); who.value = l.who; touch(); };
         const say = h('textarea', { class: 'field say', rows: 1, maxlength: 400, placeholder: 'What they say', 'aria-label': `Line ${k + 1}: what they say` });
         say.value = l.line;
@@ -352,9 +436,11 @@ export function openBoard(root, board, { onHome, settings }) {
           h('button', { class: 'icon-btn', 'aria-label': 'Panel menu', onclick: () => panelViewMenu(p) }, '⋯'))),
       h('div', { class: 'pv-body' },
         h('div', { class: 'pv-left' }, host,
-          h('div', { class: 'toolbar sk-tools' }, ...toolBtns, colorBtn, undoBtn, redoBtn)),
+          h('div', { class: 'toolbar sk-tools' }, ...toolBtns, colorBtn, undoBtn, redoBtn),
+          stBarHost = h('div', { class: 'st-bar-host' })),
         h('div', { class: 'pv-right' },
           h('div', { class: 'card' },
+            h('label', { class: 'fld scene-fld' }, h('span', {}, '🎬 Scene heading'), sceneIn),
             h('div', { class: 'two-col' },
               h('label', { class: 'fld' }, h('span', {}, '🎥 Shot'), shotSel),
               h('label', { class: 'fld' }, h('span', {}, '🎬 Camera'), moveSel)),
@@ -367,14 +453,52 @@ export function openBoard(root, board, { onHome, settings }) {
             h('div', { class: 'fld-row' }, h('span', { class: 'fld-lbl' }, 'Starts with'), transSeg)),
           h('div', { class: 'card' }, h('h3', {}, '📝 Action'), action),
           h('div', { class: 'card' }, h('h3', {}, '💬 Dialogue'), datalist, lines, h('div', { class: 'btn-row left' }, addLine), reading),
+          h('div', { class: 'card' }, h('h3', {}, '🖼️ Stickers'), stickerListEl, h('div', { class: 'btn-row left' }, addStickerBtn)),
+          h('div', { class: 'card' }, h('h3', {}, '🔊 Sounds'), soundList, h('div', { class: 'btn-row left' }, addSoundBtn),
+            board.music ? h('p', { class: 'hint' }, `🎵 Music for the whole board: ${board.music.ref.name} (board menu → Music)`) : null),
           h('details', { class: 'card adv-card', open: !!p.notes || undefined }, h('summary', {}, '🗒️ Notes'), notes))));
+    drawStickerList();
 
+  }
+
+  function drawStickerList() {
+    if (!stickerListEl || mode !== 'panel') return;
+    const p = board.panels[cur];
+    stickerListEl.replaceChildren(...p.stickers.map((st, k) => h('div', { class: 'st-row' + (arranger && arranger.sel === k ? ' on' : '') },
+      h('button', { class: 'st-name', 'aria-label': `Pick sticker ${st.name}`, onclick: () => { view.querySelector('.tool[data-tool="move"]')?.click(); arranger.select(k); } },
+        h('b', {}, ({ 'pixel-art': '🎨', tileset: '🧱', file: '📂' }[st.from] || '🖼️') + ' ' + st.name), h('small', {}, st.frames > 1 ? `🎞️ ${st.frames} frames` : 'picture')),
+      h('button', { class: 'icon-btn small-btn', 'aria-label': `Remove sticker ${st.name}`, onclick: () => { arranger.sel = k; arranger.edit('Delete sticker', (x, list) => { list.splice(k, 1); return -1; }); } }, '✕'))));
+    if (!p.stickers.length) stickerListEl.append(h('p', { class: 'hint' }, 'Characters and props from 🎨 Pixel Art, pictures, or a 🧱 level. They sit under your drawing.'));
+  }
+
+  /** Add a sticker (or a level / picture as the background) from the picker. */
+  async function addFromPicker(p) {
+    const r = await pickPicture({ settings });
+    if (!r || board.panels[cur] !== p) return;
+    if (r.kind === 'background') return fitBackground(p, r.img);
+    if (p.stickers.length >= MAX_STICKERS) { toast(`A panel can have up to ${MAX_STICKERS} stickers`, { type: 'warn' }); return; }
+    const a = aspectOf(board.aspect), s0 = r.sticker;
+    // Start at about 40% of the panel's height; pixel art at a whole-number scale so it stays crisp.
+    const target = a.h * 0.4;
+    const k = s0.pixel && s0.fh < target ? Math.max(1, Math.round(target / s0.fh)) : target / s0.fh;
+    const w = Math.min(1, (s0.fw * k) / a.w);
+    const st = cleanSticker({ ...s0, img: s0.img instanceof Blob && !(s0.img instanceof File) ? s0.img : new Blob([s0.img], { type: s0.img.type || 'image/png' }), x: 0.5, y: 0.55, w });
+    if (!st) return;
+    stickerBmp.set(st.img, await bitmapOf(st.img));
+    const before = p.stickers.map(x => cloneSticker(x));
+    p.stickers.push(st);
+    const after = p.stickers.map(x => cloneSticker(x));
+    histFor(p).push({ label: 'Add sticker', undo: () => setStickers(p, before), redo: () => setStickers(p, after) });
+    touch();
+    view.querySelector('.tool[data-tool="move"]')?.click();
+    arranger.redraw(); arranger.select(p.stickers.length - 1); drawStickerList();
   }
 
   function panelViewMenu(p) {
     const i = cur;
     menuSheet(`Panel ${i + 1}`, [
-      { icon: '📷', label: p.bg ? 'Replace the picture' : 'Add a picture', hint: 'Under your drawing: a photo, screenshot or sprite', action: () => addPicture(p) },
+      { icon: '🖼️', label: 'Add a sticker or level', hint: 'From Pixel Art, Tileset Creator or a picture file', action: () => addFromPicker(p) },
+      { icon: '📷', label: p.bg ? 'Replace the background picture' : 'Background picture', hint: 'Fills the panel under everything', action: () => addPicture(p) },
       p.bg ? { icon: '🚫', label: 'Remove the picture', action: () => { const old = p.bg; p.bg = null; touch(); showPanel(cur); toast('Picture removed', { action: { label: 'Undo', fn: () => { p.bg = old; touch(); showPanel(cur); } } }); } } : null,
       { icon: '📄', label: 'Paper colour', action: () => choosePaper(p) },
       { icon: '👻', label: settings.get('onion', false) ? 'Hide the previous panel' : 'Show the previous panel', hint: 'Faintly behind this one (onion skin)', disabled: i === 0, action: () => { settings.set('onion', !settings.get('onion', false)); showPanel(cur); } },
@@ -390,8 +514,11 @@ export function openBoard(root, board, { onHome, settings }) {
   async function addPicture(p) {
     const [f] = await pickFiles({ accept: 'image/*' });
     if (!f) return;
+    return fitBackground(p, f);
+  }
+  async function fitBackground(p, blob) {
     let bmp;
-    try { bmp = await createImageBitmap(f); } catch (e) { toast(`${f.name}: this browser can't read that picture`, { type: 'error' }); return; }
+    try { bmp = await createImageBitmap(blob); } catch (e) { toast(`${blob.name || 'That picture'}: this browser can't read it`, { type: 'error' }); return; }
     const a = aspectOf(board.aspect);
     const sameShape = Math.abs(bmp.width / bmp.height - a.w / a.h) < 0.02;
     const apply = async mode => { p.bg = await fitPicture(bmp, board.aspect, mode); touch(); showPanel(cur); };
@@ -406,6 +533,79 @@ export function openBoard(root, board, { onHome, settings }) {
     const s = sheet({ title: 'Paper colour' });
     s.body.append(h('div', { class: 'color-grid' }, ...PAPERS.map(c => h('button', { class: 'color-sw paper' + (c === p.paper ? ' on' : ''), style: { background: c }, 'aria-label': 'Paper ' + c, onclick: () => { p.paper = c; touch(); s.close(); showPanel(cur); } }))),
       h('label', { class: 'row' }, h('span', {}, 'Use for every panel'), h('button', { class: 'btn ghost small', onclick: () => { board.panels.forEach(q => { q.paper = p.paper; }); touch(); toast('Every panel now uses this paper', { type: 'ok' }); s.close(); } }, 'Apply to all')));
+  }
+
+  /* ---------- cast ---------- */
+  function openCast() {
+    const s = sheet({ title: 'Cast' });
+    const list = h('div', { class: 'cast-list' });
+    const draw = () => {
+      list.replaceChildren(...board.cast.map((c, k) => {
+        const name = h('input', { class: 'field', type: 'text', maxlength: 40, value: c.name, 'aria-label': `Name of character ${k + 1}` });
+        name.onchange = () => {
+          const v = name.value.trim();
+          if (!v || board.cast.some((o, j) => j !== k && o.name.toLowerCase() === v.toLowerCase())) { name.value = c.name; toast(v ? 'Someone in the cast already has that name' : 'A character needs a name', { type: 'warn' }); return; }
+          const n = renameSpeaker(board, c.name, v);
+          c.name = v; touch();
+          if (n) toast(`Renamed in ${n} line${n === 1 ? '' : 's'} of dialogue`, { type: 'ok' });
+        };
+        const sw = h('button', { class: 'cast-sw', style: { background: c.color }, 'aria-label': `Colour for ${c.name}`, title: 'Change colour', onclick: () => {
+          c.color = CAST_COLORS[(CAST_COLORS.indexOf(c.color) + 1) % CAST_COLORS.length]; sw.style.background = c.color; touch();
+        } });
+        return h('div', { class: 'cast-row' }, sw, name, h('button', { class: 'icon-btn small-btn', 'aria-label': `Remove ${c.name} from the cast`, onclick: () => { board.cast.splice(k, 1); touch(); draw(); } }, '✕'));
+      }));
+      if (!board.cast.length) list.append(h('p', { class: 'hint' }, 'No characters yet. Add the people (or robots, or ducks) in your story: their names are offered when you write dialogue, and their lines show in their colour.'));
+      const missing = speakers(board).filter(n => !castColor(board, n));
+      addAll.classList.toggle('hidden', !missing.length);
+      addAll.textContent = `＋ Add everyone who speaks (${missing.length})`;
+      addBtn.disabled = board.cast.length >= MAX_CAST;
+    };
+    const addOne = name => {
+      if (board.cast.length >= MAX_CAST || board.cast.some(c => c.name.toLowerCase() === name.toLowerCase())) return false;
+      board.cast.push({ id: uid(), name, color: CAST_COLORS[board.cast.length % CAST_COLORS.length] }); return true;
+    };
+    const addBtn = h('button', { class: 'btn ghost small', onclick: async () => {
+      const n = await promptSheet({ title: 'Add a character', label: 'Name', value: '', okLabel: 'Add', maxlength: 40 });
+      if (n && addOne(n.trim())) { touch(); draw(); }
+    } }, '＋ Add a character');
+    const addAll = h('button', { class: 'btn ghost small', onclick: () => { speakers(board).filter(n => !castColor(board, n)).forEach(addOne); touch(); draw(); } }, '');
+    s.body.append(list, h('div', { class: 'btn-row left' }, addBtn, addAll),
+      h('p', { class: 'hint' }, 'Tap a colour to change it. Renaming someone changes their name in every line they say.'));
+    draw();
+  }
+
+  /* ---------- music ---------- */
+  function openMusic() {
+    const s = sheet({ title: 'Music', onClose: stopPreview });
+    const draw = () => {
+      const m = board.music;
+      if (!m) {
+        s.body.replaceChildren(h('p', {}, 'One track that plays under the whole animatic, from the first panel to the last. It repeats if it is shorter than the board.'),
+          h('button', { class: 'btn', onclick: choose }, '🎵 Choose music'));
+        return;
+      }
+      const vol = h('input', { type: 'range', class: 'slider', min: -30, max: 6, step: 1, value: m.gainDb, 'aria-label': 'Music volume in this board' });
+      vol.oninput = () => { m.gainDb = +vol.value; touch(); };
+      const fade = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': 'Fade out at the end' });
+      fade.checked = m.fadeOut; fade.onchange = () => { m.fadeOut = fade.checked; touch(); };
+      s.body.replaceChildren(
+        h('div', { class: 'snd-row' },
+          h('button', { class: 'icon-btn small-btn', 'aria-label': 'Listen', onclick: () => previewSound(m.ref.blob, settings.get('musicVol', 0.7) * dbToGain(m.gainDb)) }, '▶'),
+          h('span', { class: 'snd-name' }, h('b', {}, '🎵 ' + m.ref.name), h('small', {}, `${fmtTime(m.ref.duration)} · the board is ${fmtTime(totalDuration(board))}`))),
+        h('div', { class: 'row' }, h('label', {}, 'Volume'), vol),
+        h('div', { class: 'row' }, h('label', {}, 'Fade out at the end', h('small', { class: 'hint' }, 'Over the last 1.5 seconds')), fade),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn ghost', onclick: () => { stopPreview(); const old = board.music; board.music = null; touch(); draw(); toast('Music removed', { action: { label: 'Undo', fn: () => { board.music = old; touch(); } } }); } }, 'Remove'),
+          h('button', { class: 'btn', onclick: choose }, 'Change')));
+    };
+    async function choose() {
+      stopPreview();
+      const ref = await pickSound({ title: 'Choose music', settings, volume: settings.get('musicVol', 0.7) });
+      if (!ref) return;
+      board.music = cleanMusic({ ref, gainDb: board.music ? board.music.gainDb : -6, fadeOut: board.music ? board.music.fadeOut : true });
+      touch(); draw();
+    }
+    draw();
   }
 
   /* ---------- play ---------- */
@@ -429,7 +629,8 @@ export function openBoard(root, board, { onHome, settings }) {
     if (inField || mod || e.altKey) return;
     if (mode === 'panel') {
       const k = e.key.toLowerCase();
-      const tool = { p: 'pen', m: 'marker', e: 'eraser' }[k];
+      const tool = { v: 'move', p: 'pen', m: 'marker', e: 'eraser' }[k];
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sketch && sketch.tool === 'move' && arranger.sel >= 0) { e.preventDefault(); arranger.edit('Delete sticker', (x, list) => { list.splice(arranger.sel, 1); return -1; }); return; }
       if (tool) { e.preventDefault(); view.querySelector(`.tool[data-tool="${tool}"]`)?.click(); }
       else if (e.key === '[' && cur > 0) { e.preventDefault(); showPanel(cur - 1); }
       else if (e.key === ']' && cur < board.panels.length - 1) { e.preventDefault(); showPanel(cur + 1); }
