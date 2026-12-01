@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36]
+        api: [35, 36, 37]
+        build: [release]
     steps:
       - uses: actions/checkout@v4
 
@@ -34,12 +35,17 @@ jobs:
           cache: npm
           cache-dependency-path: android-app/package-lock.json
 
-      - name: Build debug APK
+      - name: Build APK (release build, test-signed, WebView debugging on for the check)
         working-directory: android-app
         run: |
           npm ci
+          # Test-only: let DevTools attach to the release build. Not committed.
+          node -e "const f='capacitor.config.json',c=JSON.parse(require('fs').readFileSync(f));c.android.webContentsDebuggingEnabled=true;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npm run sync
-          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass testtest -keypass testtest -alias test -keyalg RSA -dname CN=test -validity 2 -noprompt
+          cd android && chmod +x gradlew
+          KDL_KEYSTORE_FILE="$RUNNER_TEMP/test.jks" KDL_KEYSTORE_PASSWORD=testtest KDL_KEY_ALIAS=test ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/test.apk
 
       - name: Enable KVM
         run: |
@@ -51,6 +57,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
+          channel: ${{ matrix.api >= 37 && 'canary' || 'stable' }}
           arch: x86_64
           target: google_apis
           disable-animations: true

@@ -4,7 +4,7 @@
 # and fails if the launcher didn't render (no tool tiles = scripts/styles didn't load).
 set -u
 mkdir -p smoke
-APK=android-app/android/app/build/outputs/apk/debug/app-debug.apk
+APK=${APK:-android-app/android/app/build/outputs/apk/test.apk}
 PKG=com.kralnugames.devlab
 
 adb install -r "$APK"
