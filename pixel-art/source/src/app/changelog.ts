@@ -1,0 +1,111 @@
+export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  {
+    version: '0.7.0',
+    date: '2026-11-30',
+    items: [
+      'Palette Lab on the home screen: create, edit, rename, sort, duplicate and delete your own palettes.',
+      'Type exact hex codes, use the colour wheel, and mix colours and ramps straight into a palette.',
+      'Palettes sync both ways through Google Drive: new ones, edits, renames and deletions reach your other devices.',
+      'They\'re saved as .gpl files, so Aseprite on the laptop can load and save them too.',
+      'If a palette changed on two devices, both versions are kept.',
+      'Every sprite can load them from Palette → Palettes → My palettes.',
+    ],
+  },
+  {
+    version: '0.6.3',
+    date: '2026-11-30',
+    items: [
+      'Mixer: type a hex code for colour A or B (like #FF5D8F, FF5D8F or F58). The mix and ramp update as you type.',
+    ],
+  },
+  {
+    version: '0.6.2',
+    date: '2026-11-29',
+    items: [
+      'Fixed: picking a tool from a tool menu (like Fill → Eyedropper) now closes the menu straight away, so your first tap on the canvas draws.',
+      'Fixed: the tool menu no longer jumps to the top-left corner of the screen.',
+    ],
+  },
+  {
+    version: '0.6.1',
+    date: '2026-11-29',
+    items: [
+      'Hold a colour in the palette bar to remove it. It leaves an empty + slot in its place.',
+      'Tap a + slot to pick a new colour for it on the colour wheel.',
+      'New colours fill empty slots first. Palette → Colours → Close gaps tidies them away.',
+    ],
+  },
+  {
+    version: '0.6.0',
+    date: '2026-11-29',
+    items: [
+      'Colour wheel: see your whole palette on a wheel, tap a dot to use it, or drag to find a new colour.',
+      'The colour picker now has a wheel too, with your palette colours shown as dots.',
+      'Colour mixing: blend two colours, then use the result or add it to the palette.',
+      'Ramps: make 3–12 even steps between two colours for shading, and add them all at once.',
+      'Smooth mixing keeps blends bright instead of muddy (you can switch to plain RGB).',
+    ],
+  },
+  {
+    version: '0.5.0',
+    date: '2026-11-28',
+    items: [
+      'Publish to GitHub: sends the sprite sheet, JSON, PNG (and optionally the .aseprite) to your asset repo as one commit, only the files that changed.',
+      'Publishing works offline: it queues and sends when you\'re back online.',
+      'GitHub token stored encrypted on the device, with a warning before it expires.',
+      'Google Drive sync (needs a one-time setup): offline-first, keeps both copies when a sprite changed on two devices.',
+      'Export → Drive · Game Assets for game-ready files.',
+      'Snapshots and custom palettes are backed up to Drive too.',
+    ],
+  },
+  {
+    version: '0.4.0',
+    date: '2026-11-28',
+    items: [
+      'Stylus mode: the pen draws, fingers only move and zoom, and a resting hand is ignored.',
+      'Cursor mode: drag anywhere to aim a crosshair, hold the Draw button to paint precisely.',
+      'Tile mode: live 3×3 repeat preview; drawing wraps around the edges for seamless tiles.',
+      'Reference image: trace over a photo or sketch with adjustable opacity, size and position. Never exported.',
+      'Snapshots: save named versions and roll back (a safety copy is kept automatically).',
+      'Send to PC: share the .aseprite file (e.g. over Bluetooth) from the sprite menu.',
+      'New eye button at the top for view and input options.',
+    ],
+  },
+  {
+    version: '0.3.0',
+    date: '2026-11-28',
+    items: [
+      'Export real .aseprite files (layers, frames, durations, palette) that open in Aseprite.',
+      'Open .aseprite and .ase files from Aseprite (New sprite → Open an .aseprite file).',
+      'Export animated GIFs and game-ready sprite sheets with a JSON file.',
+      'Export panel with sizes 1×–8× and one-row or grid sheet layouts.',
+      'Tidy file names: name.aseprite, name.png, name.gif, name-sheet.png + name-sheet.json.',
+      'Palette import now lets you pick .gpl files on Android.',
+    ],
+  },
+  {
+    version: '0.2.0',
+    date: '2026-11-28',
+    items: [
+      'Layers: add, duplicate, delete, move up/down, hide, opacity and rename.',
+      'Timeline with frame thumbnails: new, duplicate, delete and move frames.',
+      'Per-frame duration (or set all frames at once).',
+      'Onion skin: see 1–3 frames before/after, with optional red/blue tint.',
+      'Play/stop animation preview. Tap the canvas to stop.',
+      'Drawing on a hidden layer is blocked with a reminder.',
+    ],
+  },
+  {
+    version: '0.1.0',
+    date: '2026-11-28',
+    items: [
+      'First build: core drawing and local saving.',
+      'Pencil with pixel-perfect mode, eraser, fill, line, rectangle, ellipse, eyedropper, select/move.',
+      'X/Y mirror drawing.',
+      'Canvas sizes 8–256 with templates, pinch-zoom, two-finger pan, pixel grid.',
+      'PICO-8, DB16, DB32 and Game Boy palettes, custom palettes, .gpl import/export.',
+      'Undo/redo with big history; two-finger tap = undo, three-finger tap = redo.',
+      'Projects save automatically on the device. PNG export.',
+    ],
+  },
+];

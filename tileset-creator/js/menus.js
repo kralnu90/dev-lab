@@ -1,0 +1,74 @@
+// Settings, More (How to use, What's New, Credits, Review, Support, Get Latest Version).
+import { h, sheet, tileBtn, row, toggle, segmented, confirmSheet, toast } from './ui.js';
+import { clearAll } from './storage.js';
+
+export const CHANGES = [
+  ['0.7.0', 'First version (part 1 of 3): import tiles from an image or straight from your Pixel Art sprites, paint maps in layers with brush, erase, fill, box and pick, multi-tile stamps, solid and platform collision, 12 starter tiles, undo, autosave, and export a game pack (PNG + Tiled .tmj/.tsj + JSON with a collision grid), map images up to 8×, and a project backup file.'],
+];
+
+export function openHowTo() {
+  const step = (ico, title, text) => h('div', { class: 'howto-row' }, h('span', { class: 'ico' }, ico), h('div', {}, h('b', {}, title), h('p', {}, text)));
+  const s = sheet({ title: 'How to use', wide: true });
+  s.body.append(
+    step('🧱', 'Get some tiles', 'Tap ▦ Tiles → ＋ Add tiles. Pick an image (a tileset, a sprite sheet or even a level screenshot) or one of your Pixel Art sprites. Keep sheet layout on to keep trees and houses together; turn it off to drop empty and repeated tiles. No art yet? Use ⋯ → Add starter tiles.'),
+    step('🖌️', 'Paint the map', 'Choose a tile in the tray (or ▦ Tiles), then draw with one finger. Drag across several tiles in the tileset to paint with a whole group (a stamp). Box fills a rectangle, Fill floods an area of the same tile, Pick copies a tile (or drag to copy an area) from the map.'),
+    step('✋', 'Move around', 'Two fingers pan and pinch-zoom. Two-finger tap = undo, three-finger tap = redo. With a mouse: wheel zooms, right-drag or Space + drag pans.'),
+    step('🗂️', 'Layers', 'Tap the layer chip (left of the tray). Put ground on one layer and decoration on another; hide, reorder, fade or duplicate them. You always draw on the highlighted layer.'),
+    step('🟥', 'Collision', 'In ▦ Tiles switch to 🧱 Collision and tap tiles: solid (red), platform (blue top: stand on it, jump through it from below), or none. Turn the view on in ☰ → Show collision.'),
+    step('📦', 'Use it in a game', 'Tap ⤓ Export → Game pack. You get the tileset PNG, a map PNG, Tiled .tmj/.tsj files (Godot, Phaser, Defold, LÖVE and more can import these) and a simple JSON with every layer and a ready-made collision grid.'),
+    h('p', { class: 'hint' }, 'Keyboard: B brush · E erase · F fill · R box · I pick · G grid · C collision · L layers · 0 fit · +/− zoom · Ctrl+Z / Ctrl+Shift+Z.'),
+    h('p', { class: 'hint' }, 'Everything saves on this device as you go. Use Export → Project file to back a map up or move it to another device.'));
+}
+
+/** settings = KDL.store('tileset-creator'). onChange runs after a display setting changes. */
+export function openSettings(settings, onChange = () => {}) {
+  const s = sheet({ title: 'Settings' });
+  const reset = h('button', { class: 'btn danger' }, 'Reset');
+  reset.onclick = async () => {
+    if (!(await confirmSheet({ title: 'Reset Tileset Creator?', message: 'This deletes every map and tileset made in Tileset Creator on this device, and its settings. Other lab tools are not touched. It cannot be undone.', confirmLabel: 'Delete everything', danger: true }))) return;
+    try { await clearAll(); settings.clearAll(); toast('Tileset Creator data deleted'); setTimeout(() => location.reload(), 600); }
+    catch (e) { toast('Could not reset: ' + (e.message || e), { type: 'error' }); }
+  };
+  s.body.append(
+    h('h3', {}, 'Display'),
+    row('Show grid', toggle(settings.get('showGrid', true), v => { settings.set('showGrid', v); onChange(); }), 'Lines between tiles when zoomed in'),
+    row('Background', segmented([{ value: 'checker', label: 'Checks' }, { value: '#1a1b24', label: 'Dark' }, { value: '#e9e6dc', label: 'Light' }, { value: '#6bb7e6', label: 'Sky' }], settings.get('bg', 'checker'), v => { settings.set('bg', v); onChange(); }, 'Map background'), 'Behind empty cells. Never exported'),
+    row('Highlight drawing layer', toggle(settings.get('focusLayer', false), v => { settings.set('focusLayer', v); onChange(); }), 'Fades the other layers'),
+    h('h3', {}, 'Sound'),
+    h('p', { class: 'hint' }, 'Tileset Creator makes no sounds. Interface and preview volumes for the whole lab are in the lab\'s ⚙️ Settings.'),
+    h('h3', {}, 'Data'),
+    row('Reset Tileset Creator data', reset, 'Only this tool; asks first'));
+}
+
+export function openMore(version) {
+  const s = sheet({ title: 'More' });
+  s.body.append(h('div', { class: 'grid' },
+    tileBtn('❓', 'How to Use', openHowTo),
+    tileBtn('📰', "What's New", () => openWhatsNew(version)),
+    tileBtn('⭐', 'Credits', openCredits),
+    h('a', { class: 'tile', href: 'mailto:hello@kralnugames.com?subject=' + encodeURIComponent(`Tileset Creator v${version} feedback`) }, h('span', { class: 'ico' }, '✉️'), h('span', { class: 'lbl' }, 'Review')),
+    tileBtn('☕', 'Support', openSupport),
+    tileBtn('🔄', 'Get Latest Version', () => { toast('Getting the latest version…'); KDL.forceUpdate(); })));
+}
+
+function openWhatsNew(version) {
+  const s = sheet({ title: "What's New" });
+  s.body.append(h('p', { class: 'hint' }, `You have v${version}.`), ...CHANGES.map(([v, t]) => h('p', {}, h('strong', {}, 'v' + v), ' – ' + t)));
+}
+
+function openCredits() {
+  const s = sheet({ title: 'Credits' });
+  s.body.append(
+    h('p', { class: 'credit-brand' }, h('span', { class: 'brand' }, 'KRALNU'), ' Games'),
+    h('p', {}, 'Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.'),
+    h('p', {}, h('a', { href: 'https://kralnugames.com', target: '_blank', rel: 'noopener' }, 'kralnugames.com'), ' · ', h('a', { href: 'mailto:hello@kralnugames.com' }, 'hello@kralnugames.com')),
+    h('h3', {}, 'Made with'),
+    h('p', {}, 'No third-party code, fonts or art. The starter tiles are drawn by code written for this tool. Tiled is a separate free editor by Thorbjørn Lindeijer; this tool only writes its public JSON format.'));
+}
+
+function openSupport() {
+  const s = sheet({ title: 'Support' });
+  s.body.append(
+    h('p', {}, 'Enjoying the Dev Lab? You can support Kralnu Games on Ko-fi.'),
+    h('a', { class: 'btn', href: 'https://ko-fi.com/kralnu90', target: '_blank', rel: 'noopener' }, '☕ Open Ko-fi'));
+}

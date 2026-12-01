@@ -1,5 +1,48 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 7 – 30 Nov 2026 (v0.7.0) – Tileset Creator Phase 1 (import, paint, collision, export)
+**Done**
+- New tool `tileset-creator/` (plain ES modules, no build step, like Audio Lab). Files: `js/model.js` (pure document model: layers, cells, stamps, fill, rect, resize with anchor, remove/move tiles with map remapping, collision grid, atlas packing, project file), `js/slice.js` (cut images into tiles with offset/gaps, skip empty, merge duplicates incl. against existing tiles, keep-sheet-layout placement, Pixel Art sprite compositing), `js/formats.js` (Tiled .tmj/.tsj, KDL `tileset`/`tilemap`), `js/starter.js` (12 code-drawn starter tiles at any size), `js/render.js` (tile sheet, chunked layer cache of 32×32 tiles, map/atlas images, thumbnails), `js/mapview.js` (canvas, pan/zoom, pinch, two/three-finger tap undo/redo, grid, collision overlay, previews), `js/tilepanel.js`, `js/importer.js`, `js/editor.js`, `js/export.js`, `js/home.js`, `js/menus.js`, `js/storage.js` (IndexedDB `kralnu-tileset-creator`), `js/pixelart.js` (reads Pixel Art's IndexedDB read-only, never creates it), `js/ui.js`, `js/history.js`.
+- Home (Kralnu standard): Continue (big, last map thumbnail), New map, Open file, Settings, More (How to Use, What's New, Credits, Review, Support, Get Latest Version), Install (only when possible), version in the corner; map list with ⋯ (open, rename, duplicate, delete with confirm). New map: name, tile size (8/16/32/custom), map size presets/custom, starter tiles toggle.
+- Editor: Brush / Erase / Fill / Box / Pick; multi-tile stamps (drag in the tileset, or Pick-drag on the map); "Empty" tile so Box/Fill can erase; strokes are continuous (line between pointer samples, coalesced events). Layers (add, rename, move, duplicate, clear, delete, hide, opacity, highlight current). Map size with 3×3 anchor. Tileset panel docked on wide screens (≥ 900 px), sheet + recent-tiles tray on phones; collision mode (none → solid → platform, drag to set many); tileset columns; ⋯ starter tiles / remove unused / delete selected. Undo/redo for everything that changes the map or tiles (cell diffs for strokes, snapshots for structural edits), 100 steps. Autosave ~0.7 s after a change and when the app is hidden; save indicator ✓ / • / !. Keyboard shortcuts.
+- Import: image file (PNG/GIF/WebP/JPG, up to 4096²) or a Pixel Art sprite (all frames side by side; tile size guessed from the sprite's tile grid or size). Preview with grid; tile size editable while the map has no tiles; Keep sheet layout (default, pads rows so groups stay together, widens the tileset if needed) or merge mode (skip empty + duplicates); optional "also paint it on the map" (grows the map to fit).
+- Export: Game pack zip (tileset PNG, map PNG, .tmj, .tsj, .tileset.json, .tilemap.json with collision grid, README), map PNG 1/2/4/8× with crop to used area, tileset PNG, Tiled zip (.tmj with embedded tileset + PNG), project file `.kdltiles` (reopened from Home → Open file as a new map). Zip writer is Audio Lab's `js/util/zip.js` (imported, not copied).
+- Lab: launcher tile ready; `sw.js` caches every Tileset Creator file (`TILESET` list, checked by the unit test); lab Reset also deletes `kralnu-tileset-creator`; own manifest + icons (generated pixel tile-grid icon) so it installs on its own.
+- Fixed during testing: map partly hidden under the tile dock on wide screens (the view now keeps its centre when its size changes, which also helps on rotation); a callback using the view before it existed.
+- Tests: `tests/unit.test.mjs` 34/34; `tests/e2e.cjs` 18/18 (desktop + phone with touch, offline, no console errors). Audio Lab unit 57/57, Pixel Art 96/96 still pass.
+
+**Stubs / known limits (be honest)**
+- One tileset per map. Tiles can't be edited pixel by pixel here (draw them in Pixel Art and import). No flipped/rotated tiles, no autotiling, no animated tiles, no object layer yet (Phase 2/3).
+- "Keep sheet layout" adds transparent padding tiles; "Remove unused tiles" deletes those too and the layout reflows.
+- Changing tileset Columns reflows tiles, so multi-tile groups only line up at the sheet's original width.
+- Structural undo snapshots copy every layer: very large maps (256×256 × many layers) use a lot of memory over 100 steps.
+- Tiled exports were checked against the format docs and by the tests' JSON checks, not opened in Tiled or Godot yet. Please try one.
+- Not yet tested on a real phone/tablet: check pinch zoom, two-finger tap undo, and the tray scrolling.
+- Settings has no volume sliders because the tool makes no sounds (lab-wide volumes live in the lab's Settings).
+
+**Next (Phase 2: smarter painting)**
+1. Autotiles (blob/Wang rule sets: paint "grass" and edges/corners pick themselves), terrain brush.
+2. Flip/rotate tiles in stamps, random-variation brush, line tool, selection move/copy/paste on the map.
+3. Animated tiles (frames + durations, from Pixel Art animations), tile properties (custom key/values).
+**Phase 3:** object layer (spawn points, triggers), native Godot TileSet/TileMap export, LDtk-style multiple levels, send maps to Storyboard.
+
+## Session 6 – 30 Nov 2026 (v0.6.0) – Pixel Art imported
+**Done**
+- Imported Kralnu Pixel Labs v0.7.0 from `kralnu90/pixel-editor` (commit `7d41a68`, snapshot copy, no git history) into `pixel-art/source/` (src, tests, scripts, docs, public, Vite/TS/Capacitor config). Not copied: `android/` and `.github/` (APK build + release stay in the pixel-editor repo).
+- Build: `npm run build` in `pixel-art/source` runs `scripts/build-lab.mjs` → tsc, Vite into `pixel-art/` (`index.html`, `assets/`, icons, own `manifest.json` so it installs as its own app), then writes `pixel-art/sw-files.js`. Root `sw.js` `importScripts` that list so Pixel Art works offline after the first visit. `npm run android:sync` still builds to `dist/` for Capacitor.
+- Lab integration: localStorage keys moved from `kpl.*` to `kdl:pixel-art:*` (one-time migration of old keys in `settings.ts`); in-app "Reset save data" now clears only `kdl:pixel-art:*` instead of `localStorage.clear()` (which would have wiped every other tool); web secure-storage prefix `kdl:pixel-art:secure:`; "← Dev Lab" link on its home screen (web only); registers the lab service worker; APK release check skipped on the web (Get Latest Version reloads via the SW). Lab Reset (`KDL.resetAllData`) also deletes the `kralnu-pixel-labs` IndexedDB.
+- `tests/lab-build.test.ts`: built files ⇄ `sw-files.js` ⇄ `index.html` stay in sync. 96/96 unit tests pass; Audio Lab unit tests 57/57. Manual Playwright smoke (phone size): launcher → Pixel Art → new sprite → editor, saves under the lab prefix, reloads offline, no console errors.
+
+**Stubs / known limits (be honest)**
+- The lab copy and the pixel-editor repo can now drift: changes made in one need porting to the other (or retire one).
+- GitHub publishing on the web stores the token in localStorage (the secure-storage plugin's browser fallback); fine for a personal device, not for a shared one. Google Drive sign-in is set up for the Android app and may not work from the github.io origin.
+- Lab Reset still doesn't clear Audio Lab's IndexedDB (pre-existing).
+- Pixel Art is not yet using the shared asset format (`KDL.makeAsset('sprite', …)`).
+
+**Next**
+1. Decide where Pixel Art lives long-term (lab only, or keep the APK repo and port changes).
+2. Export/import `sprite` assets via the shared format so Tileset Creator can use them.
+
 ## Session 5 – 30 Nov 2026 (v0.5.0) – Audio Lab Phase 4 (game audio power tools and polish) – Audio Lab complete
 **Done**
 - **🎮 Game view** (`views/game.js`, `engine/layers.js`): put each track in an adaptive layer (Calm / Tension / Combat by default; add, rename, reorder, remove layers) or leave it "Always on". **Live blend preview**: ▶ Play loop + an Intensity slider (or per-layer sliders / quick buttons) that set a post-fader `layer` gain node on each mixer strip, in **Stack** (layers add up, equal-power fade-ins) or **Crossfade** (one at a time) mode. Preview only: leaving the view restores full volume, nothing is saved or exported. Toolbox cards for everything below. New template **Adaptive Battle (3 layers)**: 140 BPM A minor, Pad + FM bells (Calm), pulse bass + hats (Tension), battle drums + lead (Combat).
