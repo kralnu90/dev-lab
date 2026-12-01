@@ -70,3 +70,25 @@ export function peaksFor(channels, width) {
   }
   return out;
 }
+
+/**
+ * Where the sound really starts and ends: the first and last moments louder than `thresholdDb`
+ * (with a little padding), in seconds. Used to tidy up microphone recordings. null if all silent.
+ */
+export function detectSound(channels, sampleRate, { thresholdDb = -40, padSec = 0.01 } = {}) {
+  const th = Math.pow(10, thresholdDb / 20), n = channels[0].length;
+  const loud = i => channels.some(c => Math.abs(c[i]) >= th);
+  let a = 0; while (a < n && !loud(a)) a++;
+  if (a >= n) return null;
+  let b = n - 1; while (b > a && !loud(b)) b--;
+  const pad = Math.round(padSec * sampleRate);
+  return { start: Math.max(0, a - pad) / sampleRate, end: Math.min(n, b + 1 + pad) / sampleRate };
+}
+
+/** Two identical channels (a mono microphone) become one. */
+export function collapseMono(channels) {
+  if (channels.length < 2) return channels;
+  const [l, r] = channels;
+  for (let i = 0; i < l.length; i++) if (Math.abs(l[i] - r[i]) > 1e-4) return channels;
+  return [l];
+}

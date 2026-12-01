@@ -198,6 +198,13 @@ pitch slide and jump), `tremoloDepth` (0..1) and `tremoloRate` (Hz).
 ```
 - Synths carry `params` + `category` (and `audio` in the .json download and when sent to Audio Lab); samples carry `audio`
   (already edited) + `edits`. Sound Lab opens either kind; Audio Lab imports either kind.
+- v0.11.0: sounds can have `layers` (up to 3: `{ name, offset (s), gainDb, muted, src: { kind: "synth", params, category } |
+  { kind: "sample", audio: base64 WAV, edits } }`) and `fx` (`{ drive: { on, amount }, echo: { on, time, feedback, mix },
+  reverb: { on, size, mix } }`). Whenever either is present, `audio` holds the finished mix, so other tools never need to
+  rebuild it. A synth with layers/effects reopens fully in Sound Lab; a sample with layers/effects reopens as its mixed audio.
+- Variation sets (Export → Variation set) write `<name>_var01.wav …` plus an `sfx` asset with
+  `{ "variations": ["…_var01.wav", …], "source": "Laser 1", "count": 5, "howToUse": "Pick one at random each time the sound plays." }`,
+  the same shape as Audio Lab's variation generator.
 - Sound Lab picks up `kdl:handoff:sound-lab` (Audio Lab's `sample` asset) on start, when it comes back to the front, and on the
   `storage` event, saves it as a sample sound, then deletes the key.
 

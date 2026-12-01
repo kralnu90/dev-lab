@@ -1,13 +1,14 @@
 // The sound editor: waveform + play, one-tap generators and sliders for synth sounds, or trim / pitch /
 // fades for samples. Every change is undoable and saved automatically.
-import { h, toast, menuSheet, promptSheet, segmented, toggle, row, closeAllSheets, anySheetOpen, topSheet } from '../../tileset-creator/js/ui.js';
+import { h, sheet, toast, menuSheet, promptSheet, segmented, toggle, row, closeAllSheets, anySheetOpen, topSheet } from '../../tileset-creator/js/ui.js';
 import { History } from '../../tileset-creator/js/history.js';
 import { PARAMS, GROUPS, WAVES, fromSlider, toSlider, formatValue } from './params.js';
 import { CATEGORIES, generate, mutate } from './generate.js';
 import { cleanEdits, peaksFor } from './sample.js';
-import { renderSound, durationSec, isSynth } from './model.js';
+import { renderSound, durationSec, isSynth, isPlain, layerFrom, renderLayer, MAX_LAYERS, cloneSound } from './model.js';
+import { FX_PARAMS } from './fx.js';
 import { play, stop, progress, isPlaying } from './audio.js';
-import { saveSound } from './storage.js';
+import { saveSound, listSounds, loadSound } from './storage.js';
 import { openExport } from './export.js';
 import { openHowTo, openSettings } from './menus.js';
 
@@ -70,7 +71,7 @@ export function openEditor(root, s, { onHome, settings, nameFor }) {
     }
     if (pos != null) {
       let x = pos * w;
-      if (!isSynth(s)) { const { channels, sampleRate, edits } = s.sample, total = channels[0].length / sampleRate; const a = edits.trimStart / total * w, b = w - edits.trimEnd / total * w; x = (edits.reverse ? b - pos * (b - a) : a + pos * (b - a)); }
+      if (!isSynth(s) && isPlain(s)) { const { channels, sampleRate, edits } = s.sample, total = channels[0].length / sampleRate; const a = edits.trimStart / total * w, b = w - edits.trimEnd / total * w; x = (edits.reverse ? b - pos * (b - a) : a + pos * (b - a)); }
       g.fillStyle = '#ffd23f'; g.fillRect(x, 0, 2, hh);
     }
   }
@@ -85,12 +86,21 @@ export function openEditor(root, s, { onHome, settings, nameFor }) {
   function stopNow() { stop(); playBtn.textContent = '▶'; drawWave(); }
 
   /* ---------- editing with undo ---------- */
-  const snapshot = () => (isSynth(s) ? { params: { ...s.params }, category: s.category } : { edits: { ...s.sample.edits } });
-  const apply = snap => { if (snap.params) { s.params = { ...snap.params }; s.category = snap.category; } else s.sample.edits = { ...snap.edits }; };
+  // Snapshots copy settings, layers and effects (recorded audio is shared: it never changes).
+  const snapshot = () => {
+    const c = cloneSound(s);
+    return isSynth(s) ? { params: c.params, category: c.category, layers: c.layers, fx: c.fx } : { edits: c.sample.edits, layers: c.layers, fx: c.fx };
+  };
+  const apply = snap => {
+    if (snap.params) { s.params = { ...snap.params }; s.category = snap.category; } else s.sample.edits = { ...snap.edits };
+    const c = cloneSound({ ...s, layers: snap.layers, fx: snap.fx });
+    s.layers = c.layers; s.fx = c.fx;
+  };
+  const same = (a, b) => { const k = (key, v) => (v instanceof Float32Array ? v.length : v); return JSON.stringify(a, k) === JSON.stringify(b, k); };
   /** Record a change: `before` is a snapshot from before it, the current state is the "after". */
   function commit(label, before, { playIt = autoplay() } = {}) {
     const after = snapshot();
-    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    if (same(after, before)) return;
     history.push({ label, undo: () => { apply(before); refreshAll(); }, redo: () => { apply(after); refreshAll(); } });
     changed();
     rerender();
@@ -156,6 +166,73 @@ export function openEditor(root, s, { onHome, settings, nameFor }) {
     } else {
       buildSampleControls();
     }
+    right.append(layersCard(), fxCard());
+  }
+
+  /* ---------- generic slider (layers, effects) ---------- */
+  function rangeRow({ label, hint, min, max, digits = 2, unit = '', get, set, fmt }) {
+    const d = { min, max, scale: 'lin', digits, unit };
+    const out = h('span', { class: 'val' });
+    const inp = h('input', { type: 'range', min: 0, max: 1000, step: 1, 'aria-label': label, class: 'slider' });
+    const show = () => { out.textContent = fmt ? fmt(get()) : formatValue(d, get()); };
+    inp.value = Math.round(toSlider(d, get()) * 1000); show();
+    let before = null;
+    inp.addEventListener('input', () => { if (!before) before = snapshot(); set(fromSlider(d, inp.value / 1000)); show(); rerender(); });
+    inp.addEventListener('change', () => { const b = before || snapshot(); before = null; commit(label, b); });
+    return { el: h('div', { class: 'srow' }, h('label', { class: 'slabel' }, label, hint ? h('small', {}, hint) : null), h('div', { class: 'sctl' }, inp, out)), inp };
+  }
+
+  /* ---------- layers ---------- */
+  function layersCard() {
+    const layers = s.layers || [];
+    const det = h('details', { class: 'card group layers', open: settings.get('open-layers', layers.length > 0) },
+      h('summary', {}, `🧱 Layers${layers.length ? ` (${layers.length + 1})` : ''}`));
+    det.addEventListener('toggle', () => settings.set('open-layers', det.open));
+    det.append(h('p', { class: 'hint' }, 'Stack other sounds on top of this one, e.g. a laser with a boom, or a pickup with a sparkle. Each starts when you choose.'));
+    layers.forEach((l, i) => {
+      const off = rangeRow({ label: 'Starts at', min: 0, max: 1, digits: 3, unit: 's', get: () => l.offset, set: v => { l.offset = v; }, fmt: v => `${v.toFixed(2)} s` });
+      const vol = rangeRow({ label: 'Volume', min: -24, max: 6, digits: 1, get: () => l.gainDb, set: v => { l.gainDb = v; }, fmt: v => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB` });
+      const mute = toggle(!l.muted, on => { const b = snapshot(); l.muted = !on; commit(on ? 'Layer on' : 'Layer off', b); });
+      mute.setAttribute('aria-label', `${l.name} on/off`);
+      det.append(h('div', { class: 'layer' + (l.muted ? ' muted' : '') },
+        h('div', { class: 'layer-head' },
+          h('button', { class: 'icon-btn small-btn', 'aria-label': `Play ${l.name} alone`, title: 'Play this layer alone', onclick: () => play(renderLayer(l)) }, '▶'),
+          h('b', { class: 'layer-title' }, `${l.src.kind === 'sample' ? '🎙️' : '🎛️'} ${l.name}`),
+          mute,
+          l.src.kind === 'synth' ? h('button', { class: 'icon-btn small-btn', 'aria-label': `Mutate ${l.name}`, title: 'Mutate this layer', onclick: () => { const b = snapshot(); l.src.params = mutate(l.src.params, 0.08, (Date.now() ^ (Math.random() * 1e9)) >>> 0); commit('Mutate layer', b, { playIt: true }); } }, '🧬') : null,
+          h('button', { class: 'icon-btn small-btn', 'aria-label': `Remove ${l.name}`, title: 'Remove layer', onclick: () => { const b = snapshot(); s.layers.splice(i, 1); buildControls(); commit('Remove layer', b); } }, '✕')),
+        off.el, vol.el));
+    });
+    det.append(h('button', { class: 'btn ghost small', disabled: layers.length >= MAX_LAYERS, onclick: addLayer }, layers.length >= MAX_LAYERS ? `Up to ${MAX_LAYERS + 1} sounds in one` : '＋ Add layer'));
+    return det;
+  }
+  async function addLayer() {
+    const sh = sheet({ title: 'Add a layer' });
+    const add = (src, label) => { const b = snapshot(); s.layers.push(layerFrom(src)); settings.set('open-layers', true); sh.close(); buildControls(); commit(label, b, { playIt: true }); };
+    sh.body.append(h('h3', {}, 'Make a new one'),
+      h('div', { class: 'gen-grid' }, ...CATEGORIES.map(c => h('button', { class: 'gen', onclick: () => add({ kind: 'synth', name: c.label, params: generate(c.id, (Date.now() ^ (Math.random() * 1e9)) >>> 0), category: c.id }, 'Add ' + c.label.toLowerCase()) }, h('span', { class: 'gi' }, c.icon), h('span', { class: 'gl' }, c.label)))));
+    const others = (await listSounds()).filter(m => m.id !== s.id);
+    if (others.length) {
+      sh.body.append(h('h3', {}, 'From your sounds'), h('div', { class: 'pick-list' }, ...others.map(m => h('button', { class: 'pick-item', onclick: async () => { const o = await loadSound(m.id); if (o) add(o, 'Add layer'); } }, `${m.kind === 'sample' ? '🎙️' : '🎛️'} ${m.name}`, h('small', {}, ` ${m.duration.toFixed(2)} s`)))),
+        h('p', { class: 'hint' }, 'A copy of its sound is used (its own layers and effects are not included), so changing it later won\'t change this.'));
+    }
+  }
+
+  /* ---------- effects ---------- */
+  function fxCard() {
+    const on = Object.values(s.fx).filter(f => f.on).length;
+    const det = h('details', { class: 'card group fx', open: settings.get('open-fx', on > 0) }, h('summary', {}, `✨ Effects${on ? ` (${on} on)` : ''}`));
+    det.addEventListener('toggle', () => settings.set('open-fx', det.open));
+    const names = { drive: ['🔥', 'Drive', 'Gritty distortion'], echo: ['🔁', 'Echo', 'Repeats that fade away'], reverb: ['🏛️', 'Reverb', 'A room or a cave around the sound'] };
+    for (const [key, [icon, name, hint]] of Object.entries(names)) {
+      const f = s.fx[key];
+      const sw = toggle(f.on, v => { const b = snapshot(); s.fx[key].on = v; buildControls(); commit(`${name} ${v ? 'on' : 'off'}`, b); });
+      sw.setAttribute('aria-label', name + ' on/off');
+      const rows = FX_PARAMS[key].map(p => rangeRow({ label: p.label, min: p.min, max: p.max, digits: p.digits, unit: p.unit, get: () => s.fx[key][p.key], set: v => { s.fx[key][p.key] = v; } }));
+      rows.forEach(r => { r.inp.disabled = !f.on; });
+      det.append(h('div', { class: 'fx-block' + (f.on ? '' : ' off') }, row(`${icon} ${name}`, sw, hint), ...rows.map(r => r.el)));
+    }
+    return det;
   }
 
   /* ---------- sample controls ---------- */

@@ -6,6 +6,8 @@ import { generate, CATEGORIES } from './generate.js';
 import { decodeFile, play, stop } from './audio.js';
 import { openSettings, openMore } from './menus.js';
 import { zipLibrary, sendToAudioLab, wavName } from './export.js';
+import { openRecorder } from './record.js';
+import { segmented } from '../../tileset-creator/js/ui.js';
 
 export async function renderHome(root, { open, settings, nameFor }) {
   const sounds = await listSounds();
@@ -25,8 +27,18 @@ export async function renderHome(root, { open, settings, nameFor }) {
   const installBtn = tileBtn('📲', 'Install', () => { KDL.promptInstall().then(r => { if (r === 'unavailable') toast(KDL.installHelp(), { ms: 7000 }); }); }, { class: 'tile hidden' });
   const unsub = KDL.onInstallChange(can => installBtn.classList.toggle('hidden', !can));
 
+  // Filter: all / favourites / synths / samples, plus a search box once the library grows.
+  let filter = settings.get('filter', 'all'), q = '';
   const list = h('div', { class: 'sound-list' });
-  for (const m of sounds) list.append(soundCard(m, open, refresh));
+  const fill = () => {
+    const shown = sounds.filter(m => (filter === 'all' || (filter === 'fav' && m.favourite) || m.kind === filter) && (!q || m.name.toLowerCase().includes(q)));
+    list.replaceChildren(...shown.map(m => soundCard(m, open, refresh)));
+    if (!shown.length && sounds.length) list.append(h('p', { class: 'hint' }, filter === 'fav' ? 'No favourites yet: tap ☆ on a sound.' : 'Nothing matches.'));
+  };
+  const filters = sounds.length ? h('div', { class: 'filter-row' },
+    segmented([{ value: 'all', label: 'All' }, { value: 'fav', label: '★ Favourites' }, { value: 'synth', label: '🎛️ Synths' }, { value: 'sample', label: '🎙️ Samples' }], filter, v => { filter = v; settings.set('filter', v); fill(); }, 'Show'),
+    sounds.length > 6 ? h('input', { class: 'field search', type: 'search', placeholder: 'Search', 'aria-label': 'Search sounds', oninput: e => { q = e.target.value.trim().toLowerCase(); fill(); } }) : null) : null;
+  fill();
 
   root.replaceChildren(h('div', { class: 'home' },
     h('header', { class: 'home-head' },
@@ -35,6 +47,7 @@ export async function renderHome(root, { open, settings, nameFor }) {
     primary,
     h('div', { class: 'grid home-tiles' },
       last ? tileBtn('＋', 'New sound', () => newSound(CATEGORIES[Math.floor(Math.random() * 8)].id)) : null,
+      tileBtn('🎙️', 'Record', () => openRecorder({ settings, onKeep: async s => { await saveSound(s); toast('Recording kept: trim and tweak it here', { type: 'ok' }); open(s.id); } })),
       tileBtn('📂', 'Import', () => importFiles(open, refresh)),
       tileBtn('⚙️', 'Settings', () => openSettings(settings)),
       tileBtn('☰', 'More', () => openMore()),
@@ -48,6 +61,7 @@ export async function renderHome(root, { open, settings, nameFor }) {
           finally { ev.target.disabled = false; }
         } }, '📦 Export all'))
       : h('p', { class: 'hint center' }, 'Your sounds will appear here. Everything is saved on this device.'),
+    filters,
     list));
   root._unsub && root._unsub();
   root._unsub = unsub;
@@ -69,11 +83,17 @@ function soundCard(m, open, refresh) {
     play(renderSound(s), { onEnd: () => { playBtn.textContent = '▶'; } });
     setTimeout(() => { playBtn.textContent = '▶'; }, Math.max(300, m.duration * 1000 + 100));
   } }, '▶');
+  const star = h('button', { class: 'icon-btn star' + (m.favourite ? ' on' : ''), 'aria-label': m.favourite ? `Unfavourite ${m.name}` : `Favourite ${m.name}`, 'aria-pressed': String(!!m.favourite), onclick: async () => {
+    const s = await loadSound(m.id); if (!s) return;
+    s.favourite = !s.favourite; m.favourite = s.favourite; await saveSound(s); // not "modified": favouriting doesn't reorder the list
+    star.classList.toggle('on', s.favourite); star.textContent = s.favourite ? '★' : '☆'; star.setAttribute('aria-pressed', String(s.favourite));
+  } }, m.favourite ? '★' : '☆');
   return h('div', { class: 'sound-card' },
     playBtn,
     h('button', { class: 'sc-open', onclick: () => open(m.id), 'aria-label': `Open ${m.name}` },
       miniWave(m.peaks),
       h('span', { class: 'sc-text' }, h('b', {}, m.name), h('small', {}, `${m.kind === 'sample' ? '🎙️ sample' : '🎛️ synth'} · ${m.duration.toFixed(2)} s`))),
+    star,
     h('button', { class: 'icon-btn sc-more', 'aria-label': `Options for ${m.name}`, onclick: () => menuSheet(m.name, [
       { icon: '📂', label: 'Open', action: () => open(m.id) },
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename sound', value: m.name }); if (!n) return; const s = await loadSound(m.id); s.name = n; s.autoName = false; s.modified = Date.now(); await saveSound(s); refresh(); } },

@@ -1,5 +1,27 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 11 – 1 Dec 2026 (v0.11.0) – Sound Lab Phase 2 (richer sounds)
+**Done**
+- **Effects** (`js/fx.js`, pure DSP, so playback = export): drive (tanh soft clip), echo (feedback delay; tail until -60 dB, capped at 4 s), reverb (4 combs + 2 all-passes per side, different lengths L/R → stereo; tail grows with size), safety limiter (peak ≤ 0.99) for mixes, `mixLayers` (offsets, gains, mono + stereo → stereo).
+- **Layers** (`model.js`): up to 3 extra layers per sound, each a copy of a synth or sample source with start time (0–1 s in the UI, up to 2 s stored), volume (−24…+6 dB) and on/off. `renderSound` uses the plain source path when there are no active layers/effects (old sounds unchanged, samples keep their own rate) and the full mix at 44.1 kHz otherwise; `durationSec` matches the render length exactly. Layers/effects go through storage normalisation, undo snapshots (recorded audio shared, never copied), the `.json` round trip (sample layers as 16-bit WAV) and the Audio Lab handoff (mixed `audio` included).
+- **Editor**: 🧱 Layers card (add from "Make a new one" generators or "From your sounds", ▶ solo, on/off, 🧬 mutate synth layers, remove) and ✨ Effects card (switch + sliders per effect, disabled sliders when off), both remembered open/closed. Fixed during testing: effect switch labels were cut by character count, so the 🏛️ emoji (longer than the others) left the Reverb switch named " Reverb".
+- **Variation sets** (`makeVariations`, Export → 🎲 Variation set): 3/5/8, subtle/medium/wild, new set, play them back to back, zip (WAVs + the shared variation-set `sfx` JSON), or add them to the library. Synths are mutated, samples get ±2 st / ±2 dB at most, layers vary too; seeded.
+- **Microphone** (`js/record.js`): Home → 🎙️ Record: opens the mic at once (level meter), optional 3-2-1 countdown, up to 30 s, raw capture through Audio Lab's recorder worklet, mono mics collapsed to mono, silence before/after found (`detectSound`, −40 dB) and set as trims, preview + Keep → opens in the editor. One shared mic-open attempt (no double permission prompts).
+- **Library**: ☆/★ favourites (don't reorder the list), filter All / Favourites / Synths / Samples (remembered), search box once there are more than 6 sounds. Fixed during testing: the ☆ button squeezed sound names to nothing on narrower desktop cards (cards now at least 320 px, smaller mini waveform).
+- Tests: unit 31/31 (echo timing/feedback, tails, reverb stereo/decay, drive bounds, layer mixing, render length = duration, resampled sample layers, round trips, variations, silence detection); e2e 14/14 (Phase 1) and new `e2e-phase2.cjs` 12/12 (layers, effects, layered export + Audio Lab import, variation zip + library, fake-mic recording, favourites/filters, reload, phone). Other tools' suites still pass.
+
+**Stubs / known limits (be honest)**
+- Layers are copies: changing the original sound later doesn't update the layer (said in the UI).
+- Samples with layers/effects export their mix in `.json`; reopening that file gives the mixed audio, not the separate parts (synths reopen fully).
+- Echo/reverb make sounds a lot longer (up to ~4 s each); turn the mix or repeats down for short game sounds.
+- The waveform of a sample with layers/effects still shows the trim view of the recording, not the mix.
+- Microphone recording not yet tried on a real phone (iPhone Safari needs a tap before audio starts; the Record tap provides it).
+
+**Next (Phase 3: simple loops)**
+1. A step sequencer built from your sounds (4–8 rows, 8/16 steps, tempo, swing), per-row volume and pitch.
+2. Seamless loop export (WAV with loop points, like Audio Lab's), loop JSON, send loops to Audio Lab.
+3. A few starter loop patterns (chiptune beat, ambience pulse) made from generated sounds.
+
 ## Session 10 – 1 Dec 2026 (v0.10.0) – Sound Lab Phase 1 (sound effects)
 **Done**
 - PR #2 opened for Tileset Creator parts 2 and 3 (main only had part 1).

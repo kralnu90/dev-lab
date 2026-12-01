@@ -26,7 +26,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Complete (3 of 3): + objects, multiple levels, terrain transitions, Godot 4 export (TileSet + TileMapLayer scenes) |
-| `sound-lab/` | Sound Lab – SFX & simple loops | Part 1 of 3: one-tap generators, mutate, sliders, library, samples (trim/pitch/fades), WAV/zip export, Audio Lab handoff both ways |
+| `sound-lab/` | Sound Lab – SFX & simple loops | Part 2 of 3: + layers, drive/echo/reverb, microphone recording, variation sets, favourites/filters |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
 
@@ -78,8 +78,9 @@ node tileset-creator/tests/e2e-phase3.cjs  # objects, levels, sand-on-grass, God
 Sound Lab:
 
 ```
-node sound-lab/tests/unit.test.mjs   # sliders, generators, mutate, sample edits, WAV, sfx assets + handoff, shared renderer unchanged
+node sound-lab/tests/unit.test.mjs   # sliders, generators, mutate, sample edits, effects, layers, variations, WAV, sfx assets + handoff, shared renderer unchanged
 node sound-lab/tests/e2e.cjs         # generate → tweak → play → export → Audio Lab both ways → samples → import → library → zip → offline → phone
+node sound-lab/tests/e2e-phase2.cjs  # layers, effects, layered export + Audio Lab, variation sets, fake-mic recording, favourites, phone
 ```
 
 Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):

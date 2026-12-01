@@ -6,6 +6,7 @@ import * as P from '../js/params.js';
 import * as Gen from '../js/generate.js';
 import * as S from '../js/sample.js';
 import * as M from '../js/model.js';
+import * as FX from '../js/fx.js';
 import { renderSfx, SFX_DEFAULTS } from '../../shared/sfx-render.js';
 import { parseWAV, encodeWAV } from '../../audio-lab/js/util/wav.js';
 import fs from 'node:fs';
@@ -182,6 +183,112 @@ test('resample keeps the duration', () => {
   const r = M.resample([ramp(441)], 44100, 22050);
   eq(r[0].length, 221); near(r[0][100], ramp(441)[200], 1e-6);
   eq(M.resample([ramp(5)], 100, 100)[0].length, 5);
+});
+
+/* ---------- Phase 2: effects ---------- */
+const click = (n, at = 0) => { const a = new Float32Array(n); a[at] = 1; return a; };
+test('echo: repeats at the delay time, each one quieter by the feedback, mix scales them', () => {
+  const out = FX.echo([click(10)], 10, { time: 0.3, feedback: 0.5, mix: 0.8 }, 1)[0];
+  eq(out.length, 20);
+  eq([out[0], out[3], out[6], out[9]].map(v => Math.round(v * 1000) / 1000), [1, 0.8, 0.4, 0.2]);
+  eq(out[1], 0);
+});
+test('fxTail: echo rings to -60 dB, reverb grows with size, both capped', () => {
+  const fx = FX.cleanFx({ echo: { on: true, time: 0.1, feedback: 0.5, mix: 0.5 } });
+  ok(Math.abs(FX.fxTail(fx) - 0.1 * (Math.ceil(Math.log(0.001) / Math.log(0.5)) + 1)) < 1e-9);
+  ok(FX.fxTail(FX.cleanFx({ reverb: { on: true, size: 1, mix: 0.5 } })) > FX.fxTail(FX.cleanFx({ reverb: { on: true, size: 0, mix: 0.5 } })));
+  ok(FX.fxTail(FX.cleanFx({ echo: { on: true, time: 0.8, feedback: 0.85, mix: 1 } })) <= FX.MAX_TAIL);
+  eq(FX.fxTail(FX.cleanFx({ echo: { on: true, mix: 0 } })), 0, 'mix 0 adds nothing');
+  eq(FX.anyFx(FX.cleanFx({})), false);
+});
+test('reverb: stereo, finite, tail decays, left and right differ', () => {
+  const [L, R] = FX.reverb([click(4410)], 44100, { size: 0.5, mix: 0.6 }, 1.7);
+  eq(L.length, 4410 + Math.round(1.7 * 44100));
+  ok(L.every(Number.isFinite) && R.every(Number.isFinite));
+  const rms = (a, s, e) => { let t = 0; for (let i = s; i < e; i++) t += a[i] * a[i]; return Math.sqrt(t / (e - s)); };
+  ok(rms(L, 4410, 15000) > rms(L, L.length - 8000, L.length) * 10, 'decays');
+  ok(L.some((v, i) => Math.abs(v - R[i]) > 1e-4), 'width');
+});
+test('drive stays within full scale and keeps silence silent', () => {
+  const d = FX.drive([Float32Array.from([0, 0.5, -2, 3])], 1)[0];
+  ok(d.every(v => Math.abs(v) <= 1)); eq(d[0], 0); ok(d[1] > 0.5 * 0.65, 'boosted quiet parts');
+});
+test('mixLayers places layers at their offsets and mixes mono into stereo', () => {
+  const m = FX.mixLayers([{ channels: [Float32Array.from([1, 1])], offset: 0, gain: 1 }, { channels: [Float32Array.from([1]), Float32Array.from([2])], offset: 0.3, gain: 0.5 }], 10);
+  eq(m.length, 2); eq(Array.from(m[0]), [1, 1, 0, 0.5]); eq(Array.from(m[1]), [1, 1, 0, 1]);
+  const lim = FX.limit([Float32Array.from([2, -1])]); eq(Array.from(lim[0]).map(v => Math.round(v * 1000) / 1000), [0.99, -0.495]);
+});
+
+/* ---------- Phase 2: layered sounds ---------- */
+test('layers: duration, exact length of the render, mute, start time; plain sounds unchanged', () => {
+  const s = M.newSynth(Gen.generate('laser', 2), { name: 'Zap' });
+  const plain = M.renderSound(s).channels[0];
+  const boom = M.newSynth(Gen.generate('explosion', 4), { name: 'Boom' });
+  s.layers.push(M.layerFrom(boom, { offset: 0.1, gainDb: -6 }));
+  const want = Math.max(P.durationOf(s.params), 0.1 + P.durationOf(boom.params));
+  ok(Math.abs(M.durationSec(s) - want) < 1e-9, 'duration');
+  const r = M.renderSound(s);
+  ok(Math.abs(r.channels[0].length - Math.round(want * 44100)) <= 1, 'render length ' + r.channels[0].length);
+  ok(pk(r.channels[0]) <= 0.99 + 1e-6, 'limited');
+  ok(Math.abs(r.channels[0][100] - plain[100]) < 1e-6, 'before the layer starts it is just the laser');
+  s.layers[0].muted = true;
+  ok(M.isPlain(s)); eq(M.renderSound(s).channels[0].length, plain.length);
+  eq(M.MAX_LAYERS, 3);
+});
+test('a sample layer at a different sample rate is resampled into the mix', () => {
+  const s = M.newSynth(Gen.generate('blip', 1));
+  const smp = M.newSample([new Float32Array(1000).fill(0.2)], 10000, { name: 'Lo-fi' });
+  s.layers.push(M.layerFrom(smp, { offset: 0 }));
+  const r = M.renderSound(s);
+  eq(r.sampleRate, 44100);
+  ok(Math.abs(r.channels[0].length - Math.max(Math.round(P.durationOf(s.params) * 44100), 4410)) <= 1, 'length ' + r.channels[0].length);
+});
+test('effects lengthen the sound by their tail and the render matches durationSec', () => {
+  const s = M.newSynth(Gen.generate('hit', 5));
+  s.fx = FX.cleanFx({ echo: { on: true, time: 0.12, feedback: 0.4, mix: 0.5 }, reverb: { on: true, size: 0.3, mix: 0.3 }, drive: { on: true, amount: 0.5 } });
+  const r = M.renderSound(s);
+  eq(r.channels.length, 2, 'reverb makes it stereo');
+  ok(Math.abs(r.channels[0].length - M.durationSec(s) * 44100) <= 2, `${r.channels[0].length} vs ${M.durationSec(s) * 44100}`);
+  ok(r.channels[0].every(Number.isFinite));
+});
+test('layers and effects survive storage normalisation and the .json round trip (sample layers too)', () => {
+  const s = M.newSynth(Gen.generate('coin', 6), { name: 'Big coin' });
+  s.layers.push(M.layerFrom(M.newSynth(Gen.generate('powerup', 1), { name: 'Sparkle' }), { offset: 0.05, gainDb: -3 }));
+  s.layers.push(M.layerFrom(M.newSample([Float32Array.from({ length: 2000 }, (_, i) => Math.sin(i / 5) * 0.3)], 44100, { name: 'Clap' }), { offset: 0.2 }));
+  s.fx = FX.cleanFx({ echo: { on: true, time: 0.2, feedback: 0.3, mix: 0.4 } });
+  const n = M.normalizeSound(JSON.parse(JSON.stringify({ ...s, layers: s.layers.map(l => l.src.kind === 'sample' ? { ...l, src: { ...l.src, sample: { ...l.src.sample, channels: l.src.sample.channels.map(c => Array.from(c)) } } } : l) })));
+  eq([n.layers.length, n.layers[1].src.kind, n.fx.echo.on, n.layers[0].gainDb], [2, 'sample', true, -3]);
+  const d = M.toAssetData(s);
+  ok(d.audio, 'layered synths carry the mixed audio for other tools');
+  const back = M.fromSfxAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'sfx', name: 'Big coin', data: d })));
+  eq([back.layers.length, back.layers[0].name, back.layers[1].src.kind, back.fx.echo.time], [2, 'Sparkle', 'sample', 0.2]);
+  const a = M.renderSound(s).channels[0], b2 = M.renderSound(back).channels[0];
+  eq(a.length, b2.length);
+  ok(Math.abs(a[9000] - b2[9000]) < 0.002, 'sounds the same after the round trip (16-bit sample layer)');
+  const plain = M.toAssetData(M.newSynth(Gen.generate('coin', 6)));
+  ok(!plain.audio && !plain.layers && !plain.fx, 'plain synths stay small');
+});
+test('variation sets: count, names, seeded, all different, close to the original', () => {
+  const s = M.newSynth(Gen.generate('laser', 12), { name: 'Pew' });
+  s.layers.push(M.layerFrom(M.newSample([new Float32Array(500).fill(0.1)], 44100), {}));
+  const v = M.makeVariations(s, { count: 6, amount: 0.5, seed: 3 });
+  eq(v.length, 6); eq(v.map(x => x.name), ['Pew 1', 'Pew 2', 'Pew 3', 'Pew 4', 'Pew 5', 'Pew 6']);
+  eq(new Set(v.map(x => JSON.stringify(x.params))).size, 6, 'all different');
+  eq(JSON.stringify(M.makeVariations(s, { count: 6, amount: 0.5, seed: 3 })[2].params), JSON.stringify(v[2].params), 'seeded');
+  for (const x of v) ok(Math.abs(P.toSlider(P.byKey.freq, x.params.freq) - P.toSlider(P.byKey.freq, s.params.freq)) < 0.1, 'close');
+  ok(v.every(x => x.layers[0].src.sample.edits.pitch !== 0), 'sample layers get small pitch changes');
+  eq(s.layers[0].src.sample.edits.pitch, 0, 'original untouched');
+  const sm = M.makeVariations(M.newSample([new Float32Array(500).fill(0.1)], 44100, { name: 'Step' }), { count: 3, amount: 1, seed: 1 });
+  ok(sm.every(x => Math.abs(x.sample.edits.pitch) <= 2 && Math.abs(x.sample.edits.gainDb) <= 2));
+});
+
+test('detectSound finds the loud part with padding; silence → null; collapseMono', () => {
+  const a = new Float32Array(1000); for (let i = 300; i < 600; i++) a[i] = 0.5;
+  const f = S.detectSound([a], 1000, { padSec: 0.01 });
+  eq([f.start, f.end], [0.29, 0.61]);
+  eq(S.detectSound([new Float32Array(100).fill(0.001)], 1000), null, 'below -40 dB counts as silence');
+  const l = Float32Array.from([0.1, 0.2]);
+  eq(S.collapseMono([l, l.slice()]).length, 1); eq(S.collapseMono([l, Float32Array.from([0.1, 0.5])]).length, 2);
 });
 
 /* ---------- offline list ---------- */
