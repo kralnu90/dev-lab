@@ -1,7 +1,7 @@
 // Home: Continue (big), New, Import, Settings, More, Install; then your boards.
 import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, downloadBlob, sheet, segmented } from '../../tileset-creator/js/ui.js';
 import { listBoards, loadBoard, saveBoard, deleteBoard } from './storage.js';
-import { TEMPLATES, ASPECTS, fromTemplate, newBoard, newPanel, clonePanel, uid, fmtTime, aspectOf } from './model.js';
+import { TEMPLATES, ASPECTS, fromTemplate, newBoard, newPanel, copyPanels, uid, fmtTime, aspectOf } from './model.js';
 import { coverOf, fitPicture } from './render.js';
 import { openSettings, openMore } from './menus.js';
 import { boardFile, importBoardFile } from './export.js';
@@ -75,7 +75,7 @@ function boardCard(m, open, refresh, coverImg) {
     h('button', { class: 'icon-btn pc-more', 'aria-label': `Options for ${m.name}`, onclick: () => menuSheet(m.name, [
       { icon: '📂', label: 'Open', action: () => open(m.id) },
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename storyboard', value: m.name }); if (!n) return; const b = await loadBoard(m.id); b.name = n; b.modified = Date.now(); await saveBoard(b); refresh(); } },
-      { icon: '⧉', label: 'Duplicate', action: async () => { const b = await loadBoard(m.id); const c = { ...b, id: uid(), name: (b.name + ' copy').slice(0, 60), panels: b.panels.map(p => clonePanel(p, { newId: true })), created: Date.now(), modified: Date.now() }; await saveBoard(c, m.cover); refresh(); } },
+      { icon: '⧉', label: 'Duplicate', action: async () => { const b = await loadBoard(m.id); const c = { ...b, id: uid(), name: (b.name + ' copy').slice(0, 60), panels: copyPanels(b.panels), created: Date.now(), modified: Date.now() }; await saveBoard(c, m.cover); refresh(); } },
       { icon: '💾', label: 'Download storyboard file', hint: 'Open it here again on any device', action: async () => { try { const b = await loadBoard(m.id); const f = await boardFile(b); downloadBlob(f.blob, f.name); } catch (e) { toast(e.message, { type: 'error' }); } } },
       { icon: '🗑️', label: 'Delete', danger: true, action: async () => { if (!(await confirmSheet({ title: `Delete "${m.name}"?`, message: 'It is removed from this device with all its panels. This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return; await deleteBoard(m.id); refresh(); } },
     ]) }, '⋯'));

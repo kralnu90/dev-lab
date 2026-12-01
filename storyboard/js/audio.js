@@ -20,8 +20,8 @@ function bufferOf(blob) {
 }
 
 export class AnimaticAudio {
-  constructor(board, { musicVol = 0.7, sfxVol = 0.9 } = {}) {
-    this.board = board; this.musicVol = musicVol; this.sfxVol = sfxVol;
+  constructor(board, { musicVol = 0.7, sfxVol = 0.9, destination = null } = {}) {
+    this.board = board; this.musicVol = musicVol; this.sfxVol = sfxVol; this.destination = destination; // destination: e.g. a recorder's stream
     this.events = soundEvents(board);
     this.total = totalDuration(board);
     this.playing = []; this.music = null; this.buffers = new Map(); this.failed = 0;
@@ -37,7 +37,7 @@ export class AnimaticAudio {
     this.stop();
     const c = audioContext();
     const t0 = c.currentTime + 0.03; // a hair of lead time so the first sound isn't clipped
-    const out = c.createGain(); out.connect(c.destination); this.out = out;
+    const out = c.createGain(); out.connect(this.destination || c.destination); this.out = out;
     for (const { ev, when, offset } of soundsFrom(this.events, t)) {
       const buf = this.buffers.get(ev.ref.blob); if (!buf || offset >= buf.duration) continue;
       const src = c.createBufferSource(), g = c.createGain();

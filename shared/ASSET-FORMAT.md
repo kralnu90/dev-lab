@@ -315,3 +315,31 @@ Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-proj
     last min(1.5 s, a third of the board) when `fadeOut`.
   - `cast`: `[{ id, name, color }]`; dialogue `who` matches a cast `name` (case-insensitive) for its colour.
   - Sounds and pictures brought in from other tools are copies (the board never points at another tool's data).
+- Part 3 (v0.15.0) adds `panels[].choices` (`[{ label, to: panel id }]`, up to 4: the player picks one when the panel
+  ends) and `panels[].next` (`""` = the following panel, a panel id = jump there, `"end"` = the story ends). Panel `id`s
+  are kept in files so these links survive; links to missing panels are dropped on load.
+
+### Game cutscene (`<name>-cutscene.zip`, Export → Game cutscene)
+
+`cutscene.json` (`"format": "kdl-cutscene", "version": 1`), `images/panel-N.png` (each panel flattened: paper,
+background, stickers at their first frame, drawing), `audio/…` (every sound and the music, once each),
+`godot/cutscene_player.gd` (Godot 4.2+ player: `extends Control`, signals `finished`, `choice_made(label, panel_index)`),
+`README.txt`.
+
+```json
+{ "format": "kdl-cutscene", "version": 1, "name": "Intro", "width": 960, "height": 540, "start": 0,
+  "duration_linear": 21.5, "cast": [{ "name": "Guard", "color": "#ffb547" }],
+  "music": { "file": "audio/theme.wav", "volume": 0.501, "volume_db": -6, "loop": true, "fade_out": true },
+  "panels": [{ "index": 0, "id": "…", "image": "images/panel-1.png", "duration": 4, "scene": "Castle gate",
+    "shot": "wide", "action": "…", "notes": "…", "camera": { "move": "pan-right", "zoom": 1.18 },
+    "transition": { "type": "black", "time": 0.6 },
+    "dialogue": [{ "who": "Guard", "line": "Halt!", "color": "#ffb547", "start": 0, "end": 4 }],
+    "sounds": [{ "file": "audio/door.wav", "at": 1.5, "volume": 1, "volume_db": 0 }],
+    "choices": [{ "label": "Sneak in", "goto": 4 }], "next": 1 }] }
+```
+
+- Indices, not ids: `next` and `choices[].goto` are panel indices; `-1` = the end. When `choices` is not empty the
+  player picks and `next` is ignored.
+- Camera: eased (in-out quad) over the panel. `zoom-in` 1 → zoom, `zoom-out` zoom → 1, pans hold the picture at `zoom` and
+  slide it from one edge to the other (offset ±(zoom−1)/2 of the picture size), `shake` = scale 1.06 with a decaying
+  wobble. Dialogue `start`/`end` are seconds into the panel.
