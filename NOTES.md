@@ -1,5 +1,21 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 19 – 1 Dec 2026 (v0.19.0) – Android app (APK)
+**Done**
+- **`android-app/`**: Capacitor 8.6.3 wrapper, app id `com.kralnugames.devlab`, name "Kralnu Dev Lab". `scripts/stage-web.mjs` copies the lab's runtime files (no `sw.js`, `source/`, tests, `.md`) into `www/` and checks `shared/lab.js` VERSION matches `version.json`; `npm run sync` then runs `cap sync android`. Bundled offline: every tool works from first launch.
+- Same native plugins as Pixel Art's own APK (Filesystem, Share, Browser, App, Network, secure storage, social login with Facebook disabled in `gradle.properties`) so Pixel Art's native code paths work inside the lab app.
+- APK `versionName`/`versionCode` come from `version.json` (0.19.0 → 1900). Release signing from env vars `KDL_KEYSTORE_FILE`, `KDL_KEYSTORE_PASSWORD`, `KDL_KEY_ALIAS` (CI) or `android/keystore.properties` (git-ignored). RECORD_AUDIO + MODIFY_AUDIO_SETTINGS for Sound Lab / Audio Lab recording.
+- Icons and splash made from `icons/icon-512.png` by `scripts/gen-icons.py` (Pillow), adaptive background #12131A.
+- **`.github/workflows/android-release.yml`**: on pushes touching `version.json`, `android-app/**` or the workflow (or by hand), builds the APK; with the signing secrets (`KDL_KEYSTORE_BASE64`, `KDL_KEYSTORE_PASSWORD`, `KDL_KEY_ALIAS`) it verifies the signature and publishes release `v<version>` with `kralnu-dev-lab-v<version>.apk`. Without them it only uploads a debug-signed `-test.apk` artifact. Never overwrites an existing release.
+- **`shared/lab.js`**: `KDL.NATIVE` (Capacitor native). In the app: no service worker; update check reads the latest dev-lab GitHub Release (needs an `.apk` asset); Update / Get Latest Version open the releases page (Browser plugin); `isStandalone()` is true so Install buttons hide; `<a download>` with blob:/data: links (WebView ignores them) are written to the cache and sent to the share sheet. New `KDL.openExternal`, `KDL.RELEASES_URL`.
+- **Pixel Art lab build**: `build-lab.mjs` sets `KDL_LAB=1` → vite `define __DEV_LAB__` → `IN_DEV_LAB`: its native update check compares the bundled `../version.json` with the latest dev-lab release and links there (was pixel-editor's). Rebuilt; Vitest 99/99.
+
+**Known limits**
+- Not yet run on a real phone or emulator (no Android SDK in the build container): first install needs a manual check of exports/share, microphone recording and Drive sign-in. Drive sign-in in the lab app also needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1.
+- Very large exports (long videos) go through the bridge as base64, so they can be slow or run out of memory.
+- Storyboard's "Open Sound Lab/Tileset Creator…" links open in the same view in the app (no new tabs on Android WebView); the back button returns.
+- The release keystore is the only key that can sign updates: keep the backup safe.
+
 ## Session 18 – 1 Dec 2026 (v0.18.0) – Studio Art Phase 3 (out to the other tools and the world) – Studio Art complete
 **Done**
 - **Painting menu regrouped** (Kralnu standard): Rename, Adjust colours, 📥 Add a picture (From a file · From the lab · Reference picture), 📐 Guides and checks, 🔲 Thumbnail sheet, 🎞️ Timelapse, Paper, How to use, Delete. Symmetry moved into Guides and checks (the 🪞 pill still opens it); Fit to screen stays on the zoom pill and the 0 key.

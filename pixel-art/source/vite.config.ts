@@ -5,6 +5,8 @@ import { defineConfig } from 'vite';
 // assets first and writes the offline file list used by the lab's sw.js.
 export default defineConfig({
   base: './',
+  // KDL_LAB=1 (set by scripts/build-lab.mjs) marks the copy that lives inside Kralnu Dev Lab.
+  define: { __DEV_LAB__: JSON.stringify(process.env.KDL_LAB === '1') },
   build: { outDir: '..', emptyOutDir: false, assetsDir: 'assets', target: 'es2022', sourcemap: false },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 } as any);
