@@ -183,7 +183,23 @@ Sound Lab exports `sfx` assets. Audio Lab imports them in two ways:
 **SFX synth parameters** (`data.params`, all optional): `wave` (`square|saw|triangle|sine|noise`), `freq` Hz, `freqEnd` Hz or null
 (slide), `slideCurve`, `duty` (0.05–0.95), `attack`/`sustain`/`decay` seconds, `punch` 0–1, `vibratoDepth` semitones,
 `vibratoRate` Hz, `arpAt` seconds + `arpSemitones`, `lowpass`/`highpass` Hz, `crush` 0–1, `volume` 0–1.
-Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab should use the same module so both tools sound identical.
+Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab uses the same module so both tools sound identical.
+Added with Sound Lab (v0.10.0), all off by default so older sounds render exactly as before: `repeat` (seconds; restarts the
+pitch slide and jump), `tremoloDepth` (0..1) and `tremoloRate` (Hz).
+
+### `sfx` as Sound Lab writes it (v0.10.0: Sound Lab built)
+
+```json
+{ "kdl": 1, "type": "sfx", "tool": "sound-lab", "name": "Laser 1", "id": "uuid", "created": "ISO date",
+  "data": { "kind": "synth | sample", "durationSec": 0.25, "sampleRate": 44100,
+            "params": { "wave": "saw", "freq": 1200, "freqEnd": 180, … }, "category": "laser",
+            "edits": { "trimStart": 0, "trimEnd": 0, "gainDb": 0, "pitch": 0, "reverse": false, "fadeIn": 0, "fadeOut": 0, "normalize": false },
+            "audio": "base64 WAV", "mime": "audio/wav" } }
+```
+- Synths carry `params` + `category` (and `audio` in the .json download and when sent to Audio Lab); samples carry `audio`
+  (already edited) + `edits`. Sound Lab opens either kind; Audio Lab imports either kind.
+- Sound Lab picks up `kdl:handoff:sound-lab` (Audio Lab's `sample` asset) on start, when it comes back to the front, and on the
+  `storage` event, saves it as a sample sound, then deletes the key.
 
 ---
 

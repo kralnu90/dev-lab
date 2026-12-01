@@ -1,5 +1,28 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 10 – 1 Dec 2026 (v0.10.0) – Sound Lab Phase 1 (sound effects)
+**Done**
+- PR #2 opened for Tileset Creator parts 2 and 3 (main only had part 1).
+- New tool `sound-lab/` (plain ES modules, no build). Pure core: `js/params.js` (every setting: range, log/sqrt/linear slider scale, Off values, labels), `js/generate.js` (9 seeded categories: Pickup (id `coin`), Jump, Laser, Boom, Power-up, Hit, Hurt, Blip, Random; `mutate`; generators re-roll if a result would be nearly silent), `js/sample.js` (non-destructive trim → reverse → tape-style pitch → fades → gain → normalise; waveform peaks), `js/model.js` (synth / sample sounds, render, WAV via Audio Lab's `wav.js`, resample for 22 kHz, `sfx` asset in/out, Audio Lab `sample` asset in). Browser: `audio.js` (Web Audio playback at the lab preview volume, file decoding), `storage.js` (IndexedDB `kralnu-sound-lab`, meta store with tiny waveforms), `editor.js`, `home.js`, `export.js`, `menus.js`, `main.js`.
+- Shared renderer `shared/sfx-render.js` gained `repeat`, `tremoloDepth`, `tremoloRate` (off by default). A checksum of the old output, taken before the change, is in the unit tests, so Audio Lab's imports can't silently change.
+- UI: home per the Kralnu standard (Continue, New sound, Import, Settings, More, Install, version; library cards with ▶, mini waveform, ⋯ rename / duplicate / WAV / send to Audio Lab / delete; Export all as zip with .wav + .json per sound). Editor: waveform (tap to play, playhead), big play button, Auto-play after each change, generator grid + Mutate, wave choice, sliders in Pitch / Shape / Tone groups (remembered open/closed), Slide on/off; samples get trim handles (drag or arrow keys), pitch, volume, fades, reverse, normalise. Undo/redo for everything (one step per slider drag), autosave, Space to play.
+- Export: WAV 44.1 / 22 kHz, normalise, `.json` sound file, Send to Audio Lab (`kdl:handoff:audio-lab`; Audio Lab imports it into its Library: tested end to end). Audio Lab's "Send to Sound Lab" now appears (tool marked ready) and arrives as a sample.
+- Lab: launcher tile ready, `sw.js` `SOUND_LAB` list (unit test enforces it), lab Reset deletes `kralnu-sound-lab`, own manifest + icon. Reuses the Tileset Creator's `ui.js`, `history.js` and base CSS (shared look; candidates to move into `shared/` later).
+- Tests: unit 20/20, e2e 14/14 (desktop + phone, Audio Lab both ways, offline, no console errors). Audio Lab unit 57/57 and e2e-phase4 19/19, Tileset Creator unit 67/67 still pass.
+
+**Stubs / known limits (be honest)**
+- No microphone recording in Sound Lab yet (record in Audio Lab and send it over, or import a file); samples are capped at 30 s.
+- One sound at a time: no layering several sounds into one, no echo/reverb yet (Phase 2).
+- "Simple loops" (the other half of Sound Lab's brief) is Phase 3.
+- Sample pitch is a simple resample (changes length, like a tape), no time-stretch.
+- Not yet tested on a real phone (check that audio starts after the first tap on iPhone).
+
+**Next (Phase 2: richer sounds)**
+1. Layers: stack up to 4 sounds (synth or sample) with offset and volume into one effect (e.g. laser + boom).
+2. Effects: echo, reverb, distortion, low/high-pass sweeps; microphone recording with a countdown.
+3. Variation sets (several slightly different versions in one zip, for less repetitive games) and favourites/tags in the library.
+**Phase 3:** simple loops: a step sequencer built from your sounds, tempo, seamless loop export, and sending loops to Audio Lab.
+
 ## Session 9 – 1 Dec 2026 (v0.9.0) – Tileset Creator Phase 3 (objects, levels, transitions, Godot) – complete
 **Done**
 - **Levels**: `p.levels` + `p.level`, `p.map` always the open level (re-linked by `normalizeProject`; old single-`map` projects and 0.7/0.8 project files load as one level). Add / duplicate / rename / reorder / delete in the Levels sheet (tap the map name, or ☰ → Levels). Tile usage and tile removal/reordering cover every level; structural undo snapshots every level; undo history is cleared on a level switch (honest limit, said in the UI).
