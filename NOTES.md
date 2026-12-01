@@ -1,5 +1,30 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 16 – 1 Dec 2026 (v0.16.0) – Studio Art Phase 1 (painting core)
+**Done**
+- PR #5 (Storyboard part 3) merged; branch fast-forwarded to main.
+- New tool `studio-art/` (plain ES modules; reuses the Tileset Creator's `ui.js`, `history.js` and base CSS, Audio Lab's `zip.js`). Pure core `js/model.js`: size presets (HD, tall, square, small, A4 300 dpi) and custom sizes (16–4096 px, ≤ 16 MP), a layer memory budget (`maxLayersFor`: ~72 M layer pixels, 3–30 layers), painting/layer cleaning, colour maths (hex/RGB/HSV), recent colours, 7 brush presets, `dabFor` (pressure → size/flow), `dabsAlong` (even spacing carried across segments), `smoothPoint` (steadying), `floodFill` (scanline, tolerance, see-through areas match each other, grows 1 px under soft line edges, paints "over" so fills blend into anti-aliased edges), view maths (`fitView`, `zoomAt`, `toPainting`), the `painting` asset in/out.
+- **Engine** (`js/painter.js`): one canvas per layer at full size; a cached "below the active layer" canvas plus a composite updated only in the changed rectangle; strokes are round dabs (cached radial-gradient sprites per colour/hardness/size class) into a stroke buffer laid onto the layer at the brush opacity (so one stroke never builds past it, separate strokes do); eraser = destination-out, paint inside = source-atop; pencil grain, ink taper-in without pressure, pressure only from pens (mouse/touch = full); the stroke catches up to the release point (fixed while testing: steadying left a gap at the end of an outline, so fills leaked). Undo entries keep only the changed rectangle (from a GPU copy of the layer taken at stroke start). Fill, eyedropper (all layers or one), clear, place a picture, merge down, flatten (any scale, with or without paper).
+- **Editor** (`js/editor.js`): canvas view with zoom (wheel at the pointer, pinch, + / −), pan (two fingers, Space + drag, middle button), fit (tap the zoom %, 0), brush outline under mouse/pen; toolbar Brush (tap again for the brush list with live stroke previews) / Eraser (hard or soft) / Fill / Pick / Colour / Layers; size (cube-root slider, 1–500 px) and opacity sliders, remembered per brush; Alt = eyedropper; two-finger tap = undo; keys B E G I [ ] 0 Space Ctrl+Z/Shift+Z/Y Ctrl+S. Hidden or locked layers say so instead of painting. Autosave 1.2 s after changes, only re-encoding changed layers, plus a JPEG thumbnail; saved on hide/leave.
+- **Colour** (`js/color.js`): strength/lightness square, colour bar (both draggable and keyboard-operable), hex box, before/after compare (tap to go back), recent colours, 16 swatches.
+- **Layers** (`js/layers.js`): docked on wide screens (≥ 1000 px; Layers button hides/shows it), a sheet on phones; thumbnails, 👁, tap = paint on it / tap again = rename, opacity, blend (normal, multiply, screen, overlay, soft light, colour dodge, colour, luminosity), lock, paint inside, up/down, duplicate, merge down, clear, add a picture as a layer, delete (asks if it has paint). Every layer change is undoable (snapshots of the layer list; canvases are kept while the painting is open).
+- Home per the Kralnu standard; New (presets, custom size, 6 papers or see-through); Import (pictures become a painting of their size with the picture under an empty Sketch layer; `.studioart.json` files). Export: PNG/JPG at ¼, ½, full or 2×, with or without paper; layers as PNGs (zip + README with layer settings); Studio Art file. Settings: pen pressure, extra steadying, two-finger tap undo, brush outline, fill looks at every layer, reset.
+- Lab: launcher tile ready, `sw.js` `STUDIO_ART` list (unit test enforces it), lab Reset deletes `kralnu-studio-art`, own manifest + generated palette icon, `shared/ASSET-FORMAT.md` documents `painting`.
+- Tests: unit 16/16 (`studio-art/tests/unit.test.mjs`), e2e 19/19 (`studio-art/tests/e2e.cjs`: brushes incl. pressure widths, marker opacity cap and build-up, eraser, airbrush softness; sliders and per-brush memory; colour picker; eyedropper; fill inside line art on another layer incl. tucking under the line edge; every layer control; undo/redo incl. two-finger tap; wheel zoom about the pointer, Space pan, fit; autosave + reload pixels; PNG size, JPG at ½, layers zip, file round trip; see-through paper + undo; picture imports; launcher; phone with touch painting and pinch; no console errors).
+
+**Stubs / known limits (be honest)**
+- No selections, transform (move/scale/rotate), smudge/blend brush, textured brushes, shapes, gradients, symmetry or colour adjustments yet (part 2).
+- No canvas rotation; no brush settings editor (each preset has fixed hardness/flow/spacing; size and opacity are adjustable).
+- Undo history lasts while the painting is open; big paintings (A4, 4096²) use a lot of memory (hence the layer budget) and save more slowly.
+- Pressure works with pens/styluses that report it (Apple Pencil, S Pen, Wacom in Chrome); fingers and mice paint at full pressure.
+- Not yet tested on a real phone/tablet with a stylus (latency, palm touches: a palm landing with the pen counts as a second touch only if both are touch).
+
+**Next (Phase 2: more ways to paint)**
+1. Selection (rectangle, lasso) with move/scale/rotate/flip, copy/paste; smudge/blend brush and textured brushes; brush settings.
+2. Shapes and lines (with snapping), gradients, symmetry (mirror), colour adjustments (hue/saturation/brightness, curves), canvas rotation.
+3. A reference image panel (pinned picture you can pick colours from).
+**Phase 3:** send art to Storyboard (as a backdrop/sticker) and Pixel Art (downscaled to a palette), bring in sprites/levels, layered PSD export, timelapse replay video.
+
 ## Session 15 – 1 Dec 2026 (v0.15.0) – Storyboard Phase 3 (choices, video, game cutscene) – Storyboard complete
 **Done**
 - PR #4 (Storyboard parts 1–2) merged; branch fast-forwarded to main.

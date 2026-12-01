@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Studio Art – Kralnu Dev Lab",
+  "short_name": "Studio Art",
+  "description": "Paint and draw concept art with layers, pressure-sensitive brushes and blend modes. Works offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#12131a",
+  "theme_color": "#12131a",
+  "categories": ["graphics", "productivity", "games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

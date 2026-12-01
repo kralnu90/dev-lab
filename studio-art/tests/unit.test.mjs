@@ -1,0 +1,183 @@
+// Studio Art unit tests (Node, no dependencies):  node studio-art/tests/unit.test.mjs
+// Covers: sizes and the layer memory budget, cleaning paintings and layers, colour conversions, brush dabs
+// (pressure, spacing carried across segments, steadying), the paint bucket (edges, tolerance, growing under
+// soft lines, blending, see-through areas), zooming around a point, the Studio Art file and the sw.js list.
+import * as M from '../js/model.js';
+import fs from 'node:fs';
+
+let pass = 0, fail = 0;
+const results = [];
+async function test(name, fn) {
+  try { await fn(); pass++; results.push('  ✓ ' + name); }
+  catch (e) { fail++; results.push('  ✗ ' + name + '\n      ' + (e && e.stack || e)); }
+}
+function eq(a, b, msg) { const A = JSON.stringify(a), B = JSON.stringify(b); if (A !== B) throw new Error(`${msg || ''} expected ${B} got ${A}`); }
+function ok(c, msg) { if (!c) throw new Error(msg || 'assertion failed'); }
+function near(a, b, tol, msg) { if (Math.abs(a - b) > tol) throw new Error(`${msg || ''} expected ≈${b} got ${a}`); }
+
+await test('sizes are cleaned and capped at 16 MP keeping the shape', () => {
+  eq(M.cleanSize(1920, 1080), { w: 1920, h: 1080 });
+  eq(M.cleanSize(5, 99999), { w: 16, h: 4096 });
+  const s = M.cleanSize(4096, 4096); eq(s, { w: 4096, h: 4096 });
+  eq(M.cleanSize('abc', null), { w: 1920, h: 1080 });
+  ok(M.cleanSize(4096, 4096).w * M.cleanSize(4096, 4096).h <= M.MAX_PIXELS);
+});
+
+await test('bigger paintings allow fewer layers (memory budget), never fewer than 3', () => {
+  eq(M.maxLayersFor(1024, 1024), M.MAX_LAYERS);
+  eq(M.maxLayersFor(1920, 1080), 30);
+  eq(M.maxLayersFor(2480, 3508), 8);
+  eq(M.maxLayersFor(4096, 4096), 4);
+  for (const p of M.PRESETS) ok(M.maxLayersFor(p.w, p.h) >= 3, p.id);
+});
+
+await test('new paintings and cleaning damaged ones', () => {
+  const p = M.newPainting({ w: 800, h: 600 });
+  eq([p.w, p.h, p.paper, p.layers.length, p.layers[0].name, p.active === p.layers[0].id], [800, 600, '#ffffff', 1, 'Sketch', true]);
+  eq(M.newPainting({ paper: null }).paper, null, 'see-through paper');
+  const n = M.normalizePainting({ w: 4096, h: 4096, paper: 'nope', active: 'zz', layers: [{ id: 'a', opacity: 7, blend: 'weird', data: 'x' }, { id: 'a', visible: false }, ...Array(10).fill({})] });
+  eq(n.layers.length, 4, 'capped by the budget');
+  eq([n.layers[0].opacity, n.layers[0].blend, n.layers[0].data], [1, 'source-over', null]);
+  ok(n.layers[1].id !== 'a', 'duplicate ids fixed'); eq(n.layers[1].visible, false);
+  eq(n.paper, '#ffffff'); eq(n.active, n.layers[3].id, 'active falls back to the top layer');
+  eq(M.normalizePainting(null).layers.length, 1);
+});
+
+await test('colours: hex cleaning and HSV ↔ RGB round trips', () => {
+  eq(M.cleanColor('#ABC'), '#aabbcc'); eq(M.cleanColor('12ab34'), '#12ab34'); eq(M.cleanColor('red', '#000000'), '#000000');
+  eq(M.hsvToRgb(0, 1, 1), [255, 0, 0]); eq(M.hsvToRgb(120, 1, 1), [0, 255, 0]); eq(M.hsvToRgb(240, 1, 0.5), [0, 0, 128]);
+  for (const hex of ['#000000', '#ffffff', '#7c5cff', '#2fd3a0', '#ffb547', '#123456', '#808080']) eq(M.hsvToHex(...M.hexToHsv(hex)), hex, hex);
+  eq(M.rgbToHex(300, -5, 15.6), '#ff0010');
+});
+
+await test('recent colours: newest first, no repeats, capped', () => {
+  let r = [];
+  for (const c of ['#111111', '#222222', '#111111']) r = M.addRecent(r, c);
+  eq(r, ['#111111', '#222222']);
+  for (let i = 0; i < 20; i++) r = M.addRecent(r, '#' + String(i).padStart(6, '0'));
+  eq(r.length, M.MAX_RECENT);
+});
+
+await test('every brush has sane settings; erasers erase', () => {
+  for (const b of M.BRUSHES) {
+    ok(b.size >= M.SIZE_MIN && b.size <= M.SIZE_MAX && b.hardness >= 0 && b.hardness <= 1 && b.flow > 0 && b.flow <= 1 && b.spacing > 0 && b.spacing < 1, b.id);
+  }
+  eq(M.BRUSHES.filter(b => b.erase).map(b => b.id), ['eraser', 'soft-eraser']);
+  eq(M.brushById('nope').id, 'pencil');
+});
+
+await test('pen pressure changes size and flow by each brush\'s amount', () => {
+  const ink = M.brushById('ink'), air = M.brushById('airbrush');
+  near(M.dabFor(ink, { size: 20, opacity: 1 }, 1).size, 20, 1e-9);
+  near(M.dabFor(ink, { size: 20, opacity: 1 }, 0.25).size, 5, 1e-9, 'ink: size follows pressure fully');
+  near(M.dabFor(air, { size: 100, opacity: 1 }, 0.1).size, 100, 1e-9, 'airbrush keeps its size');
+  near(M.dabFor(air, { size: 100, opacity: 1 }, 0.5).flow, air.flow * 0.5, 1e-9, 'airbrush: flow follows pressure');
+  near(M.dabFor(ink, { size: 20, opacity: 1 }, 1, 0.5).size, 10, 1e-9, 'taper');
+  ok(M.dabFor(ink, { size: 1, opacity: 1 }, 0).size >= 0.5, 'never vanishes');
+});
+
+await test('dabs are evenly spaced, also across segments', () => {
+  const pts = [{ x: 0, y: 0, p: 1 }, { x: 7, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, { x: 30, y: 0, p: 0 }];
+  let carry = 0; const xs = [];
+  for (let i = 1; i < pts.length; i++) { const r = M.dabsAlong(pts[i - 1], pts[i], 4, carry); carry = r.carry; xs.push(...r.dabs.map(d => d.x)); }
+  eq(xs.map(x => Math.round(x * 1000) / 1000), [4, 8, 12, 16, 20, 24, 28]);
+  near(M.dabsAlong({ x: 0, y: 0, p: 0 }, { x: 10, y: 0, p: 1 }, 5).dabs[0].p, 0.5, 1e-9, 'pressure interpolated');
+  eq(M.dabsAlong({ x: 0, y: 0, p: 1 }, { x: 1, y: 0, p: 1 }, 4).dabs.length, 0, 'short moves wait for the next dab');
+});
+
+await test('steadying follows part of the way', () => {
+  eq(M.smoothPoint(null, { x: 5, y: 5, p: 1 }, 0.5), { x: 5, y: 5, p: 1 });
+  const s = M.smoothPoint({ x: 0, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, 0.5);
+  near(s.x, 5, 1e-9);
+  near(M.smoothPoint({ x: 0, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, 0).x, 10, 1e-9, 'no smoothing = no lag');
+});
+
+/* fill */
+function img(w, h, fn) { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(fn(x, y), (y * w + x) * 4); return d; }
+const at = (d, w, x, y) => [...d.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
+
+await test('fill stays inside a closed outline', () => {
+  const w = 20, h = 20;
+  // A black square outline from (5,5) to (14,14) on transparent.
+  const d = img(w, h, (x, y) => ((x === 5 || x === 14) && y >= 5 && y <= 14) || ((y === 5 || y === 14) && x >= 5 && x <= 14) ? [0, 0, 0, 255] : [0, 0, 0, 0]);
+  const box = M.floodFill(d, d.slice(), w, h, 10, 10, [255, 0, 0, 255], 32, 0);
+  eq(box, { x0: 6, y0: 6, x1: 13, y1: 13 });
+  eq(at(d, w, 10, 10), [255, 0, 0, 255]); eq(at(d, w, 2, 2), [0, 0, 0, 0], 'outside untouched'); eq(at(d, w, 5, 10), [0, 0, 0, 255], 'outline kept');
+});
+
+await test('fill grows under soft line edges and blends over them', () => {
+  const w = 12, h = 3;
+  // left half white, a grey anti-aliased pixel at x=6, a black line at x=7, then white
+  const d = img(w, h, x => (x < 6 ? [255, 255, 255, 255] : x === 6 ? [128, 128, 128, 255] : x === 7 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
+  const sample = d.slice();
+  M.floodFill(d, sample, w, h, 0, 1, [255, 0, 0, 128], 32, 1);
+  eq(at(d, w, 0, 1), [255, 127, 127, 255], 'half-opacity red over white');
+  ok(at(d, w, 6, 1)[0] > 128 && at(d, w, 6, 1)[1] < 128, 'grew one pixel under the soft edge');
+  eq(at(d, w, 7, 1), [0, 0, 0, 255], 'the line itself untouched');
+  eq(at(d, w, 9, 1), [255, 255, 255, 255], 'other side untouched');
+});
+
+await test('fill: tolerance, see-through areas, outside the picture', () => {
+  const w = 10, h = 1;
+  const d = img(w, h, x => [x * 10, 0, 0, 255]); // a gentle red ramp
+  const n = (t) => { const c = d.slice(); M.floodFill(c, d, w, h, 0, 0, [0, 255, 0, 255], t, 0); let k = 0; for (let x = 0; x < w; x++) if (at(c, w, x, 0)[1] === 255) k++; return k; };
+  eq(n(0), 1); eq(n(25), 3); eq(n(255), 10);
+  const clear = new Uint8ClampedArray(4 * 4 * 4);
+  M.floodFill(clear, clear.slice(), 4, 4, 1, 1, [0, 0, 255, 255], 0, 0);
+  eq(at(clear, 4, 3, 3), [0, 0, 255, 255], 'all see-through pixels count as the same');
+  eq(M.floodFill(clear, clear, 4, 4, 9, 9, [0, 0, 0, 255]), null);
+});
+
+await test('view: fit centres the painting; zooming keeps the point under the pointer', () => {
+  const f = M.fitView(1000, 500, 1048, 548, 24);
+  eq(f, { zoom: 1, x: 24, y: 24 });
+  const v = { zoom: 1, x: 24, y: 24 };
+  const before = M.toPainting(v, 300, 200);
+  const z = M.zoomAt(v, 2.5, 300, 200);
+  const after = M.toPainting(z, 300, 200);
+  near(after.x, before.x, 1e-9); near(after.y, before.y, 1e-9); near(z.zoom, 2.5, 1e-9);
+  eq(M.zoomAt(v, 1e9, 0, 0).zoom, M.ZOOM_MAX);
+});
+
+const encode = async blob => 'data:image/png;base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64');
+const decode = async url => new Blob([Buffer.from(url.split(',')[1], 'base64')], { type: 'image/png' });
+
+await test('Studio Art file round trip keeps every layer and its settings', async () => {
+  const p = M.newPainting({ name: 'Castle', w: 640, h: 480, paper: null });
+  p.layers[0].data = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+  p.layers.push(M.newLayer('Shadows', { opacity: 0.5, blend: 'multiply', alphaLock: true, visible: false }));
+  p.active = p.layers[1].id;
+  const data = await M.toAssetData(p, encode);
+  eq([data.width, data.height, data.paper, data.layers.length], [640, 480, null, 2]);
+  const back = await M.fromAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'painting', name: 'Castle', data })), decode);
+  eq([back.name, back.w, back.h, back.paper], ['Castle', 640, 480, null]);
+  const l = back.layers[1];
+  eq([l.name, l.opacity, l.blend, l.alphaLock, l.visible], ['Shadows', 0.5, 'multiply', true, false]);
+  eq([...new Uint8Array(await back.layers[0].data.arrayBuffer())], [1, 2, 3]);
+  eq(back.layers[1].data, null); eq(back.active, l.id); ok(back.id !== p.id);
+});
+
+await test('wrong files give a clear message', async () => {
+  const msg = async j => { try { await M.fromAsset(j, decode); return null; } catch (e) { return e.message; } };
+  ok(/storyboard file/.test(await msg({ kdl: 1, type: 'storyboard', data: {} })));
+  ok(/not a Studio Art/.test(await msg({ x: 1 })));
+  eq(M.fileBase('My Castle!'), 'my-castle');
+});
+
+await test('sw.js caches every Studio Art file; lab version and reset', () => {
+  const sw = fs.readFileSync(new URL('../../sw.js', import.meta.url), 'utf8');
+  const dir = new URL('../', import.meta.url);
+  const want = [];
+  for (const sub of ['js', 'css', 'icons']) for (const f of fs.readdirSync(new URL(sub + '/', dir))) want.push(`./studio-art/${sub}/${f}`);
+  want.push('./studio-art/manifest.json');
+  for (const f of want) ok(sw.includes(`'${f}'`), 'sw.js is missing ' + f);
+  ok(sw.includes('...STUDIO_ART'));
+  const lab = fs.readFileSync(new URL('../../shared/lab.js', import.meta.url), 'utf8');
+  const v = /VERSION = '([\d.]+)'/.exec(lab)[1];
+  ok(sw.includes(`kdl-v${v}`)); eq(JSON.parse(fs.readFileSync(new URL('../../version.json', import.meta.url), 'utf8')).version, v);
+  ok(lab.includes("'kralnu-studio-art'")); ok(/id: 'studio-art'.*ready: true/.test(lab));
+});
+
+console.log(results.join('\n'));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

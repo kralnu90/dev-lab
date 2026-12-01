@@ -343,3 +343,19 @@ background, stickers at their first frame, drawing), `audio/…` (every sound an
 - Camera: eased (in-out quad) over the panel. `zoom-in` 1 → zoom, `zoom-out` zoom → 1, pans hold the picture at `zoom` and
   slide it from one edge to the other (offset ±(zoom−1)/2 of the picture size), `shake` = scale 1.06 with a decaying
   wobble. Dialogue `start`/`end` are seconds into the panel.
+
+## Studio Art data shapes (v1)
+
+### `painting` (`<name>.studioart.json`, made with `KDL.makeAsset('painting', name, data, { tool: 'studio-art' })`)
+
+```json
+{ "width": 1920, "height": 1080, "paper": "#ffffff", "active": "<layer id>",
+  "layers": [{ "id": "…", "name": "Sketch", "visible": true, "opacity": 1, "blend": "source-over",
+               "locked": false, "alphaLock": false, "image": "data:image/png;base64,…" }] }
+```
+
+- `layers` are bottom first; `image` is a full-size PNG (or `null` for an empty layer). `paper: null` = see-through.
+- `blend` is a canvas composite operation: `source-over` (normal), `multiply`, `screen`, `overlay`, `soft-light`,
+  `color-dodge`, `color`, `luminosity`. `alphaLock` = "paint inside" (strokes only change pixels that already have paint).
+- Sizes: 16–4096 px a side, at most 16 MP; the number of layers is limited by size (about 72 million layer pixels in all,
+  between 3 and 30 layers).
