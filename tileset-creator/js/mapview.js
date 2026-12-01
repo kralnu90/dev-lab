@@ -5,7 +5,7 @@
 //         three-finger tap = redo.
 // Mouse:  left = tool · right or middle drag (or Space + drag) = pan · wheel = zoom.
 import { CHUNK, ctx2d } from './render.js';
-import { collisionGrid } from './model.js';
+import { collisionGrid, tileOf, animFrame, objectStyle, isPoint } from './model.js';
 
 const MIN_ZOOM = 0.1, MAX_ZOOM = 64;
 
@@ -30,6 +30,8 @@ export class MapView {
     this.space = false;
     this.tapInfo = null;         // multi-finger tap detection
     this.collision = null;       // cached collision grid when the overlay is on
+    this.animCells = null;       // Map layerId → Int32Array of cells with animated tiles (null = rebuild)
+    this.t0 = performance.now();
     this.dirty = true;
     this._raf = 0;
     this._bind();
@@ -101,7 +103,7 @@ export class MapView {
   toCell(sx, sy) {
     const p = this.o.getProject();
     const mx = (sx - this.ox) / this.zoom, my = (sy - this.oy) / this.zoom;
-    return { x: Math.floor(mx / p.tileW), y: Math.floor(my / p.tileH) };
+    return { x: Math.floor(mx / p.tileW), y: Math.floor(my / p.tileH), px: mx, py: my }; // px/py: map pixels (objects)
   }
   local(e) { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 
@@ -110,7 +112,16 @@ export class MapView {
     this.dirty = true;
     if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; if (this.dirty) this.draw(); });
   }
-  refreshCollision() { this.collision = null; this.requestDraw(); }
+  refreshCollision() { this.collision = null; this.animCells = null; this.requestDraw(); }
+
+  /** Tiles with an animation, when animations are playing (else null). Kept in sync with the cache. */
+  animSet() {
+    const p = this.o.getProject();
+    if (!this.o.state.playAnims) return null;
+    const s = new Set();
+    p.tiles.forEach((t, i) => { if (t.anim) s.add(i); });
+    return s.size ? s : null;
+  }
 
   draw() {
     this.dirty = false;
@@ -142,6 +153,18 @@ export class MapView {
     const cx0 = Math.max(0, Math.floor(-this.ox / (cs * tw * z))), cy0 = Math.max(0, Math.floor(-this.oy / (cs * th * z)));
     const cx1 = Math.min(Math.ceil(p.map.w / cs) - 1, Math.floor((this.cssW - this.ox) / (cs * tw * z)));
     const cy1 = Math.min(Math.ceil(p.map.h / cs) - 1, Math.floor((this.cssH - this.oy) / (cs * th * z)));
+    const anim = this.animSet();
+    this.o.cache.setSkip(anim);
+    if (anim && !this.animCells) {
+      this.animCells = new Map();
+      for (const l of p.map.layers) {
+        const list = [];
+        for (let i = 0; i < l.data.length; i++) if (l.data[i] >= 0 && anim.has(tileOf(l.data[i]))) list.push(i);
+        if (list.length) this.animCells.set(l.id, Int32Array.from(list));
+      }
+    }
+    const now = performance.now() - this.t0;
+    let animating = false;
     p.map.layers.forEach((l, li) => {
       if (!l.visible) return;
       const dim = st.focusLayer && li !== st.layer;
@@ -151,8 +174,19 @@ export class MapView {
         if (c.empty) continue;
         g.drawImage(c.canvas, Math.round(this.ox + cx * cs * tw * z), Math.round(this.oy + cy * cs * th * z), c.canvas.width * z, c.canvas.height * z);
       }
+      // Animated tiles are left out of the cache and drawn live, frame by frame.
+      const list = anim && this.animCells.get(l.id);
+      if (list) for (const i of list) {
+        const x = i % p.map.w, y = (i - x) / p.map.w;
+        const X = this.ox + x * tw * z, Y = this.oy + y * th * z;
+        if (X > this.cssW || Y > this.cssH || X + tw * z < 0 || Y + th * z < 0) continue;
+        const v = l.data[i], t = tileOf(v);
+        animating = true;
+        this.o.sheet.draw(g, (v & ~0xFFFFFF) | animFrame(p.tiles, t, now), X, Y, tw * z, th * z);
+      }
     });
     g.globalAlpha = 1;
+    if (animating) this.requestDraw(); // keep the animation running
 
     // Collision overlay.
     if (st.showCollision) {
@@ -181,6 +215,7 @@ export class MapView {
       for (let y = gy0; y <= gy1; y++) { const Y = Math.round((this.oy + y * th * z) * dpr) / dpr + 0.5 / dpr; g.moveTo(Math.max(this.ox, 0), Y); g.lineTo(Math.min(this.ox + mw, this.cssW), Y); }
       g.stroke();
     }
+    if (st.showObjects !== false) this.drawObjects(g, p);
     // Map border.
     g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1;
     g.strokeRect(Math.round(this.ox) - 0.5, Math.round(this.oy) - 0.5, Math.round(mw) + 1, Math.round(mh) + 1);
@@ -194,7 +229,33 @@ export class MapView {
       const xa = Math.min(x0, x1), xb = Math.max(x0, x1), ya = Math.min(y0, y1), yb = Math.max(y0, y1);
       return [this.ox + xa * tw, this.oy + ya * th, (xb - xa + 1) * tw, (yb - ya + 1) * th];
     };
-    const pv = this.preview;
+    const pv = this.preview, st0 = this.o.state;
+    if (st0.selection) {
+      const sel = pv && pv.kind === 'move' ? { x0: pv.x0 + pv.dx, y0: pv.y0 + pv.dy, x1: pv.x1 + pv.dx, y1: pv.y1 + pv.dy } : st0.selection;
+      const r = cellRect(sel.x0, sel.y0, sel.x1, sel.y1);
+      g.lineWidth = 2;
+      g.setLineDash([6, 4]); g.lineDashOffset = 0;
+      g.strokeStyle = '#000'; g.strokeRect(r[0] + 1, r[1] + 1, r[2] - 2, r[3] - 2);
+      g.strokeStyle = '#fff'; g.lineDashOffset = 5; g.strokeRect(r[0] + 1, r[1] + 1, r[2] - 2, r[3] - 2);
+      g.setLineDash([]); g.lineDashOffset = 0;
+      this.label(g, `${sel.x1 - sel.x0 + 1} × ${sel.y1 - sel.y0 + 1}`, r[0], r[1] - 6);
+    }
+    if (pv && pv.kind === 'move') {
+      const src = cellRect(pv.x0, pv.y0, pv.x1, pv.y1);
+      g.fillStyle = 'rgba(13,14,20,.7)'; g.fillRect(src[0], src[1], src[2], src[3]);
+      this.drawStamp(g, p, pv.stamp, pv.x0 + pv.dx, pv.y0 + pv.dy, pv.x1 + pv.dx, pv.y1 + pv.dy, 0.9, true);
+      return;
+    }
+    if (pv && pv.kind === 'line') {
+      g.save(); g.globalAlpha = 0.65;
+      for (const [x, y, v] of pv.cells) {
+        if (x < 0 || y < 0 || x >= p.map.w || y >= p.map.h) continue;
+        const X = this.ox + x * tw, Y = this.oy + y * th;
+        if (v >= 0) this.o.sheet.draw(g, v, X, Y, tw, th); else { g.fillStyle = 'rgba(255,90,110,.35)'; g.fillRect(X, Y, tw, th); }
+      }
+      g.restore();
+      return;
+    }
     if (pv && pv.kind === 'rect') {
       const r = cellRect(pv.x0, pv.y0, pv.x1, pv.y1);
       if (pv.stamp) this.drawStamp(g, p, pv.stamp, pv.x0, pv.y0, pv.x1, pv.y1, 0.6);
@@ -206,7 +267,7 @@ export class MapView {
     }
     // Hover ghost (mouse/pen hover, not touch).
     const hv = this.hover, st = this.o.state;
-    if (!hv || this.mode) return;
+    if (!hv || this.mode || st.tool === 'select' || st.tool === 'objects') return;
     const sz = st.tool === 'brush' && st.stamp ? st.stamp : { w: 1, h: 1 };
     if (st.tool === 'brush' && st.stamp) this.drawStamp(g, p, st.stamp, hv.x, hv.y, hv.x + sz.w - 1, hv.y + sz.h - 1, 0.55);
     const r = cellRect(hv.x, hv.y, hv.x + sz.w - 1, hv.y + sz.h - 1);
@@ -214,8 +275,47 @@ export class MapView {
     g.strokeRect(r[0] + 0.75, r[1] + 0.75, r[2] - 1.5, r[3] - 1.5);
   }
 
+  /** Objects: points as a dot with their icon, areas as a tinted box; labels when zoomed in enough. */
+  drawObjects(g, p) {
+    const st = this.o.state, z = this.zoom, list = p.map.objects || [];
+    if (!list.length) return;
+    const drag = this.preview && this.preview.kind === 'object' ? this.preview : null;
+    g.save();
+    g.font = '600 11px system-ui, sans-serif'; g.textBaseline = 'middle';
+    const labels = []; // drawn last, so a dot never covers a name
+    for (const o0 of list) {
+      const o = drag && drag.id === o0.id ? { ...o0, x: drag.x, y: drag.y, w: drag.w ?? o0.w, h: drag.h ?? o0.h } : o0;
+      const s = objectStyle(o.type), X = this.ox + o.x * z, Y = this.oy + o.y * z, sel = st.object === o.id;
+      if (isPoint(o)) {
+        const r = Math.max(7, Math.min(14, p.tileW * z * 0.35));
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(X, Y, r + 2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = s.color; g.beginPath(); g.arc(X, Y, r, 0, Math.PI * 2); g.fill();
+        if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(X, Y, r + 4, 0, Math.PI * 2); g.stroke(); }
+        g.font = `${Math.round(r * 1.2)}px system-ui, sans-serif`; g.textAlign = 'center';
+        g.fillText(s.icon, X, Y + 1);
+        g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'left';
+        if (o.name && (sel || z * p.tileW >= 40)) labels.push([o.name, X + r + 4, Y]);
+      } else {
+        const W = o.w * z, H = o.h * z;
+        g.fillStyle = s.color + '33'; g.fillRect(X, Y, W, H);
+        g.strokeStyle = sel ? '#fff' : s.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash(sel ? [] : [5, 3]);
+        g.strokeRect(X + 0.75, Y + 0.75, W - 1.5, H - 1.5); g.setLineDash([]);
+        if (sel || z * p.tileW >= 24) labels.push([`${s.icon} ${o.name || s.label}`, X + 4, Y + 10]);
+        if (sel) { g.fillStyle = '#fff'; g.fillRect(X + W - 7, Y + H - 7, 10, 10); } // resize handle
+      }
+    }
+    g.font = '600 11px system-ui, sans-serif'; g.textAlign = 'left';
+    for (const [t, x, y] of labels) this.tag(g, t, x, y);
+    g.restore();
+  }
+  tag(g, text, x, y) {
+    const w = g.measureText(text).width + 8;
+    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x, y - 8, w, 16);
+    g.fillStyle = '#fff'; g.fillText(text, x + 4, y);
+  }
+
   /** Stamp pattern over a cell rectangle, semi-transparent. */
-  drawStamp(g, p, stamp, x0, y0, x1, y1, alpha) {
+  drawStamp(g, p, stamp, x0, y0, x1, y1, alpha, emptyClear = false) {
     const xa = Math.min(x0, x1), xb = Math.max(x0, x1), ya = Math.min(y0, y1), yb = Math.max(y0, y1);
     const tw = p.tileW * this.zoom, th = p.tileH * this.zoom;
     g.save(); g.globalAlpha = alpha;
@@ -224,7 +324,7 @@ export class MapView {
       const t = stamp.cells[(((y - ya) % stamp.h) * stamp.w) + ((x - xa) % stamp.w)];
       const X = this.ox + x * tw, Y = this.oy + y * th;
       if (t >= 0) this.o.sheet.draw(g, t, X, Y, tw, th);
-      else { g.fillStyle = 'rgba(255,90,110,.35)'; g.fillRect(X, Y, tw, th); }
+      else if (!emptyClear) { g.fillStyle = 'rgba(255,90,110,.35)'; g.fillRect(X, Y, tw, th); }
     }
     g.restore();
   }

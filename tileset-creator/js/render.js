@@ -1,6 +1,6 @@
 // Canvas helpers: the tile sheet used for drawing, a chunked cache of each layer (so big maps
 // redraw fast when zoomed out), and flat map/atlas images for export and thumbnails.
-import { EMPTY, packAtlas, layoutCols } from './model.js';
+import { EMPTY, packAtlas, layoutCols, tileOf, flagsOf, FLAG_MATRIX } from './model.js';
 
 export const CHUNK = 32; // tiles per chunk side
 
@@ -34,16 +34,29 @@ export class TileSheet {
     Object.assign(this, { canvas: c, count: n, tw, th, cols });
     this.version++;
   }
-  /** Draw tile t with its top-left at (dx, dy) and size (dw, dh). */
-  draw(g, t, dx, dy, dw = this.tw, dh = this.th) {
+  /** Draw cell value v (tile + flip flags) with its top-left at (dx, dy) and size (dw, dh). */
+  draw(g, v, dx, dy, dw = this.tw, dh = this.th) {
+    const t = tileOf(v);
     if (t < 0 || t >= this.count) return;
-    g.drawImage(this.canvas, (t % this.cols) * this.tw, Math.floor(t / this.cols) * this.th, this.tw, this.th, dx, dy, dw, dh);
+    const sx = (t % this.cols) * this.tw, sy = Math.floor(t / this.cols) * this.th, f = flagsOf(v);
+    if (!f) { g.drawImage(this.canvas, sx, sy, this.tw, this.th, dx, dy, dw, dh); return; }
+    const [a, b, c, d] = FLAG_MATRIX[f];
+    g.save();
+    g.translate(dx + dw / 2, dy + dh / 2);
+    g.transform(a, b, c, d, 0, 0);
+    g.drawImage(this.canvas, sx, sy, this.tw, this.th, -dw / 2, -dh / 2, dw, dh);
+    g.restore();
   }
 }
 
 /** Per-layer chunk canvases at 1 map pixel = 1 canvas pixel. Mark cells dirty after edits. */
 export class LayerCache {
-  constructor() { this.chunks = new Map(); this.sheetVersion = -1; }
+  constructor() { this.chunks = new Map(); this.sheetVersion = -1; this.skip = null; }
+  /** Tiles to leave out of the cache (animated tiles, drawn live on top). null = draw everything. */
+  setSkip(set) {
+    const same = (!set && !this.skip) || (set && this.skip && set.size === this.skip.size && [...set].every(t => this.skip.has(t)));
+    if (!same) { this.skip = set; this.chunks.clear(); }
+  }
   key(layerId, cx, cy) { return layerId + ':' + cx + ',' + cy; }
   clear() { this.chunks.clear(); }
   dirtyCells(layerId, w, idxList) {
@@ -69,8 +82,9 @@ export class LayerCache {
       g.clearRect(0, 0, c.canvas.width, c.canvas.height);
       let any = false;
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-        const t = layer.data[y * m.w + x];
-        if (t !== EMPTY) { sheet.draw(g, t, (x - x0) * tw, (y - y0) * th); any = true; }
+        const v = layer.data[y * m.w + x];
+        if (v === EMPTY || (this.skip && this.skip.has(tileOf(v)))) continue;
+        sheet.draw(g, v, (x - x0) * tw, (y - y0) * th); any = true;
       }
       c.dirty = false; c.empty = !any;
     }
@@ -79,15 +93,15 @@ export class LayerCache {
 }
 
 /** Flat image of the map (visible layers, with opacity). scale = whole-number pixel scale. */
-export function renderMap(p, sheet, { scale = 1, includeHidden = false, region = null } = {}) {
-  const r = region || { x0: 0, y0: 0, x1: p.map.w - 1, y1: p.map.h - 1 };
+export function renderMap(p, sheet, { scale = 1, includeHidden = false, region = null, map = p.map } = {}) {
+  const r = region || { x0: 0, y0: 0, x1: map.w - 1, y1: map.h - 1 };
   const tw = p.tileW, th = p.tileH, cw = (r.x1 - r.x0 + 1) * tw, ch = (r.y1 - r.y0 + 1) * th;
   const c = makeCanvas(cw * scale, ch * scale), g = ctx2d(c);
-  for (const l of p.map.layers) {
+  for (const l of map.layers) {
     if (!l.visible && !includeHidden) continue;
     g.globalAlpha = l.opacity;
     for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
-      const t = l.data[y * p.map.w + x];
+      const t = l.data[y * map.w + x];
       if (t !== EMPTY) sheet.draw(g, t, (x - r.x0) * tw * scale, (y - r.y0) * th * scale, tw * scale, th * scale);
     }
   }

@@ -1,5 +1,95 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 11 – 1 Dec 2026 (v0.11.0) – Sound Lab Phase 2 (richer sounds)
+**Done**
+- **Effects** (`js/fx.js`, pure DSP, so playback = export): drive (tanh soft clip), echo (feedback delay; tail until -60 dB, capped at 4 s), reverb (4 combs + 2 all-passes per side, different lengths L/R → stereo; tail grows with size), safety limiter (peak ≤ 0.99) for mixes, `mixLayers` (offsets, gains, mono + stereo → stereo).
+- **Layers** (`model.js`): up to 3 extra layers per sound, each a copy of a synth or sample source with start time (0–1 s in the UI, up to 2 s stored), volume (−24…+6 dB) and on/off. `renderSound` uses the plain source path when there are no active layers/effects (old sounds unchanged, samples keep their own rate) and the full mix at 44.1 kHz otherwise; `durationSec` matches the render length exactly. Layers/effects go through storage normalisation, undo snapshots (recorded audio shared, never copied), the `.json` round trip (sample layers as 16-bit WAV) and the Audio Lab handoff (mixed `audio` included).
+- **Editor**: 🧱 Layers card (add from "Make a new one" generators or "From your sounds", ▶ solo, on/off, 🧬 mutate synth layers, remove) and ✨ Effects card (switch + sliders per effect, disabled sliders when off), both remembered open/closed. Fixed during testing: effect switch labels were cut by character count, so the 🏛️ emoji (longer than the others) left the Reverb switch named " Reverb".
+- **Variation sets** (`makeVariations`, Export → 🎲 Variation set): 3/5/8, subtle/medium/wild, new set, play them back to back, zip (WAVs + the shared variation-set `sfx` JSON), or add them to the library. Synths are mutated, samples get ±2 st / ±2 dB at most, layers vary too; seeded.
+- **Microphone** (`js/record.js`): Home → 🎙️ Record: opens the mic at once (level meter), optional 3-2-1 countdown, up to 30 s, raw capture through Audio Lab's recorder worklet, mono mics collapsed to mono, silence before/after found (`detectSound`, −40 dB) and set as trims, preview + Keep → opens in the editor. One shared mic-open attempt (no double permission prompts).
+- **Library**: ☆/★ favourites (don't reorder the list), filter All / Favourites / Synths / Samples (remembered), search box once there are more than 6 sounds. Fixed during testing: the ☆ button squeezed sound names to nothing on narrower desktop cards (cards now at least 320 px, smaller mini waveform).
+- Tests: unit 31/31 (echo timing/feedback, tails, reverb stereo/decay, drive bounds, layer mixing, render length = duration, resampled sample layers, round trips, variations, silence detection); e2e 14/14 (Phase 1) and new `e2e-phase2.cjs` 12/12 (layers, effects, layered export + Audio Lab import, variation zip + library, fake-mic recording, favourites/filters, reload, phone). Other tools' suites still pass.
+
+**Stubs / known limits (be honest)**
+- Layers are copies: changing the original sound later doesn't update the layer (said in the UI).
+- Samples with layers/effects export their mix in `.json`; reopening that file gives the mixed audio, not the separate parts (synths reopen fully).
+- Echo/reverb make sounds a lot longer (up to ~4 s each); turn the mix or repeats down for short game sounds.
+- The waveform of a sample with layers/effects still shows the trim view of the recording, not the mix.
+- Microphone recording not yet tried on a real phone (iPhone Safari needs a tap before audio starts; the Record tap provides it).
+
+**Next (Phase 3: simple loops)**
+1. A step sequencer built from your sounds (4–8 rows, 8/16 steps, tempo, swing), per-row volume and pitch.
+2. Seamless loop export (WAV with loop points, like Audio Lab's), loop JSON, send loops to Audio Lab.
+3. A few starter loop patterns (chiptune beat, ambience pulse) made from generated sounds.
+
+## Session 10 – 1 Dec 2026 (v0.10.0) – Sound Lab Phase 1 (sound effects)
+**Done**
+- PR #2 opened for Tileset Creator parts 2 and 3 (main only had part 1).
+- New tool `sound-lab/` (plain ES modules, no build). Pure core: `js/params.js` (every setting: range, log/sqrt/linear slider scale, Off values, labels), `js/generate.js` (9 seeded categories: Pickup (id `coin`), Jump, Laser, Boom, Power-up, Hit, Hurt, Blip, Random; `mutate`; generators re-roll if a result would be nearly silent), `js/sample.js` (non-destructive trim → reverse → tape-style pitch → fades → gain → normalise; waveform peaks), `js/model.js` (synth / sample sounds, render, WAV via Audio Lab's `wav.js`, resample for 22 kHz, `sfx` asset in/out, Audio Lab `sample` asset in). Browser: `audio.js` (Web Audio playback at the lab preview volume, file decoding), `storage.js` (IndexedDB `kralnu-sound-lab`, meta store with tiny waveforms), `editor.js`, `home.js`, `export.js`, `menus.js`, `main.js`.
+- Shared renderer `shared/sfx-render.js` gained `repeat`, `tremoloDepth`, `tremoloRate` (off by default). A checksum of the old output, taken before the change, is in the unit tests, so Audio Lab's imports can't silently change.
+- UI: home per the Kralnu standard (Continue, New sound, Import, Settings, More, Install, version; library cards with ▶, mini waveform, ⋯ rename / duplicate / WAV / send to Audio Lab / delete; Export all as zip with .wav + .json per sound). Editor: waveform (tap to play, playhead), big play button, Auto-play after each change, generator grid + Mutate, wave choice, sliders in Pitch / Shape / Tone groups (remembered open/closed), Slide on/off; samples get trim handles (drag or arrow keys), pitch, volume, fades, reverse, normalise. Undo/redo for everything (one step per slider drag), autosave, Space to play.
+- Export: WAV 44.1 / 22 kHz, normalise, `.json` sound file, Send to Audio Lab (`kdl:handoff:audio-lab`; Audio Lab imports it into its Library: tested end to end). Audio Lab's "Send to Sound Lab" now appears (tool marked ready) and arrives as a sample.
+- Lab: launcher tile ready, `sw.js` `SOUND_LAB` list (unit test enforces it), lab Reset deletes `kralnu-sound-lab`, own manifest + icon. Reuses the Tileset Creator's `ui.js`, `history.js` and base CSS (shared look; candidates to move into `shared/` later).
+- Tests: unit 20/20, e2e 14/14 (desktop + phone, Audio Lab both ways, offline, no console errors). Audio Lab unit 57/57 and e2e-phase4 19/19, Tileset Creator unit 67/67 still pass.
+
+**Stubs / known limits (be honest)**
+- No microphone recording in Sound Lab yet (record in Audio Lab and send it over, or import a file); samples are capped at 30 s.
+- One sound at a time: no layering several sounds into one, no echo/reverb yet (Phase 2).
+- "Simple loops" (the other half of Sound Lab's brief) is Phase 3.
+- Sample pitch is a simple resample (changes length, like a tape), no time-stretch.
+- Not yet tested on a real phone (check that audio starts after the first tap on iPhone).
+
+**Next (Phase 2: richer sounds)**
+1. Layers: stack up to 4 sounds (synth or sample) with offset and volume into one effect (e.g. laser + boom).
+2. Effects: echo, reverb, distortion, low/high-pass sweeps; microphone recording with a countdown.
+3. Variation sets (several slightly different versions in one zip, for less repetitive games) and favourites/tags in the library.
+**Phase 3:** simple loops: a step sequencer built from your sounds, tempo, seamless loop export, and sending loops to Audio Lab.
+
+## Session 9 – 1 Dec 2026 (v0.9.0) – Tileset Creator Phase 3 (objects, levels, transitions, Godot) – complete
+**Done**
+- **Levels**: `p.levels` + `p.level`, `p.map` always the open level (re-linked by `normalizeProject`; old single-`map` projects and 0.7/0.8 project files load as one level). Add / duplicate / rename / reorder / delete in the Levels sheet (tap the map name, or ☰ → Levels). Tile usage and tile removal/reordering cover every level; structural undo snapshots every level; undo history is cleared on a level switch (honest limit, said in the UI).
+- **Objects** (`map.objects`, map pixels): 📍 Objects tool (key O), type chips Spawn / Enemy / Item / Door / Sign (gets a `text` property) / Area, 🧲 snap (points to cell centres, boxes to the grid). Tap = point (box types: one-tile box), drag = box, drag an object to move, white corner to resize, tap the selected one again or ✏️ to edit name, built-in or custom type, x/y/w/h and typed properties; Delete/Del; own cheap undo entries. Drawn as coloured dots with icons / tinted boxes; labels only when zoomed in or selected (they overlapped on phones). Resize Map shifts objects with the anchor. ☰ → Show objects.
+- **Terrain transitions**: `terrain.base` ("Sits on" in the terrain editor, no loops offered). `paintTerrain(..., all)` now re-fits every touched neighbour with its own terrain, a terrain sitting on another counts as that terrain for the other's masks, erasing puts the base back. New starter **Sand** (on Grass) drawn with grass in the open parts. Tiled wangsets give transitions a second colour.
+- **Godot 4 export** (`js/godot.js`): `godotTileSet` (atlas, physics polygons, one_way, terrain sets/peering bits, custom data layers) and `godotScene` (TileMapLayer per layer with `tile_map_data` bytes, visible/modulate, Objects with Marker2D / Area2D + RectangleShape2D, metadata, safe unique node names). In the game pack under `godot/` and as its own Export button.
+- **Exports**: Tiled object layer (`objectgroup`, points, typed properties, nextobjectid); KDL tilemap `level` + `objects`; per-level file names (`<project>-<level>.*`) when there is more than one level (one level keeps the old names).
+- Tests: unit 67/67 (levels, legacy loading, objects, transitions, Godot bytes/tres/tscn); `e2e.cjs` 18/18, `e2e-phase2.cjs` 15/15 (updated for 127 starter tiles / Sand), new `e2e-phase3.cjs` 12/12. Audio Lab and Pixel Art suites still pass.
+
+**Stubs / known limits (be honest)**
+- **The Godot files have not been opened in Godot.** Downloading and running the Godot binary here was blocked by the session's permission rules, so they are written from Godot's documented text formats and checked by unit/e2e tests (including decoding `tile_map_data`). Please open the export in Godot 4.3+ and report anything it complains about. Needs 4.3+ (TileMapLayer).
+- Godot export leaves out tile animations and terrain transitions (the Sand terrain still works as its own terrain set).
+- One object list per level (no multiple object layers); objects can't be rotated; no object templates yet.
+- Undo history resets on level switch.
+- Not yet tested on a real phone/tablet (objects dragging and the 7-tool toolbar especially).
+
+**Next (ideas, not promised)**
+- Verify the Godot export in Godot itself and fix whatever it flags; tile animations for Godot (re-pack frames side by side).
+- Object templates (an "enemy" with default properties), polygon areas, multiple object layers.
+- Send maps to the Storyboard tool when it exists; hub news post for Tileset Creator.
+
+## Session 8 – 1 Dec 2026 (v0.8.0) – Tileset Creator Phase 2 (smarter painting)
+**Done**
+- **Flip / rotate**: cells now hold `tile | flags << 24` (H=1, V=2, D=4, Tiled's order: D first). `model.js` composes orientations by applying them to a 2×2 test image (no hand tables), and works out the 8 canvas transforms the same way (`FLAG_MATRIX`); `transformStamp` turns whole stamps; rotation is only offered for square tiles. Keys X / Y / Z, buttons ⇋ ⇵ ⟳ in the new tool-options strip. Every place that reads a cell (usage, collision, remapping, normalise, exports, render) goes through `tileOf` / `flagsOf`.
+- **Terrains / autotiles** (`js/terrain.js`): `blob` (47 masks, corners only when both sides set) and `sides` (16). `paintTerrain` sets cells then re-fits them and their 8 neighbours; erase only removes this terrain's cells; off-map counts as connected; missing slots fall back (fewer corners → full tile → anything); variants are picked by a stable per-cell hash. Starter terrains Grass (blob) and Water (sides) are drawn by code at any tile size (`drawTerrainTile`: border on open sides, rounded outer corners, notched inner corners). New maps with starter tiles now also get both terrains (80 tiles, 8 columns).
+- **Terrain UI** (`js/tileui.js`): ☰ → Terrains / the 🌿 tool: list (use, edit), New terrain, Starter terrains; editor with type (47 / 16), slot grid with mask diagrams, a tileset picker (reused TilePanel in `pickerOnly` mode) that fills the highlighted slot and jumps to the next empty one, drag a block to fill every slot in mask order, variants toggle, clear slot, delete. Terrain edits have their own cheap undo entries.
+- **Tools**: now Brush, Erase, Fill, Box, **Select**, **Terrain** (Pick merged into Select: tap = pick a tile, drag = select an area; drag inside to move; Copy (as stamp → Brush), Cut, Delete, Flip; Ctrl+C/X/V, Del, Ctrl+A, Esc). **Random** (brush/box/fill pick a random non-empty cell of the stamp) and **Line** (or Shift+drag) in the options strip.
+- **Animated tiles**: `tile.anim = [{ tile, ms }]`; ⋯ → Animate selected tiles / Edit animation (per-frame ms, same time for all, remove frames, live preview); the map plays them (animated tiles are left out of the chunk cache and drawn live per frame; ☰ / A toggles playback, remembered). Pixel Art import: "Animate across frames" (on by default) turns each tile position into an animation through the frames, with Pixel Art's frame times. Removing/reordering tiles remaps frames; frames of a used animation count as used.
+- **Tile properties**: ⋯ → Tile properties: key/value rows, numbers and true/false typed automatically (`parseProp`), validated keys.
+- **Exports**: Tiled gids with flip bits, `animation`, typed `properties`, terrains as `wangsets` (mixed / edge); KDL tilemap adds `flags` arrays only when needed; KDL tileset adds `animation`, `properties`, `terrains`. Project file carries everything. `shared/ASSET-FORMAT.md` updated.
+- Tests: unit 54/54 (orientation algebra, stamps, random, regions, animation, properties, terrains incl. exact 3×3 tiles, fallbacks, exports, round trip); `e2e.cjs` 18/18 (updated for the 8-column starter layout, plus Pixel Art auto-animation); new `e2e-phase2.cjs` 15/15 (desktop + phone, no console errors).
+
+**Stubs / known limits (be honest)**
+- Collision ignores flips (a platform flipped upside down is still a platform on its top side in the collision grid).
+- Terrains: one terrain per cell (no terrain-to-terrain transitions like grass-meets-sand in a single tile yet); Tiled wangsets are written but not checked inside Tiled itself.
+- Select works on the current layer only; no rotate for a selection (rotate the copied stamp instead).
+- Animated tiles show their first frame in exported PNGs and thumbnails (correct for engines, but the map PNG doesn't animate).
+- Undo for structural edits still snapshots every layer (memory on huge maps).
+- Not yet tested on a real phone/tablet.
+
+**Next (Phase 3)**
+1. Object layer: spawn points, triggers, signs with properties (Tiled object layer + JSON).
+2. Native Godot 4 export (TileSet .tres with terrains + TileMap scene), and maybe LDtk.
+3. Several levels per project sharing one tileset; send a map to Storyboard; terrain transitions (two terrains in one tile).
+
 ## Session 7 – 30 Nov 2026 (v0.7.0) – Tileset Creator Phase 1 (import, paint, collision, export)
 **Done**
 - New tool `tileset-creator/` (plain ES modules, no build step, like Audio Lab). Files: `js/model.js` (pure document model: layers, cells, stamps, fill, rect, resize with anchor, remove/move tiles with map remapping, collision grid, atlas packing, project file), `js/slice.js` (cut images into tiles with offset/gaps, skip empty, merge duplicates incl. against existing tiles, keep-sheet-layout placement, Pixel Art sprite compositing), `js/formats.js` (Tiled .tmj/.tsj, KDL `tileset`/`tilemap`), `js/starter.js` (12 code-drawn starter tiles at any size), `js/render.js` (tile sheet, chunked layer cache of 32×32 tiles, map/atlas images, thumbnails), `js/mapview.js` (canvas, pan/zoom, pinch, two/three-finger tap undo/redo, grid, collision overlay, previews), `js/tilepanel.js`, `js/importer.js`, `js/editor.js`, `js/export.js`, `js/home.js`, `js/menus.js`, `js/storage.js` (IndexedDB `kralnu-tileset-creator`), `js/pixelart.js` (reads Pixel Art's IndexedDB read-only, never creates it), `js/ui.js`, `js/history.js`.

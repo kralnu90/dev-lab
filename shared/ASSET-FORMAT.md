@@ -183,7 +183,30 @@ Sound Lab exports `sfx` assets. Audio Lab imports them in two ways:
 **SFX synth parameters** (`data.params`, all optional): `wave` (`square|saw|triangle|sine|noise`), `freq` Hz, `freqEnd` Hz or null
 (slide), `slideCurve`, `duty` (0.05–0.95), `attack`/`sustain`/`decay` seconds, `punch` 0–1, `vibratoDepth` semitones,
 `vibratoRate` Hz, `arpAt` seconds + `arpSemitones`, `lowpass`/`highpass` Hz, `crush` 0–1, `volume` 0–1.
-Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab should use the same module so both tools sound identical.
+Defaults are `SFX_DEFAULTS` in `shared/sfx-render.js`. Sound Lab uses the same module so both tools sound identical.
+Added with Sound Lab (v0.10.0), all off by default so older sounds render exactly as before: `repeat` (seconds; restarts the
+pitch slide and jump), `tremoloDepth` (0..1) and `tremoloRate` (Hz).
+
+### `sfx` as Sound Lab writes it (v0.10.0: Sound Lab built)
+
+```json
+{ "kdl": 1, "type": "sfx", "tool": "sound-lab", "name": "Laser 1", "id": "uuid", "created": "ISO date",
+  "data": { "kind": "synth | sample", "durationSec": 0.25, "sampleRate": 44100,
+            "params": { "wave": "saw", "freq": 1200, "freqEnd": 180, … }, "category": "laser",
+            "edits": { "trimStart": 0, "trimEnd": 0, "gainDb": 0, "pitch": 0, "reverse": false, "fadeIn": 0, "fadeOut": 0, "normalize": false },
+            "audio": "base64 WAV", "mime": "audio/wav" } }
+```
+- Synths carry `params` + `category` (and `audio` in the .json download and when sent to Audio Lab); samples carry `audio`
+  (already edited) + `edits`. Sound Lab opens either kind; Audio Lab imports either kind.
+- v0.11.0: sounds can have `layers` (up to 3: `{ name, offset (s), gainDb, muted, src: { kind: "synth", params, category } |
+  { kind: "sample", audio: base64 WAV, edits } }`) and `fx` (`{ drive: { on, amount }, echo: { on, time, feedback, mix },
+  reverb: { on, size, mix } }`). Whenever either is present, `audio` holds the finished mix, so other tools never need to
+  rebuild it. A synth with layers/effects reopens fully in Sound Lab; a sample with layers/effects reopens as its mixed audio.
+- Variation sets (Export → Variation set) write `<name>_var01.wav …` plus an `sfx` asset with
+  `{ "variations": ["…_var01.wav", …], "source": "Laser 1", "count": 5, "howToUse": "Pick one at random each time the sound plays." }`,
+  the same shape as Audio Lab's variation generator.
+- Sound Lab picks up `kdl:handoff:sound-lab` (Audio Lab's `sample` asset) on start, when it comes back to the front, and on the
+  `storage` event, saves it as a sample sound, then deletes the key.
 
 ---
 
@@ -202,10 +225,17 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
   "data": {
     "image": "forest-tileset.png",
     "tileWidth": 16, "tileHeight": 16, "columns": 8, "rows": 3, "count": 20,
-    "tiles": [{ "index": 0, "collision": "none | solid | platform" }]
+    "tiles": [{ "index": 0, "collision": "none | solid | platform",
+                "animation": [{ "tile": 0, "ms": 120 }, { "tile": 1, "ms": 120 }],
+                "properties": { "damage": 2, "sound": "splash", "slippery": true } }],
+    "terrains": [{ "name": "Grass", "kind": "blob | sides", "masks": { "255": [16], "0": [17, 18] } }]
   }
 }
 ```
+- `animation` and `properties` only appear on tiles that have them. An animated tile plays its frames wherever it is on the map.
+- `terrains` are autotile sets; `base` (a terrain name) means it sits on that terrain (Sand on Grass): the open parts of its tiles show the base.
+  `masks` maps a neighbour mask to one or more tiles (variants). For `sides`: N=1, E=2, S=4, W=8.
+  For `blob` (47 tiles): N=1, NE=2, E=4, SE=8, S=16, SW=32, W=64, NW=128, and a corner bit only counts when both sides next to it are set.
 
 ### `tilemap` (`<name>.tilemap.json`)
 
@@ -221,11 +251,27 @@ The game pack export (`<name>.zip`) holds the PNGs, Tiled files and these two as
 }
 ```
 - `layers` are bottom first; `data` is row by row from the top-left, `width × height` numbers.
+- `flags` (only when something is flipped or rotated): per cell, 1 = mirrored left-right, 2 = mirrored up-down, 4 = x/y swapped
+  (applied first, like Tiled). Rotated 90° clockwise = 4 + 1, anticlockwise = 4 + 2, 180° = 1 + 2.
 - `collision.data` is worked out from every visible layer (solid beats platform). Platform = stand on it, jump through from below.
+- `level` is the level's name. A project with several levels exports one `tilemap` per level (`<name>-<level>.tilemap.json`), all sharing one `tileset`.
+- `objects` (map pixels): `[{ "id": 1, "name": "Start", "type": "spawn | enemy | item | door | sign | area | your own", "x": 40, "y": 56, "w": 0, "h": 0, "properties": { "text": "Hello" } }]`.
+  `x, y` is the top-left of a box, or the point itself when `w = h = 0`.
 - Tile `t` sits at column `t % columns`, row `floor(t / columns)` of the tileset image.
 - The same map is also exported as a Tiled map (`.tmj` + `.tsj`): there tile `t` is gid `t + 1` and `0` is empty;
-  collision is a `collision` string property (and the tile `type`) on each solid/platform tile.
+  collision is a `collision` string property (and the tile `type`) on each solid/platform tile; flips use Tiled's gid bits
+  (0x80000000 H, 0x40000000 V, 0x20000000 D); animations, properties and terrains (as `wangsets`) are included.
 
 ### Project file (`.kdltiles`)
 
-Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, tiles: [{ px: base64 RGBA, collision }], map: { w, h, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] } } }`.
+Full backup for moving a map between devices: `{ "kdl": 1, "type": "tileset-project", "data": { tileW, tileH, tileCols, terrains, tiles: [{ px: base64 RGBA, collision, anim?, props? }], level, levels: [{ name, w, h, objects, layers: [{ name, visible, opacity, data: base64 Int32 little-endian }] }] } }` (0.7/0.8 files with a single `map` still open). In memory and in this file a cell is the tile index in the low 24 bits with the flip flags (1/2/4) in bits 24-26.
+
+### Godot 4 export (`godot/` in the game pack, or Export → Godot 4)
+
+- `<name>-tileset.tres`: TileSet with one atlas source on `<name>-tileset.png`; solid tiles get a full-tile polygon on physics
+  layer 0 (platforms the same, `one_way`); one terrain set per terrain (mode 0 = corners and sides for 47-tile sets, 2 = sides
+  for 16); tile properties as custom data layers (bool/int/float/string; mixed types become string).
+- `<level>.tscn`: Node2D → one `TileMapLayer` per layer (Godot 4.3+, `tile_map_data`: uint16 format 0, then per cell 6 × uint16
+  x, y, source, atlas x, atlas y, alternative; flips as alternative flags 4096 H, 8192 V, 16384 transpose), plus `Objects`
+  with `Marker2D` (points) and `Area2D` + `RectangleShape2D` (boxes); type and properties as `metadata/…`.
+- Paths are relative, so keep the files together. Not exported to Godot (yet): tile animations and terrain transitions.

@@ -18,6 +18,10 @@ export const SFX_DEFAULTS = {
   lowpass: 20000, highpass: 0, // filters (Hz)
   crush: 0,            // 0..1 bit/sample-rate crunch
   volume: 0.8,
+  // Added with Sound Lab (all off by default, so older sounds render exactly as before):
+  repeat: 0,           // seconds: restart the pitch slide and arpeggio this often (0 = off), e.g. power-ups
+  tremoloDepth: 0,     // 0..1 volume wobble
+  tremoloRate: 8,      // Hz
 };
 
 /** → Float32Array (mono) at sampleRate. Deterministic (seeded noise). */
@@ -33,8 +37,10 @@ export function renderSfx(params, sampleRate = 44100) {
   let hold = 0;
   for (let i = 0; i < n; i++) {
     const t = i / sr, x = t / total;
-    let f = p.freqEnd != null ? p.freq * Math.pow(p.freqEnd / p.freq, Math.pow(x, p.slideCurve)) : p.freq;
-    if (p.arpAt > 0 && t >= p.arpAt) f *= Math.pow(2, p.arpSemitones / 12);
+    // With `repeat`, pitch movement restarts every `repeat` seconds; without it tp/xp are just t/x.
+    const tp = p.repeat > 0 ? t % p.repeat : t, xp = p.repeat > 0 ? tp / p.repeat : x;
+    let f = p.freqEnd != null ? p.freq * Math.pow(p.freqEnd / p.freq, Math.pow(xp, p.slideCurve)) : p.freq;
+    if (p.arpAt > 0 && tp >= p.arpAt) f *= Math.pow(2, p.arpSemitones / 12);
     if (p.vibratoDepth > 0) f *= Math.pow(2, p.vibratoDepth * Math.sin(2 * Math.PI * p.vibratoRate * t) / 12);
     phase += Math.max(1, Math.min(sr / 2, f)) / sr;
     const ph = phase % 1;
@@ -51,6 +57,7 @@ export function renderSfx(params, sampleRate = 44100) {
     else if (t < p.attack + p.sustain) env = 1 + p.punch * (1 - (t - p.attack) / Math.max(1e-4, p.sustain));
     else env = Math.max(0, 1 - (t - p.attack - p.sustain) / Math.max(1e-4, p.decay));
     s *= env;
+    if (p.tremoloDepth > 0) s *= 1 - p.tremoloDepth * 0.5 * (1 - Math.cos(2 * Math.PI * p.tremoloRate * t));
     lp += (s - lp) * lpA; s = lp;
     if (hpA) { const y = hpA * (hpOut + s - hpIn); hpIn = s; hpOut = y; s = y; }
     if (crushStep > 1 || levels) { if (i % crushStep === 0) hold = levels ? Math.round(s * levels) / levels : s; s = hold; }

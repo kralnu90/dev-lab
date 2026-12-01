@@ -10,6 +10,7 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 | **Audio Lab** (music & mixing) | **https://kralnu90.github.io/dev-lab/audio-lab/** |
 | **Pixel Art** (sprites & animation) | **https://kralnu90.github.io/dev-lab/pixel-art/** |
 | **Tileset Creator** (tiles & maps) | **https://kralnu90.github.io/dev-lab/tileset-creator/** |
+| **Sound Lab** (sound effects) | **https://kralnu90.github.io/dev-lab/sound-lab/** |
 
 **Install it like an app** (home-screen icon, full screen, works offline):
 - **Android (Chrome):** open the link → tap **📲 Install** in Audio Lab's top bar, or Chrome's **⋮ menu → Install app**.
@@ -24,8 +25,8 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 |---|---|---|
 | `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
 | `studio-art/` | Studio Art – painting & concept art | Coming soon |
-| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Part 1 of 3: import (image / Pixel Art), layered map painting, stamps, collision, game pack export (PNG + Tiled + JSON) |
-| `sound-lab/` | Sound Lab – SFX & simple loops | Coming soon |
+| `tileset-creator/` | Tileset Creator – tiles & tilemaps | Complete (3 of 3): + objects, multiple levels, terrain transitions, Godot 4 export (TileSet + TileMapLayer scenes) |
+| `sound-lab/` | Sound Lab – SFX & simple loops | Part 2 of 3: + layers, drive/echo/reverb, microphone recording, variation sets, favourites/filters |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `storyboard/` | Storyboard – scenes & cutscenes | Coming soon |
 
@@ -68,8 +69,18 @@ The Android APK is still built and released from the [pixel-editor](https://gith
 Tileset Creator (no install beyond Node; the e2e test uses Playwright + Chromium):
 
 ```
-node tileset-creator/tests/unit.test.mjs   # map editing, layers, resize, slicing, Pixel Art compositing, exports, project file, undo, sw.js list
+node tileset-creator/tests/unit.test.mjs   # map editing, layers, levels, objects, slicing, flips, terrains + transitions, animation, properties, Tiled/KDL/Godot exports, project file, undo, sw.js list
 node tileset-creator/tests/e2e.cjs         # launcher → new map → paint/fill/box/pick → layers → collision → imports → export → reload → offline → phone
+node tileset-creator/tests/e2e-phase2.cjs  # terrains, flip/rotate, random, line, select/move/copy, animation, properties, export, reload, phone
+node tileset-creator/tests/e2e-phase3.cjs  # objects, levels, sand-on-grass, Godot zip (decodes tile data), game pack with all levels, reload, phone
+```
+
+Sound Lab:
+
+```
+node sound-lab/tests/unit.test.mjs   # sliders, generators, mutate, sample edits, effects, layers, variations, WAV, sfx assets + handoff, shared renderer unchanged
+node sound-lab/tests/e2e.cjs         # generate → tweak → play → export → Audio Lab both ways → samples → import → library → zip → offline → phone
+node sound-lab/tests/e2e-phase2.cjs  # layers, effects, layered export + Audio Lab, variation sets, fake-mic recording, favourites, phone
 ```
 
 Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):

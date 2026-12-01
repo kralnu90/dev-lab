@@ -6,7 +6,11 @@ import { layoutCols, stampFromTileset, cycleCollision, tileUsage, MAX_COLS } fro
 import { ctx2d } from './render.js';
 
 export class TilePanel {
-  /** opts: getProject(), sheet, state, onPick(stamp), onCollision(indexes, value), onCols(n), onAddTiles(), onStarter(), onRemoveUnused(), onDeleteSelected() */
+  /**
+   * opts: getProject(), sheet, state, onPick(stamp, sel), onCollision(indexes, value), onCols(n), onAddTiles(), onStarter(),
+   *       onStarterTerrains(), onRemoveUnused(), onDeleteSelected(), onAnimate(), onProps()
+   *       pickerOnly: just the tile grid (used inside the terrain and animation editors); selKey: which state field holds the selection
+   */
   constructor(host, opts) {
     this.o = opts; this.host = host;
     this.mode = 'pick';
@@ -17,14 +21,17 @@ export class TilePanel {
     this.canvas = h('canvas', { class: 'tp-canvas', 'aria-label': 'Tileset' });
     this.scroller = h('div', { class: 'tp-scroll' }, this.canvas);
     this.infoEl = h('div', { class: 'tp-info' });
-    this.el = h('div', { class: 'tile-panel' },
-      h('div', { class: 'tp-bar' }, this.modeSeg, this.emptyBtn),
-      this.scroller,
-      this.infoEl,
-      h('div', { class: 'tp-actions' },
-        h('button', { class: 'btn small', onclick: () => opts.onAddTiles() }, '＋ Add tiles'),
-        h('label', { class: 'cols-lbl' }, 'Columns', this.colsField),
-        h('button', { class: 'icon-btn', 'aria-label': 'More tile actions', title: 'More tile actions', onclick: () => this.more() }, '⋯')));
+    this.selKey = opts.selKey || 'sel';
+    this.el = opts.pickerOnly
+      ? h('div', { class: 'tile-panel picker' }, this.scroller, this.infoEl)
+      : h('div', { class: 'tile-panel' },
+        h('div', { class: 'tp-bar' }, this.modeSeg, this.emptyBtn),
+        this.scroller,
+        this.infoEl,
+        h('div', { class: 'tp-actions' },
+          h('button', { class: 'btn small', onclick: () => opts.onAddTiles() }, '＋ Add tiles'),
+          h('label', { class: 'cols-lbl' }, 'Columns', this.colsField),
+          h('button', { class: 'icon-btn', 'aria-label': 'More tile actions', title: 'More tile actions', onclick: () => this.more() }, '⋯')));
     host.append(this.el);
     this._bind();
     this.ro = new ResizeObserver(() => this.layout());
@@ -34,9 +41,16 @@ export class TilePanel {
   destroy() { this.ro.disconnect(); this.el.remove(); }
 
   more() {
-    const p = this.o.getProject(), sel = this.o.state.sel;
+    const p = this.o.getProject(), sel = this.o.state.sel, cols = layoutCols(p);
+    const selCount = sel ? (sel.x1 - sel.x0 + 1) * (sel.y1 - sel.y0 + 1) : 0;
+    const one = sel && selCount === 1 ? sel.y0 * cols + sel.x0 : -1;
+    const animated = one >= 0 && p.tiles[one] && p.tiles[one].anim;
     menuSheet('Tiles', [
+      { icon: '▶️', label: animated ? 'Edit animation' : 'Animate selected tiles', hint: animated ? 'Frames and speed' : selCount > 1 ? `${selCount} tiles become one animated tile` : 'Select 2 or more tiles first (drag), in frame order', action: () => this.o.onAnimate(), disabled: !animated && selCount < 2 },
+      { icon: '🏷️', label: 'Tile properties', hint: one >= 0 ? 'Your own values, e.g. damage = 2' : 'Select one tile first', action: () => this.o.onProps(), disabled: one < 0 || one >= p.tiles.length },
+      { separator: true },
       { icon: '🌱', label: 'Add starter tiles', hint: '12 simple tiles drawn to your tile size', action: () => this.o.onStarter() },
+      { icon: '🌿', label: 'Add starter terrains', hint: 'Grass (47 tiles) and Water (16) ready for the Terrain brush', action: () => this.o.onStarterTerrains() },
       { icon: '🧹', label: 'Remove unused tiles', hint: 'Tiles that are not on the map anywhere', action: () => this.o.onRemoveUnused(), disabled: !p.tiles.length },
       { icon: '🗑️', label: 'Delete selected tiles', hint: sel ? 'Cells using them become empty' : 'Select tiles first', action: () => this.o.onDeleteSelected(), danger: true, disabled: !sel },
     ]);
@@ -73,6 +87,10 @@ export class TilePanel {
       // keep the tile's aspect ratio inside the square cell
       const k = Math.min(cs / p.tileW, cs / p.tileH), dw = p.tileW * k, dh = p.tileH * k;
       sheet.draw(g, i, x + (cs - dw) / 2, y + (cs - dh) / 2, dw, dh);
+      if (p.tiles[i].anim) { // small ▶ badge on animated tiles
+        g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(x + cs - 13, y + 1, 12, 11);
+        g.fillStyle = '#ffd23f'; g.beginPath(); g.moveTo(x + cs - 10, y + 3); g.lineTo(x + cs - 4, y + 6.5); g.lineTo(x + cs - 10, y + 10); g.fill();
+      }
       if (this.mode === 'collision') {
         const col = p.tiles[i].collision;
         if (col === 'solid') { g.fillStyle = 'rgba(255,70,90,.45)'; g.fillRect(x, y, cs, cs); }
@@ -86,7 +104,7 @@ export class TilePanel {
     for (let y = 0; y <= rows; y++) { g.moveTo(0, y * cs + 0.5); g.lineTo(w, y * cs + 0.5); }
     g.stroke();
     // selection
-    const s = this._drag || this.o.state.sel;
+    const s = this._drag || this.o.state[this.selKey];
     if (s) {
       const xa = Math.min(s.x0, s.x1), ya = Math.min(s.y0, s.y1), xb = Math.max(s.x0, s.x1), yb = Math.max(s.y0, s.y1);
       g.strokeStyle = '#ffd23f'; g.lineWidth = 3;
@@ -97,7 +115,8 @@ export class TilePanel {
   }
 
   info() {
-    const p = this.o.getProject(), s = this.o.state.sel, n = p.tiles.length;
+    const p = this.o.getProject(), s = this.o.state[this.selKey], n = p.tiles.length;
+    if (this.o.info) { this.infoEl.textContent = this.o.info(); return; }
     if (!n) { this.infoEl.textContent = 'No tiles yet. Tap ＋ Add tiles to import an image or a Pixel Art sprite, or ⋯ for starter tiles.'; return; }
     if (this.mode === 'collision') { this.infoEl.textContent = 'Tap tiles to switch: none → solid (red) → platform (blue top). Drag to set many.'; return; }
     if (!s) { this.infoEl.textContent = `${n} tiles · tap one to paint with it, drag to pick a group`; return; }
@@ -105,7 +124,8 @@ export class TilePanel {
     const w = Math.abs(s.x1 - s.x0) + 1, hh = Math.abs(s.y1 - s.y0) + 1;
     if (w * hh === 1) {
       const i = s.y0 * cols + s.x0, used = tileUsage(p)[i] || 0;
-      this.infoEl.textContent = i < n ? `Tile ${i + 1} of ${n} · on the map ${used}× · collision: ${p.tiles[i].collision}` : 'Empty slot';
+      const t = p.tiles[i], extra = [t && t.anim ? `▶ ${t.anim.length} frames` : '', t && t.props ? `${Object.keys(t.props).length} propert${Object.keys(t.props).length === 1 ? 'y' : 'ies'}` : ''].filter(Boolean);
+      this.infoEl.textContent = i < n ? [`Tile ${i + 1} of ${n}`, `on the map ${used}×`, `collision: ${t.collision}`, ...extra].join(' · ') : 'Empty slot';
     } else this.infoEl.textContent = `Stamp ${w} × ${hh} tiles`;
   }
 

@@ -90,7 +90,9 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     await page.locator('.ts-overlay').getByRole('textbox', { name: 'Name' }).fill('E2E Forest');
     await sheetBtn('Create').click();
     await page.waitForSelector('.editor .map-canvas');
-    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 12);
+    // 12 starter tiles + Grass (47) + Water (16) + Sand on grass (47), each group on a fresh row of 8
+    await page.waitForFunction(() => window.tsEditor && tsEditor.project.tiles.length === 127);
+    assert(await E(() => tsEditor.project.terrains.map(t => t.name).join()) === 'Grass,Water,Sand', 'starter terrains');
     const p = await E(() => ({ w: tsEditor.project.map.w, h: tsEditor.project.map.h, tw: tsEditor.project.tileW, name: tsEditor.project.name }));
     assert(p.w === 20 && p.h === 15 && p.tw === 16 && p.name === 'E2E Forest', JSON.stringify(p));
     assert(await page.locator('.editor.wide .dock .tile-panel').count() === 1, 'dock on desktop');
@@ -108,9 +110,9 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
   });
 
   await step('pick a different tile in the dock, box tool fills a rectangle', async () => {
-    // tile 3 (stone) is column 3, row 0 of the 6-column starter layout
+    // tile 3 (stone) is column 3, row 0 of the 8-column starter layout
     const r = await page.locator('.dock .tp-canvas').boundingBox();
-    const cell = await E(() => document.querySelector('.dock .tp-canvas').getBoundingClientRect().width / 6);
+    const cell = r.width / 8;
     await page.mouse.click(r.x + cell * 3.5, r.y + cell * 0.5);
     assert(await E(() => tsEditor.state.stamp.cells[0]) === 3, 'stone picked');
     await page.keyboard.press('r');
@@ -121,23 +123,23 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
 
   await step('multi-tile stamp from a drag in the tileset', async () => {
     const r = await page.locator('.dock .tp-canvas').boundingBox();
-    const cell = r.width / 6;
+    const cell = r.width / 8;
     await page.mouse.move(r.x + cell * 0.5, r.y + cell * 0.5); await page.mouse.down();
     await page.mouse.move(r.x + cell * 1.5, r.y + cell * 1.5, { steps: 4 }); await page.mouse.up();
     const st = await E(() => tsEditor.state.stamp);
-    assert(st.w === 2 && st.h === 2 && JSON.stringify(st.cells) === '[0,1,6,7]', JSON.stringify(st));
+    assert(st.w === 2 && st.h === 2 && JSON.stringify(st.cells) === '[0,1,8,9]', JSON.stringify(st));
     assert(await E(() => tsEditor.state.tool) === 'rect', 'picking a tile keeps the Box tool');
     await page.keyboard.press('b');
     await click(12, 10);
     const d = await layerData();
-    assert(d[10 * 20 + 12] === 0 && d[10 * 20 + 13] === 1 && d[11 * 20 + 12] === 6 && d[11 * 20 + 13] === 7, 'stamp placed');
+    assert(d[10 * 20 + 12] === 0 && d[10 * 20 + 13] === 1 && d[11 * 20 + 12] === 8 && d[11 * 20 + 13] === 9, 'stamp placed');
   });
 
   await step('fill floods only the empty area; pick copies a tile', async () => {
     await page.locator('.dock .empty-chip').click(); // painting with "empty" first, to test the chip
     assert(await E(() => tsEditor.state.stamp.cells[0]) === -1);
     const r = await page.locator('.dock .tp-canvas').boundingBox();
-    await page.mouse.click(r.x + r.width / 6 * 4.5, r.y + r.width / 6 * 0.5); // tile 4 (brick)
+    await page.mouse.click(r.x + r.width / 8 * 4.5, r.y + r.width / 8 * 0.5); // tile 4 (brick)
     await page.keyboard.press('f');
     await click(19, 14);
     const d = await layerData();
@@ -166,7 +168,7 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
   await step('collision mode in the tile panel cycles none → solid → platform', async () => {
     const dock = page.locator('.dock');
     await dock.getByRole('radio', { name: '🧱 Collision' }).click();
-    const r = await page.locator('.dock .tp-canvas').boundingBox(), cell = r.width / 6;
+    const r = await page.locator('.dock .tp-canvas').boundingBox(), cell = r.width / 8;
     const before = await E(() => tsEditor.project.tiles[0].collision); // grass: none
     await page.mouse.click(r.x + cell * 0.5, r.y + cell * 0.5);
     const a = await E(() => tsEditor.project.tiles[0].collision);
@@ -198,9 +200,9 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     const summary = await sheetEl.locator('.slice-summary').textContent();
     assert(/4 tiles/.test(summary) && /2 new/.test(summary) && /1 empty/.test(summary) && /1 duplicate/.test(summary), summary);
     await sheetEl.getByRole('button', { name: 'Add tiles' }).click();
-    await page.waitForFunction(() => tsEditor.project.tiles.length === 14);
+    await page.waitForFunction(() => tsEditor.project.tiles.length === 129);
     const d = await layerData(1);
-    assert(d[0] === 12 && d[1] === 13 && d[2] === 12 && d[3] === -1, 'picture rebuilt: ' + d.slice(0, 4));
+    assert(d[0] === 127 && d[1] === 128 && d[2] === 127 && d[3] === -1, 'picture rebuilt: ' + d.slice(0, 4));
   });
 
   await step('import a Pixel Art sprite (read from its database), frames side by side', async () => {
@@ -229,6 +231,8 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     await page.waitForFunction(n => tsEditor.project.tiles.length > n, n0);
     const last2 = await E(() => tsEditor.project.tiles.slice(-2).map(t => Array.from(t.px.slice(0, 4))));
     assert(JSON.stringify(last2) === '[[0,255,0,255],[255,255,0,255]]', 'green then yellow: ' + JSON.stringify(last2));
+    const anim = await E(() => tsEditor.project.tiles[tsEditor.project.tiles.length - 2].anim);
+    assert(anim && anim.length === 2 && anim[0].ms === 100, 'Pixel Art frames became an animated tile: ' + JSON.stringify(anim));
   });
 
   let zipName;
@@ -239,7 +243,7 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     assert(zipName === 'e2e-forest.zip', zipName);
     const files = unzip(fs.readFileSync(await dl.path()));
     const names = Object.keys(files).sort();
-    assert(JSON.stringify(names) === JSON.stringify(['README.txt', 'e2e-forest-map.png', 'e2e-forest-tileset.png', 'e2e-forest-tileset.tsj', 'e2e-forest.tilemap.json', 'e2e-forest.tileset.json', 'e2e-forest.tmj']), names.join());
+    assert(JSON.stringify(names) === JSON.stringify(['README.txt', 'e2e-forest-map.png', 'e2e-forest-tileset.png', 'e2e-forest-tileset.tsj', 'e2e-forest.tilemap.json', 'e2e-forest.tileset.json', 'e2e-forest.tmj', 'godot/README-godot.txt', 'godot/e2e-forest-tileset.png', 'godot/e2e-forest-tileset.tres', 'godot/e2e-forest.tscn']), names.join());
     const p = await E(() => ({ cols: tsEditor.project.tileCols, n: tsEditor.project.tiles.length, w: tsEditor.project.map.w, h: tsEditor.project.map.h, L1: Array.from(tsEditor.project.map.layers[1].data) }));
     const tmj = JSON.parse(files['e2e-forest.tmj']);
     assert(tmj.layers.length === 2 && tmj.layers[1].data.length === p.w * p.h, 'tmj layers');
@@ -314,11 +318,11 @@ const pngSize = b => { assert(b.slice(1, 4).toString() === 'PNG', 'PNG signature
     await pg.locator('.ts-overlay').last().getByRole('button', { name: 'Create', exact: true }).click();
     await pg.waitForSelector('.tray .tray-tile');
     assert(await pg.locator('.editor.wide').count() === 0, 'no dock on phone');
-    assert(await pg.locator('.tray .tray-tile').count() === 13, 'empty + 12 recent tiles');
+    assert(await pg.locator('.tray .tray-tile').count() === 17, 'empty + 16 recent tiles');
     await pg.locator('.tiles-chip').tap();
     await pg.waitForSelector('.tiles-sheet .tp-canvas');
     const r = await pg.locator('.tiles-sheet .tp-canvas').boundingBox();
-    await pg.touchscreen.tap(r.x + r.width / 6 * 2.5, r.y + 10); // tile 2 (dirt); sheet closes
+    await pg.touchscreen.tap(r.x + r.width / 8 * 2.5, r.y + 10); // tile 2 (dirt); sheet closes
     await pg.waitForSelector('.tiles-sheet', { state: 'detached' });
     const at = await pg.evaluate(() => { const v = tsEditor.view, p = tsEditor.project, b = v.canvas.getBoundingClientRect(); return { x: b.left + v.ox + 5.5 * p.tileW * v.zoom, y: b.top + v.oy + 5.5 * p.tileH * v.zoom }; });
     await pg.touchscreen.tap(at.x, at.y);
