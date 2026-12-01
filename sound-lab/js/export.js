@@ -59,8 +59,10 @@ export function openExport(s, settings, { onSaved } = {}) {
     wavBtn,
     row('Sample rate', segmented([{ value: 44100, label: '44.1 kHz' }, { value: 22050, label: '22 kHz' }], rate, v => { rate = v; settings.set('exportRate', v); }, 'Sample rate'), '22 kHz files are half the size; fine for retro sounds'),
     row('Normalise', toggle(normalize, v => { normalize = v; settings.set('normalize', v); }), 'Make the loudest point just under full volume (-1 dB)'),
-    h('div', { class: 'export-grid' }, jsonBtn, sendBtn, varBtn),
-    h('p', { class: 'hint' }, isSynth(s)
+    h('div', { class: 'export-grid' }, jsonBtn, sendBtn, s.kind === 'loop' ? null : varBtn),
+    h('p', { class: 'hint' }, s.kind === 'loop'
+      ? 'Loop WAVs carry loop points, so game engines and samplers that read them repeat the loop seamlessly. The .json keeps the pattern, so you can edit it again.'
+      : isSynth(s)
       ? 'The .json keeps the settings, so the sound stays editable in Sound Lab and Audio Lab; it also has the audio inside for other tools.'
       : 'The .json has the audio and your edits inside, so you can open it again in Sound Lab.'));
 }

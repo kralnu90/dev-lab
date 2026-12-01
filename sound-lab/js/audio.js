@@ -9,8 +9,11 @@ export function audioContext() {
 
 const previewVolume = () => { try { return KDL.getSettings().previewVolume; } catch (e) { return 0.8; } };
 
-/** Play rendered audio ({ channels, sampleRate }). Returns { duration }. */
-export function play(audio, { onEnd } = {}) {
+/**
+ * Play rendered audio ({ channels, sampleRate }). Returns { duration }.
+ * loop: repeat seamlessly until stopped · offset: start this many seconds in (to carry on after an edit).
+ */
+export function play(audio, { onEnd, loop = false, offset = 0 } = {}) {
   stop();
   const c = audioContext();
   const n = Math.max(1, audio.channels[0].length);
@@ -19,9 +22,11 @@ export function play(audio, { onEnd } = {}) {
   const src = c.createBufferSource(), g = c.createGain();
   src.buffer = buf; g.gain.value = previewVolume();
   src.connect(g).connect(c.destination);
-  const me = { src, start: c.currentTime, duration: buf.duration };
+  src.loop = loop;
+  const off = Math.max(0, Math.min(buf.duration - 1e-4, offset || 0));
+  const me = { src, start: c.currentTime - off, duration: buf.duration, loop };
   src.onended = () => { if (current === me) { current = null; onEnd && onEnd(); } };
-  src.start();
+  src.start(0, off);
   current = me;
   return me;
 }
@@ -36,6 +41,7 @@ export function stop() {
 export function progress() {
   if (!current || !ctx) return null;
   const t = (ctx.currentTime - current.start) / current.duration;
+  if (current.loop) return ((t % 1) + 1) % 1;
   return t >= 0 && t <= 1 ? t : null;
 }
 export const isPlaying = () => !!current;

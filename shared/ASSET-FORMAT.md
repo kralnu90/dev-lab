@@ -202,6 +202,10 @@ pitch slide and jump), `tremoloDepth` (0..1) and `tremoloRate` (Hz).
   { kind: "sample", audio: base64 WAV, edits } }`) and `fx` (`{ drive: { on, amount }, echo: { on, time, feedback, mix },
   reverb: { on, size, mix } }`). Whenever either is present, `audio` holds the finished mix, so other tools never need to
   rebuild it. A synth with layers/effects reopens fully in Sound Lab; a sample with layers/effects reopens as its mixed audio.
+- v0.12.0 loops: `data.kind = "loop"`, `data.loop = { bpm, steps (8|16|32 sixteenths), swing (0..0.6), rows: [{ name, gainDb, pitch,
+  muted, pattern: [0 | 1 | 2 …] (1 = hit, 2 = accent), src }] }` (sources as for layers), `data.loopPoints = { startSample: 0,
+  endSample, bpm, beats, seamless: true }`, and always `audio` (exactly one loop; the WAV also has a `smpl` loop chunk). Tails of
+  sounds and of echo/reverb are folded round the loop point, so the file loops without a gap or click.
 - Variation sets (Export → Variation set) write `<name>_var01.wav …` plus an `sfx` asset with
   `{ "variations": ["…_var01.wav", …], "source": "Laser 1", "count": 5, "howToUse": "Pick one at random each time the sound plays." }`,
   the same shape as Audio Lab's variation generator.

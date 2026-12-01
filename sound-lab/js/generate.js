@@ -27,7 +27,23 @@ export const CATEGORIES = [
   { id: 'random', icon: '🎲', label: 'Random' },
 ];
 
+// Drum and bass sounds for loops (Phase 3). Not in the main grid; the loop editor offers them.
+export const DRUMS = [
+  { id: 'kick', icon: '🥁', label: 'Kick' },
+  { id: 'snare', icon: '🪘', label: 'Snare' },
+  { id: 'hat', icon: '🎩', label: 'Hi-hat' },
+  { id: 'clap', icon: '👏', label: 'Clap' },
+  { id: 'tom', icon: '🛢️', label: 'Tom' },
+  { id: 'bass', icon: '🎸', label: 'Bass' },
+];
+
 const RECIPES = {
+  kick: ({ range, logr }) => ({ wave: 'sine', freq: logr(110, 180), freqEnd: logr(38, 55), slideCurve: range(0.25, 0.45), attack: 0, sustain: range(0.02, 0.05), decay: range(0.18, 0.32), punch: range(0.5, 0.9), volume: 0.95 }),
+  snare: ({ range, logr }) => ({ wave: 'noise', freq: logr(1500, 4000), attack: 0, sustain: range(0.01, 0.03), decay: range(0.09, 0.18), punch: range(0.3, 0.6), highpass: logr(500, 1400), lowpass: logr(5000, 11000), volume: 0.7 }),
+  hat: ({ range, logr }) => ({ wave: 'noise', freq: logr(3000, 4000), attack: 0, sustain: range(0.002, 0.01), decay: range(0.025, 0.06), highpass: logr(4500, 7500), volume: 0.45 }),
+  clap: ({ range, logr }) => ({ wave: 'noise', freq: logr(1500, 3500), attack: 0.002, sustain: range(0.02, 0.04), decay: range(0.1, 0.18), repeat: range(0.009, 0.014), tremoloDepth: range(0.3, 0.6), tremoloRate: 40, highpass: logr(700, 1200), lowpass: logr(3500, 6000), volume: 0.65 }),
+  tom: ({ range, logr }) => { const f = logr(140, 260); return { wave: 'sine', freq: f, freqEnd: f * range(0.5, 0.65), slideCurve: range(0.4, 0.7), attack: 0, sustain: range(0.02, 0.05), decay: range(0.15, 0.3), punch: range(0.3, 0.6), volume: 0.85 }; },
+  bass: ({ range, logr, pick }) => ({ wave: pick('square', 'triangle', 'saw'), freq: logr(50, 90), duty: range(0.3, 0.5), attack: 0.002, sustain: range(0.06, 0.12), decay: range(0.05, 0.12), lowpass: logr(700, 2000), volume: 0.75 }),
   coin: ({ range, logr, pick, chance }) => ({
     wave: pick('square', 'square', 'sine', 'triangle'), freq: logr(700, 1600), duty: range(0.3, 0.5),
     attack: 0, sustain: range(0.02, 0.08), decay: range(0.12, 0.35), punch: range(0.25, 0.6),
@@ -117,5 +133,5 @@ export function mutate(params, amount = 0.08, seed = Date.now()) {
 }
 
 /** Category names for automatic sound names ("Pickup 3"). */
-export const labelOf = id => (CATEGORIES.find(c => c.id === id) || { label: 'Sound' }).label;
+export const labelOf = id => ([...CATEGORIES, ...DRUMS].find(c => c.id === id) || { label: 'Sound' }).label;
 export { byKey };
