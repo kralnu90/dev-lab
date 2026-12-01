@@ -2,33 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#12131a">
+<meta name="description" content="Studio Art: paint and draw concept art with layers, pressure-sensitive brushes and blend modes. Works offline.">
 <title>Studio Art · Kralnu Dev Lab</title>
-<link rel="manifest" href="../manifest.json">
-<link rel="icon" href="../icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Studio Art">
 <link rel="stylesheet" href="../shared/lab.css">
+<!-- Shared look with the Tileset Creator (sheets, toasts, home, top bar); Studio Art's own rules below. -->
+<link rel="stylesheet" href="../tileset-creator/css/tileset.css">
+<link rel="stylesheet" href="css/studio.css">
 </head>
-<body>
-<header class="topbar">
-  <a class="icon-btn" href="../" style="display:flex;align-items:center;text-decoration:none;color:inherit" aria-label="Back to lab">←</a>
-  <h1>🖌️ Studio Art</h1>
-</header>
-<main class="placeholder">
-  <div class="ico">🖌️</div>
-  <h2>Studio Art</h2>
-  <p>Painting and concept art with smooth brushes.</p>
-  <span class="badge">Coming soon</span>
-  <p><strong>Planned:</strong></p>
-  <ul><li>Brushes, eraser, fill, colour picker</li><li>Layers with opacity</li><li>Export PNG</li><li>Saves as a <code>painting</code> asset</li></ul>
-</main>
+<body class="ts-app">
+<div id="app" class="app-root"></div>
 <div class="version" id="versionTag"></div>
+<noscript><p style="padding:20px">Studio Art needs JavaScript turned on.</p></noscript>
 <script src="../shared/lab.js"></script>
-<script>
-  // Placeholder: the real tool replaces this page. Use KDL.store('studio-art') for saves.
-  const save = KDL.store('studio-art');
-  document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;
-  KDL.registerSW('../');
-</script>
+<script>document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;</script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

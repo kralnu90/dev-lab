@@ -141,7 +141,7 @@ export function cleanSticker(r) {
     x: clampN(r.x, -0.5, 1.5, 0.5), y: clampN(r.y, -0.5, 1.5, 0.5), w: clampN(r.w, 0.02, 4, 0.3),
     rot: ((Math.round(clampN(r.rot, -720, 720, 0)) % 360) + 360) % 360,
     flip: !!r.flip,
-    from: ['pixel-art', 'tileset', 'file'].includes(r.from) ? r.from : 'file',
+    from: ['pixel-art', 'tileset', 'studio-art', 'file'].includes(r.from) ? r.from : 'file',
   };
 }
 export const cloneSticker = (st, { newId = false } = {}) => ({ ...st, id: newId ? uid() : st.id, durations: st.durations.slice() });

@@ -111,3 +111,30 @@ export async function levelPicture(project, index) {
   const c = renderMap(project, sheet, { map });
   return { img: await canvasToBlob(c), w: c.width, h: c.height };
 }
+
+/* ---------- Studio Art paintings ---------- */
+
+/** Studio Art's paintings: [{ id, name, w, h, layers, thumb (Blob) }] newest first. */
+export async function listPaintings() {
+  const all = await readAll('kralnu-studio-art', 'meta');
+  return all.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+}
+/** A painting as one picture (visible layers with their opacity and blend modes, on its paper),
+ *  at most `maxSide` px. { img: Blob, w, h, clear (true when it has see-through parts) }. */
+export async function paintingPicture(id, { maxSide = 1920 } = {}) {
+  const rec = await readAll('kralnu-studio-art', 'paintings', id);
+  if (!rec) throw new Error('That painting is no longer in Studio Art');
+  const k = Math.min(1, maxSide / Math.max(rec.w, rec.h));
+  const c = makeCanvas(Math.max(1, Math.round(rec.w * k)), Math.max(1, Math.round(rec.h * k))), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  if (rec.paper) { g.fillStyle = rec.paper; g.fillRect(0, 0, c.width, c.height); }
+  for (const l of rec.layers || []) {
+    if (!l.visible || !l.data) continue;
+    let bmp; try { bmp = await createImageBitmap(l.data); } catch (e) { continue; }
+    g.save(); g.globalAlpha = Math.max(0, Math.min(1, l.opacity ?? 1)); g.globalCompositeOperation = l.blend || 'source-over';
+    g.drawImage(bmp, 0, 0, c.width, c.height); g.restore();
+    bmp.close && bmp.close();
+  }
+  const clear = !rec.paper;
+  return { img: await canvasToBlob(c, clear ? 'image/png' : 'image/jpeg', 0.9), w: c.width, h: c.height, clear };
+}

@@ -343,3 +343,51 @@ background, stickers at their first frame, drawing), `audio/…` (every sound an
 - Camera: eased (in-out quad) over the panel. `zoom-in` 1 → zoom, `zoom-out` zoom → 1, pans hold the picture at `zoom` and
   slide it from one edge to the other (offset ±(zoom−1)/2 of the picture size), `shake` = scale 1.06 with a decaying
   wobble. Dialogue `start`/`end` are seconds into the panel.
+
+## Studio Art data shapes (v1)
+
+### `painting` (`<name>.studioart.json`, made with `KDL.makeAsset('painting', name, data, { tool: 'studio-art' })`)
+
+```json
+{ "width": 1920, "height": 1080, "paper": "#ffffff", "active": "<layer id>",
+  "layers": [{ "id": "…", "name": "Sketch", "visible": true, "opacity": 1, "blend": "source-over",
+               "locked": false, "alphaLock": false, "image": "data:image/png;base64,…" }] }
+```
+
+- `layers` are bottom first; `image` is a full-size PNG (or `null` for an empty layer). `paper: null` = see-through.
+- `blend` is a canvas composite operation: `source-over` (normal), `multiply`, `screen`, `overlay`, `soft-light`,
+  `color-dodge`, `color`, `luminosity`. `alphaLock` = "paint inside" (strokes only change pixels that already have paint).
+- Sizes: 16–4096 px a side, at most 16 MP; the number of layers is limited by size (about 72 million layer pixels in all,
+  between 3 and 30 layers).
+- Part 2 (v0.17.0): a painting may also have a reference picture (`ref`), kept on this device with the painting but never written to `.studioart.json` files or exports.
+- Part 3 (v0.18.0): `thumbs: { "cols": 1–4, "rows": 1–4 } | null` marks a thumbnail sheet (boxes drawn on screen only; their
+  positions come from `thumbFrames` in `studio-art/js/formats.js`). Timelapse frames live in the `timelapse` store of the
+  `kralnu-studio-art` database (`{ pid, n, blob }`, JPEG, ≤ 720 px, at most 600 per painting) and are never exported.
+
+### Studio Art → Pixel Art handoff (v0.18.0)
+
+Export → Send to Pixel Art writes to localStorage key `kdl:handoff:pixel-art`:
+
+```json
+{ "kind": "kdl-handoff", "format": "aseprite", "from": "studio-art", "name": "Castle", "sent": 1764590000000,
+  "data": "<base64 .aseprite: 32-bit RGBA, one frame, layers bottom first, palette chunk>" }
+```
+
+Pixel Art (web only, lab copy v0.7.1, `src/app/handoff.ts`) reads it on start and on the `storage` event, removes the key,
+asks "Open the picture?", reads the bytes with its own `.aseprite` reader and saves a new sprite. The same bytes can be saved as
+an `.aseprite` file (Export → Send to Pixel Art → Save .aseprite), which Pixel Art's "Open an .aseprite file" and Aseprite open.
+Sprites are 8–256 px a side with hard alpha (0 or 255) and the colours reduced by median cut (4–64).
+
+### Other tools reading Studio Art
+
+Storyboard (Add a picture → 🖌️ Painting) reads the `meta` and `paintings` stores read-only (never creating the database) and
+draws the visible layers with their opacity and blend modes on the paper, at most 1920 px (JPEG, or PNG when see-through).
+Stickers made this way have `from: "studio-art"`. Studio Art reads Pixel Art sprites (first frame) and Tileset Creator levels
+the same read-only way, through `storyboard/js/sources.js`.
+
+### Layered PSD (Export → PSD)
+
+Photoshop format version 1, 8-bit RGB with transparency, PackBits compression. One layer per Studio Art layer (bottom first),
+plus a "Paper" layer at the bottom when the painting has paper; each layer is cropped to its painted pixels and keeps its
+name (`luni` Unicode name too), opacity, visibility, "paint inside" (transparency protected) and blend mode (`norm`, `mul `,
+`scrn`, `over`, `sLit`, `div `, `colr`, `lum `). The finished picture is stored as the composite image.

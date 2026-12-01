@@ -23,8 +23,8 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 
 | Folder | Tool | Status |
 |---|---|---|
-| `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet |
-| `studio-art/` | Studio Art – painting & concept art | Coming soon |
+| `pixel-art/` | Pixel Art – sprites & animation | Imported from [pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0: layers, frames, Palette Lab, .aseprite, PNG/GIF/sprite sheet. Lab copy v0.7.1 also opens pictures sent from Studio Art |
+| `studio-art/` | Studio Art – painting & concept art | Complete (3 of 3): + sprites and levels in as layers, send to Pixel Art and Storyboard, layered PSD export, timelapse video, thumbnail sheets, composition guides, greyscale and squint checks |
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Complete (3 of 3): + objects, multiple levels, terrain transitions, Godot 4 export (TileSet + TileMapLayer scenes) |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Complete (3 of 3): + seamless step-sequencer loops with drum sounds, swing, accents, loop-point WAVs |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
