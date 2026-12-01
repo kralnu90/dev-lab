@@ -1,7 +1,10 @@
 // Home: Continue (big), New sound, Import, Settings, More, Install; then the library.
 import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, downloadBlob } from '../../tileset-creator/js/ui.js';
 import { listSounds, loadSound, saveSound, deleteSound, loadAll } from './storage.js';
-import { newSynth, newSample, fromSfxAsset, renderSound, soundToWav, cloneSound, uid } from './model.js';
+import { newSynth, newSample, newLoop, fromSfxAsset, renderSound, soundToWav, cloneSound, uid } from './model.js';
+import { TEMPLATES, fromTemplate } from './loop.js';
+import { sheet } from '../../tileset-creator/js/ui.js';
+import { labelOf } from './generate.js';
 import { generate, CATEGORIES } from './generate.js';
 import { decodeFile, play, stop } from './audio.js';
 import { openSettings, openMore } from './menus.js';
@@ -15,6 +18,23 @@ export async function renderHome(root, { open, settings, nameFor }) {
   const last = sounds.find(m => m.id === lastId) || sounds[0];
   const refresh = () => renderHome(root, { open, settings, nameFor });
 
+  /** New: a sound effect, or a loop (from a starter pattern or empty). */
+  const chooseNew = () => {
+    const sh = sheet({ title: 'New' });
+    const tpl = (icon, label, sub, fn) => h('button', { class: 'tile', onclick: () => { sh.close(); fn(); } }, h('span', { class: 'ico' }, icon), h('span', { class: 'lbl' }, label), sub ? h('span', { class: 'sub' }, sub) : null);
+    const newLoopFrom = async (id, label) => {
+      const doc = id ? fromTemplate(id, (Date.now() ^ (Math.random() * 1e9)) >>> 0, labelOf) : { bpm: 120, steps: 16, swing: 0, rows: [] };
+      const s = newLoop(doc, { name: nameFor('loop', label) });
+      await saveSound(s); open(s.id);
+    };
+    sh.body.append(
+      h('div', { class: 'grid two' },
+        tpl('🔊', 'Sound effect', 'One tap: pickup, jump, laser …', () => newSound(CATEGORIES[Math.floor(Math.random() * 8)].id)),
+        tpl('🥁', 'Empty loop', 'Build a beat from scratch', () => newLoopFrom(null, 'Loop'))),
+      h('h3', {}, 'Start a loop from a pattern'),
+      h('div', { class: 'grid' }, ...TEMPLATES.map(t => tpl(t.icon, t.label, `${t.bpm} BPM`, () => newLoopFrom(t.id, t.label)))),
+      h('p', { class: 'hint' }, 'Starter patterns get freshly made drum sounds each time; change anything you like.'));
+  };
   const newSound = async (cat = 'coin') => {
     const s = newSynth(generate(cat, (Date.now() ^ (Math.random() * 1e9)) >>> 0), { name: nameFor(cat), category: cat });
     s.autoName = true;
@@ -36,7 +56,7 @@ export async function renderHome(root, { open, settings, nameFor }) {
     if (!shown.length && sounds.length) list.append(h('p', { class: 'hint' }, filter === 'fav' ? 'No favourites yet: tap ☆ on a sound.' : 'Nothing matches.'));
   };
   const filters = sounds.length ? h('div', { class: 'filter-row' },
-    segmented([{ value: 'all', label: 'All' }, { value: 'fav', label: '★ Favourites' }, { value: 'synth', label: '🎛️ Synths' }, { value: 'sample', label: '🎙️ Samples' }], filter, v => { filter = v; settings.set('filter', v); fill(); }, 'Show'),
+    segmented([{ value: 'all', label: 'All' }, { value: 'fav', label: '★ Favourites' }, { value: 'synth', label: '🎛️ Synths' }, { value: 'sample', label: '🎙️ Samples' }, { value: 'loop', label: '🥁 Loops' }], filter, v => { filter = v; settings.set('filter', v); fill(); }, 'Show'),
     sounds.length > 6 ? h('input', { class: 'field search', type: 'search', placeholder: 'Search', 'aria-label': 'Search sounds', oninput: e => { q = e.target.value.trim().toLowerCase(); fill(); } }) : null) : null;
   fill();
 
@@ -46,7 +66,7 @@ export async function renderHome(root, { open, settings, nameFor }) {
       h('div', {}, h('h1', {}, '🔊 Sound Lab'), h('small', {}, 'Sound effects for your games · Kralnu Dev Lab'))),
     primary,
     h('div', { class: 'grid home-tiles' },
-      last ? tileBtn('＋', 'New sound', () => newSound(CATEGORIES[Math.floor(Math.random() * 8)].id)) : null,
+      tileBtn('＋', 'New', chooseNew),
       tileBtn('🎙️', 'Record', () => openRecorder({ settings, onKeep: async s => { await saveSound(s); toast('Recording kept: trim and tweak it here', { type: 'ok' }); open(s.id); } })),
       tileBtn('📂', 'Import', () => importFiles(open, refresh)),
       tileBtn('⚙️', 'Settings', () => openSettings(settings)),
@@ -92,7 +112,7 @@ function soundCard(m, open, refresh) {
     playBtn,
     h('button', { class: 'sc-open', onclick: () => open(m.id), 'aria-label': `Open ${m.name}` },
       miniWave(m.peaks),
-      h('span', { class: 'sc-text' }, h('b', {}, m.name), h('small', {}, `${m.kind === 'sample' ? '🎙️ sample' : '🎛️ synth'} · ${m.duration.toFixed(2)} s`))),
+      h('span', { class: 'sc-text' }, h('b', {}, m.name), h('small', {}, `${m.kind === 'sample' ? '🎙️ sample' : m.kind === 'loop' ? '🥁 loop' : '🎛️ synth'} · ${m.duration.toFixed(2)} s`))),
     star,
     h('button', { class: 'icon-btn sc-more', 'aria-label': `Options for ${m.name}`, onclick: () => menuSheet(m.name, [
       { icon: '📂', label: 'Open', action: () => open(m.id) },

@@ -7,6 +7,7 @@ import * as Gen from '../js/generate.js';
 import * as S from '../js/sample.js';
 import * as M from '../js/model.js';
 import * as FX from '../js/fx.js';
+import * as LP from '../js/loop.js';
 import { renderSfx, SFX_DEFAULTS } from '../../shared/sfx-render.js';
 import { parseWAV, encodeWAV } from '../../audio-lab/js/util/wav.js';
 import fs from 'node:fs';
@@ -289,6 +290,84 @@ test('detectSound finds the loud part with padding; silence → null; collapseMo
   eq(S.detectSound([new Float32Array(100).fill(0.001)], 1000), null, 'below -40 dB counts as silence');
   const l = Float32Array.from([0.1, 0.2]);
   eq(S.collapseMono([l, l.slice()]).length, 1); eq(S.collapseMono([l, Float32Array.from([0.1, 0.5])]).length, 2);
+});
+
+/* ---------- Phase 3: loops ---------- */
+const clickSrc = (n = 1, sr = 1000) => ({ kind: 'sample', sample: { channels: [Float32Array.from({ length: n }, (_, i) => (i === 0 ? 1 : 0.5))], sampleRate: sr, edits: S.cleanEdits({}, n / sr) } });
+const fakeRender = src => ({ channels: src.sample.channels.map(c => c.slice()), sampleRate: src.sample.sampleRate });
+test('step timing, swing and loop length', () => {
+  eq(LP.stepSec(120), 0.125); eq(LP.loopSec({ bpm: 120, steps: 16 }), 2);
+  const t = LP.stepTimes({ bpm: 120, steps: 4, swing: 0.5 });
+  eq(t, [0, 0.125 + 0.125 * 0.5 * 0.6, 0.25, 0.375 + 0.0375]);
+});
+test('renderLoop: exact length, hits on their steps, accents louder, muted rows silent', () => {
+  const loop = { bpm: 150, steps: 8, swing: 0, rows: [LP.newRow(clickSrc(), { steps: 8, pattern: [2, 0, 1, 0, 0, 0, 0, 0] }), { ...LP.newRow(clickSrc(), { steps: 8, pattern: [0, 1, 0, 0, 0, 0, 0, 0] }), muted: true }] };
+  const out = LP.renderLoop(loop, 1000, { renderSource: fakeRender })[0];
+  eq(out.length, Math.round(8 * 0.1 * 1000));
+  near(out[0], LP.ACCENT_GAIN, 1e-6); eq(out[100], 0); near(out[200], LP.HIT_GAIN, 1e-6);
+});
+test('renderLoop wraps tails round to the start (seamless)', () => {
+  const loop = { bpm: 150, steps: 8, swing: 0, rows: [LP.newRow(clickSrc(300), { steps: 8, pattern: [0, 0, 0, 0, 0, 0, 0, 1] })] };
+  const out = LP.renderLoop(loop, 1000, { renderSource: fakeRender })[0]; // step 7 at 700 ms, 300 samples long, loop 800
+  near(out[700], LP.HIT_GAIN, 1e-6); near(out[799], 0.5 * LP.HIT_GAIN, 1e-6); near(out[0], 0.5 * LP.HIT_GAIN, 1e-6, 'tail wrapped'); near(out[199], 0.5 * LP.HIT_GAIN, 1e-6); eq(out[200], 0);
+});
+test('effects on a loop carry over the loop point', () => {
+  const loop = { bpm: 150, steps: 8, swing: 0, rows: [LP.newRow(clickSrc(), { steps: 8, pattern: [0, 0, 0, 0, 0, 0, 0, 1] })] };
+  const out = LP.renderLoop(loop, 1000, { renderSource: fakeRender, post: ch => FX.echo(ch, 1000, { time: 0.2, feedback: 0.5, mix: 1 }, 12) })[0]; // long tail: repeats die out
+  eq(out.length, 800);
+  // Steady state: the hit at 700 echoes every 200 ms, halving each time, wrapping every 800 ms:
+  // index 100 gets echoes 1, 5, 9 … (0.6 × (1 + 0.5⁴ + 0.5⁸ …)), index 700 the dry hit + echoes 4, 8 …
+  const series = (first, step = 4) => { let t = 0; for (let k = first; k < 60; k += step) t += Math.pow(0.5, k - 1); return t; };
+  near(out[100], LP.HIT_GAIN * series(1), 1e-4, 'echo carried over the loop point');
+  near(out[300], LP.HIT_GAIN * series(2), 1e-4);
+  near(out[700], LP.HIT_GAIN * (1 + series(4)), 1e-4);
+});
+test('row pitch shifts synths and samples; patterns fit new lengths; steps cycle', () => {
+  const syn = { kind: 'synth', params: P.cleanParams({ freq: 200, freqEnd: 100 }) };
+  const up = LP.pitchedSource(syn, 12);
+  eq([up.params.freq, up.params.freqEnd], [400, 200]); eq(syn.params.freq, 200, 'original untouched');
+  eq(LP.pitchedSource(clickSrc(), -5).sample.edits.pitch, -5);
+  eq(LP.fitPattern([1, 0, 2, 0], 8), [1, 0, 2, 0, 1, 0, 2, 0]); eq(LP.fitPattern([1, 1, 0, 0, 2, 2, 0, 0], 4), [1, 1, 0, 0]);
+  eq([0, 1, 2].map(LP.cycleStep), [1, 2, 0]);
+  const l = { steps: 16, rows: [{ pattern: LP.emptyPattern(16) }] }; LP.setSteps(l, 32); eq([l.steps, l.rows[0].pattern.length], [32, 32]);
+});
+test('drum sounds: in range, audible, the right kind', () => {
+  for (const d of Gen.DRUMS) for (let seed = 1; seed <= 10; seed++) {
+    const p = Gen.generate(d.id, seed);
+    for (const k of P.PARAMS) if (p[k.key] != null) ok(p[k.key] >= k.min && p[k.key] <= k.max, `${d.id} ${k.key}`);
+    ok(pk(renderSfx(p)) > 0.05, `${d.id}/${seed} audible`);
+  }
+  eq(Gen.generate('kick', 1).wave, 'sine'); eq(Gen.generate('hat', 1).wave, 'noise'); ok(Gen.generate('hat', 1).highpass > 4000);
+  eq(Gen.labelOf('hat'), 'Hi-hat');
+});
+test('templates make full loops; loop sounds render seamlessly with loop points in the WAV', () => {
+  for (const t of LP.TEMPLATES) {
+    const L = LP.fromTemplate(t.id, 3, Gen.labelOf);
+    eq([L.bpm, L.steps, L.rows.length > 2], [t.bpm, t.steps, true]);
+    ok(L.rows.every(r => r.pattern.length === t.steps && r.pattern.some(Boolean)), t.id + ' patterns');
+  }
+  const s = M.newLoop(LP.fromTemplate('chip', 2, Gen.labelOf), { name: 'Battle beat' });
+  ok(M.isLoop(s) && !M.isPlain(s));
+  const n = Math.round(M.durationSec(s) * 44100);
+  const r = M.renderSound(s);
+  eq(r.channels[0].length, n); ok(pk(r.channels[0]) > 0.1 && pk(r.channels[0]) <= 0.99 + 1e-6);
+  const w = parseWAV(M.soundToWav(s).buffer);
+  eq([w.channels[0].length, w.loop && w.loop.start, w.loop && w.loop.end], [n, 0, n], 'smpl loop chunk covers the whole file');
+});
+test('loop .json round trip (with a sample row and effects); storage normalisation; clone is deep', () => {
+  const L = LP.fromTemplate('four', 5, Gen.labelOf);
+  L.rows.push(LP.newRow(clickSrc(500, 44100), { name: 'Clap take', steps: 16, pattern: LP.fitPattern([0, 0, 0, 0, 2], 16) }));
+  const s = M.newLoop(L, { name: 'Disco' });
+  s.fx = FX.cleanFx({ reverb: { on: true, size: 0.4, mix: 0.3 } });
+  const d = M.toAssetData(s);
+  ok(d.audio && d.loop && d.loopPoints.endSample === Math.round(M.durationSec(s) * 44100) && d.loopPoints.bpm === 124, 'asset');
+  const back = M.fromSfxAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'sfx', name: 'Disco', data: d })));
+  eq([back.kind, back.loop.rows.length, back.loop.rows[4].src.kind, back.loop.rows[4].pattern[4], back.fx.reverb.on], ['loop', 5, 'sample', 2, true]);
+  eq(M.renderSound(back).channels[0].length, M.renderSound(s).channels[0].length);
+  const n = M.normalizeSound(JSON.parse(JSON.stringify({ ...s, loop: { ...s.loop, bpm: 999, rows: [...s.loop.rows.slice(0, 4), { name: 'bad', src: null }] } })));
+  eq([n.loop.bpm, n.loop.rows.length], [LP.BPM_MAX, 4]);
+  const c = M.cloneSound(s); c.loop.rows[0].pattern[0] = 0; c.loop.rows[0].src.params.freq = 99;
+  ok(s.loop.rows[0].pattern[0] !== 0 || L.rows[0].pattern[0] === 0); ok(s.loop.rows[0].src.params.freq !== 99, 'deep');
 });
 
 /* ---------- offline list ---------- */

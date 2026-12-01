@@ -1,5 +1,25 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 12 – 1 Dec 2026 (v0.12.0) – Sound Lab Phase 3 (simple loops) – Sound Lab complete
+**Done**
+- **Drums** (`generate.js` `DRUMS`): seeded kick, snare, hi-hat, clap (uses the new repeat + tremolo), tom, bass recipes, offered in the loop editor.
+- **Loop core** (`js/loop.js`, pure): 8/16/32 sixteenth-note steps, 60–200 BPM, swing (every second step up to 60 % of a step later), per row: copied synth/sample source, pitch (synth pitch settings shifted / sample pitch edit), volume, mute, pattern of 0/1/2 (hit / accent, ~4.4 dB louder). `renderLoop` renders exactly one loop and wraps every tail round to the start; effects run on one pass with their whole tail folded round (= steady state for linear echo/reverb; drive is memoryless). Caught by a unit test while building: a first version processed two copies of the loop and counted echo tails twice. Templates: Chiptune beat, Four on the floor, Adventure march, Calm pulse (fresh sounds from a seed).
+- **Model**: `kind: 'loop'` sounds (`newLoop`, render, duration = pattern length, storage normalisation, deep clone, `.json` round trip with sample rows as WAV, `loopPoints`, audio always included), loop WAVs carry a `smpl` loop chunk covering the whole file. `cleanSource`/`sourceToJson`/`sourceFromJson` shared by layers and loop rows.
+- **Loop editor** (`js/loopeditor.js`): play/stop (loops seamlessly via `AudioBufferSourceNode.loop`; edits re-render and carry on from the same moment), playhead on the grid (follows swing), tempo field with −/+ 5, steps 8/16/32 (patterns repeat to fill), swing; grid with sticky row names (scrolls inside its card on phones), beat grouping, tap cycles off → hit → accent → off and lets you hear the row; row sheet (hear it, 🎲 new sound, 🧬 mutate, change to a drum / effect / one of your sounds, pitch, volume, mute, rename, clear, remove); add row (up to 8: drums, sound effects, your sounds; loops excluded); effects card; menu (clear all, new sounds for every row). Undo/redo + autosave. Fixed while testing: grid cells cycled from the value they were drawn with, so a second tap never reached "accent".
+- **Home**: the ＋ tile is now "New" (sound effect, empty loop, or one of the 4 patterns), shown even when the library is empty; 🥁 loop cards and a Loops filter. Loops can't be used as layers or for variation sets (hidden).
+- Tests: unit 39/39 (step times + swing, exact length, accents, mute, seamless wrap, echo steady state across the loop point, row pitch, pattern fitting, drums, templates, smpl loop points, `.json` round trip, normalisation, deep clone); new `e2e-phase3.cjs` 12/12 (templates, looping playback + playhead, step cycling + undo, tempo/steps/swing, rows, reverb keeps length, loop-point WAV + JSON, Audio Lab import, empty loop from your sounds, import the loop JSON, filter, reload, phone). Phase 1/2 suites (14 + 12) and other tools still pass.
+
+**Stubs / known limits (be honest)**
+- Loops are one pattern (no song mode / pattern chaining); Audio Lab is the place to arrange longer music.
+- Audio Lab receives the loop as audio (seamless) but not its BPM or loop points yet (Audio Lab's import ignores `loopPoints`).
+- Very long sounds in a loop overlap themselves when they wrap (by design, like a real loop).
+- Not yet tested on a real phone (sticky row names, tapping small steps, audio unlock on iPhone).
+
+**Next (ideas, not promised)**
+- Teach Audio Lab's import to read `loopPoints` (BPM + loop region) from Sound Lab loops.
+- Pattern chaining (A/B variations), per-step pitch for simple bass lines.
+- Move the shared bits Sound Lab borrows (`ui.js`, `history.js`, base CSS from the Tileset Creator; `zip.js`, `wav.js`, the recorder worklet from Audio Lab) into `shared/`.
+
 ## Session 11 – 1 Dec 2026 (v0.11.0) – Sound Lab Phase 2 (richer sounds)
 **Done**
 - **Effects** (`js/fx.js`, pure DSP, so playback = export): drive (tanh soft clip), echo (feedback delay; tail until -60 dB, capped at 4 s), reverb (4 combs + 2 all-passes per side, different lengths L/R → stereo; tail grows with size), safety limiter (peak ≤ 0.99) for mixes, `mixLayers` (offsets, gains, mono + stereo → stereo).

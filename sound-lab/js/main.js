@@ -2,6 +2,7 @@
 import { h, toast, closeAllSheets } from '../../tileset-creator/js/ui.js';
 import { renderHome } from './home.js';
 import { openEditor } from './editor.js';
+import { openLoopEditor } from './loopeditor.js';
 import { loadSound, saveSound, listSounds, requestPersistence } from './storage.js';
 import { fromSampleAsset, HANDOFF_FROM_AUDIO } from './model.js';
 import { labelOf } from './generate.js';
@@ -11,8 +12,7 @@ const root = document.getElementById('app');
 let editor = null, names = [];
 
 /** "Pickup 3": the next free number for a category. */
-function nameFor(cat) {
-  const label = labelOf(cat);
+function nameFor(cat, label = labelOf(cat)) {
   let n = 1;
   while (names.includes(`${label} ${n}`)) n++;
   names.push(`${label} ${n}`);
@@ -34,9 +34,9 @@ async function openSound(id, { playFirst = false } = {}) {
   settings.set('lastSoundId', id);
   if (editor) editor.destroy();
   document.body.classList.add('in-editor');
-  editor = openEditor(root, s, { onHome: goHome, settings, nameFor });
+  editor = s.kind === 'loop' ? openLoopEditor(root, s, { onHome: goHome, settings }) : openEditor(root, s, { onHome: goHome, settings, nameFor });
   window.slEditor = editor; // for debugging and the e2e test
-  if (playFirst && settings.get('autoplay', true)) { try { editor.play(); } catch (e) { /* audio not allowed yet */ } }
+  if (playFirst && s.kind !== 'loop' && settings.get('autoplay', true)) { try { editor.play(); } catch (e) { /* audio not allowed yet */ } }
 }
 
 /** Pick up a sound Audio Lab left for us ("Send to Sound Lab"). */

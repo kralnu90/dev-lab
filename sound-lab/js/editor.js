@@ -211,7 +211,7 @@ export function openEditor(root, s, { onHome, settings, nameFor }) {
     const add = (src, label) => { const b = snapshot(); s.layers.push(layerFrom(src)); settings.set('open-layers', true); sh.close(); buildControls(); commit(label, b, { playIt: true }); };
     sh.body.append(h('h3', {}, 'Make a new one'),
       h('div', { class: 'gen-grid' }, ...CATEGORIES.map(c => h('button', { class: 'gen', onclick: () => add({ kind: 'synth', name: c.label, params: generate(c.id, (Date.now() ^ (Math.random() * 1e9)) >>> 0), category: c.id }, 'Add ' + c.label.toLowerCase()) }, h('span', { class: 'gi' }, c.icon), h('span', { class: 'gl' }, c.label)))));
-    const others = (await listSounds()).filter(m => m.id !== s.id);
+    const others = (await listSounds()).filter(m => m.id !== s.id && m.kind !== 'loop'); // loops can't be layers
     if (others.length) {
       sh.body.append(h('h3', {}, 'From your sounds'), h('div', { class: 'pick-list' }, ...others.map(m => h('button', { class: 'pick-item', onclick: async () => { const o = await loadSound(m.id); if (o) add(o, 'Add layer'); } }, `${m.kind === 'sample' ? '🎙️' : '🎛️'} ${m.name}`, h('small', {}, ` ${m.duration.toFixed(2)} s`)))),
         h('p', { class: 'hint' }, 'A copy of its sound is used (its own layers and effects are not included), so changing it later won\'t change this.'));
