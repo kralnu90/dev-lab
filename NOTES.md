@@ -12,6 +12,8 @@
 
 - **v0.19.1**: first signed release v0.19.0 published (cert SHA-256 69:8A:FC:AB…5A:5B). Its manifest had AD_ID / ADSERVICES_* / install-referrer permissions merged in from Google libraries (social login); removed with `tools:node="remove"` in `AndroidManifest.xml`.
 
+- **v0.19.2**: Kris's Pixel 10 (Android 17) showed the launcher unstyled with every panel open and no tiles, so lab.css and lab.js didn't load. It **could not be reproduced**: Android 14/15/16 emulators pass with debug and release builds (`.github/workflows/android-smoke-test.yml`, which checks the WebView over DevTools). GitHub has no Android 17 image yet. Kralnu Pixel Labs works on the same phone, so v0.19.2 matches its setup: Capacitor's default `resolveServiceWorkerRequests`, and `crossorigin` on the launcher's stylesheet and script (Pixel Labs' Vite output uses CORS-mode loads). Added an on-screen diagnostic box (index.html) listing failed files when styles or lab.js are missing. **Unconfirmed fix: needs a check on the phone.**
+
 **Known limits**
 - Not yet run on a real phone or emulator (no Android SDK in the build container): first install needs a manual check of exports/share, microphone recording and Drive sign-in. Drive sign-in in the lab app also needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1.
 - Very large exports (long videos) go through the bridge as base64, so they can be slow or run out of memory.

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 36, 37]
+        api: [35, 36]
         build: [release]
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +57,6 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          channel: ${{ matrix.api >= 37 && 'canary' || 'stable' }}
           arch: x86_64
           target: google_apis
           disable-animations: true

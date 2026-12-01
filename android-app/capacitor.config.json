@@ -3,10 +3,11 @@
   "appName": "Kralnu Dev Lab",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#12131a",
-    "resolveServiceWorkerRequests": false
+    "backgroundColor": "#12131a"
   },
   "plugins": {
-    "SplashScreen": { "launchShowDuration": 0 }
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
   }
 }

@@ -8,7 +8,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="shared/lab.css">
+<script>window.__kdlLoadErrors=[];addEventListener('error',function(e){var t=e.target;if(t&&(t.src||t.href))window.__kdlLoadErrors.push(t.src||t.href);},true);</script>
+<link rel="stylesheet" crossorigin href="shared/lab.css">
 </head>
 <body>
 <header class="topbar">
@@ -59,6 +60,7 @@
 <div class="overlay hidden" id="newsPanel">
   <div class="sheet">
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>What's New</h2></div>
+    <p><strong>v0.19.2</strong> – Android app: fix for the menu showing every panel at once with no styling on some phones (seen on a Pixel 10 with Android 17). If the lab ever can't load its files it now says so on screen instead of showing a broken page.</p>
     <p><strong>v0.19.1</strong> – Android app: removed advertising and install-tracking permissions that a Google sign-in library added. The lab has no ads and never tracks you.</p>
     <p><strong>v0.19.0</strong> – <strong>The lab is now an Android app.</strong> Download the APK from the dev-lab Releases page on GitHub and install it: every tool is inside, so it works offline from the first launch. In the app, saving or exporting a file opens Android's share sheet (Save to Files, Drive and more), and Update takes you to the newest APK.</p>
     <p><strong>v0.18.0</strong> – <strong>Studio Art is complete</strong> (part 3 of 3). Bring a Pixel Art sprite or a Tileset Creator level in as a layer with crisp pixels. Send a painting to Pixel Art as pixel art, and use your paintings as Storyboard backgrounds and stickers. Export a layered PSD for Photoshop, Krita, GIMP or Photopea. Watch a timelapse of your painting and save it as a video. Sketch lots of ideas on a thumbnail sheet and paint your favourite big, with composition guides and greyscale and squint checks.</p>
@@ -101,7 +103,7 @@
 
 <div class="version" id="versionTag"></div>
 
-<script src="shared/lab.js"></script>
+<script crossorigin src="shared/lab.js"></script>
 <script>
 (function () {
   const $ = id => document.getElementById(id);
@@ -170,6 +172,24 @@
     o.querySelector('button').onclick = () => o.remove(); document.body.appendChild(o);
   }
 })();
+</script>
+<script>
+// If the lab's own files didn't load (styles or scripts), say so on screen instead of showing a broken page.
+addEventListener('load', function () {
+  setTimeout(function () {
+    var styled = getComputedStyle(document.getElementById('settingsPanel')).display === 'none';
+    if (styled && window.KDL) return;
+    var res = (performance.getEntriesByType ? performance.getEntriesByType('resource') : []).map(function (e) {
+      return e.name.replace(location.origin, '') + '  status ' + (e.responseStatus === undefined ? '?' : e.responseStatus) + '  ' + Math.round(e.duration) + ' ms';
+    });
+    var box = document.createElement('pre');
+    box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;max-height:60vh;overflow:auto;background:#3a0d14;color:#fff;border:2px solid #ff5c7a;border-radius:10px;font:12px/1.4 monospace;padding:10px;z-index:99999;white-space:pre-wrap;margin:0';
+    box.textContent = 'Kralnu Dev Lab could not load some of its files.\nPlease take a screenshot of this box and send it to hello@kralnugames.com.\n\n' +
+      'page: ' + location.href + '\nstyles loaded: ' + styled + '\nlab script: ' + typeof window.KDL + '\napp bridge: ' + typeof window.Capacitor +
+      '\nfailed: ' + (window.__kdlLoadErrors.join(', ') || 'none reported') + '\nfiles:\n  ' + (res.join('\n  ') || 'none') + '\n\n' + navigator.userAgent;
+    document.body.appendChild(box);
+  }, 1500);
+});
 </script>
 </body>
 </html>
