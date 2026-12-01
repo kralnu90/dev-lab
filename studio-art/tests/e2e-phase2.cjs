@@ -198,7 +198,7 @@ const SHOTS = process.env.SHOTS;
   await step('symmetry mirrors brush strokes left–right', async () => {
     await clearLayer();
     await page.locator('.proj-btn').click();
-    await sheetEl().locator('.menu-item', { hasText: 'Symmetry' }).click();
+    await sheetEl().locator('.menu-item', { hasText: 'Guides and checks' }).click();
     await sheetEl().locator('.seg button', { hasText: 'Left–right' }).click();
     await closeSheets();
     await brush('Ink pen');
@@ -319,6 +319,7 @@ const SHOTS = process.env.SHOTS;
     const b64 = await E(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const g = c.getContext('2d'); g.fillStyle = '#ff8800'; g.fillRect(0, 0, 200, 100); return c.toDataURL().split(',')[1]; });
     const f = path.join(OUT, 'ref.png'); fs.writeFileSync(f, Buffer.from(b64, 'base64'));
     await page.locator('.proj-btn').click();
+    await sheetEl().locator('.menu-item', { hasText: 'Add a picture' }).click();
     const chooser = page.waitForEvent('filechooser');
     await sheetEl().locator('.menu-item', { hasText: 'Reference picture' }).click();
     await (await chooser).setFiles(f);

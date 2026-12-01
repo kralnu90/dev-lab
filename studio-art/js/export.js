@@ -2,6 +2,7 @@
 import { h, sheet, toggle, row, toast, downloadBlob, segmented } from '../../tileset-creator/js/ui.js';
 import { makeZip } from '../../audio-lab/js/util/zip.js';
 import { toAssetData, fromAsset, fileBase, FILE_EXT } from './model.js';
+import { psdBlob, openSendToPixelArt } from './lab-io.js';
 
 export const canvasToBlob = (c, type = 'image/png', q) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Could not make the picture'))), type, q));
 const blobToDataURL = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
@@ -41,6 +42,10 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
   });
   const zipBtn = h('button', { class: 'btn ghost' }, '📚 Layers as PNGs');
   zipBtn.onclick = () => busy(zipBtn, async () => { downloadBlob(await zipLayers(painter, doc), `${fileBase(doc.name)}-layers.zip`); toast('Every layer saved', { type: 'ok' }); });
+  const psdBtn = h('button', { class: 'btn ghost' }, '🗂️ PSD (layers)');
+  psdBtn.onclick = () => busy(psdBtn, async () => { downloadBlob(await psdBlob(painter, doc), `${fileBase(doc.name)}.psd`); toast('PSD saved: Photoshop, Krita, GIMP and Photopea open it with every layer', { type: 'ok', ms: 4500 }); });
+  const pxBtn = h('button', { class: 'btn ghost' }, '🎨 Send to Pixel Art');
+  pxBtn.onclick = async () => { await onFlush?.(); s.close(); openSendToPixelArt(painter, doc, settings); };
   const fileBtn = h('button', { class: 'btn ghost' }, '💾 Studio Art file');
   fileBtn.onclick = () => busy(fileBtn, async () => { const f = await paintingFile(doc); downloadBlob(f.blob, f.name); toast('Saved: open it with Home → Import', { type: 'ok' }); });
   s.body.append(
@@ -49,8 +54,8 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
     row('Size', segmented([{ value: 0.25, label: '¼' }, { value: 0.5, label: '½' }, { value: 1, label: 'Full' }, { value: 2, label: '2×' }], scale, v => { scale = v; settings.set('exportScale', v); updateHint(); }, 'Size')),
     row('Include the paper', toggle(paper, v => { paper = v; settings.set('exportPaper', v); }), 'Off: a PNG with a see-through background'),
     sizeHint,
-    h('div', { class: 'export-grid' }, zipBtn, fileBtn),
-    h('p', { class: 'hint' }, 'The Studio Art file keeps every layer editable: open it with Home → Import on any device.'));
+    h('div', { class: 'export-grid' }, psdBtn, zipBtn, pxBtn, fileBtn),
+    h('p', { class: 'hint' }, 'PSD keeps the layers, their opacity and blend modes for other art programs. The Studio Art file keeps everything editable here: open it with Home → Import on any device. Storyboard can use your paintings directly (Add a picture → 🖌️ Painting).'));
   updateHint();
   return s;
 }

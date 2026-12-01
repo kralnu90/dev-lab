@@ -1,10 +1,13 @@
 // The painting screen: the canvas view (zoom, pan, pinch, turn, flip), tools (brush, eraser, select, fill &
 // shapes, eyedropper), the options bar, size and opacity sliders, colour, layers, undo/redo and autosave.
-import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, pickFiles, segmented } from '../../tileset-creator/js/ui.js';
+import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, pickFiles, segmented, row, toggle } from '../../tileset-creator/js/ui.js';
 import { History } from '../../tileset-creator/js/history.js';
 import { savePainting, deletePainting } from './storage.js';
 import { BRUSHES, brushById, brushWith, SIZE_MIN, SIZE_MAX, PAPERS, SYMMETRY, fitView, zoomAt, toPainting, toScreen, gestureView, rotateAt, flipAt,
-  addRecent, newLayer, maxLayersFor, snapShape, shapePoints, transformCorners } from './model.js';
+  addRecent, newLayer, newPainting, maxLayersFor, snapShape, shapePoints, transformCorners } from './model.js';
+import { GUIDES, guideLines, thumbFrames } from './formats.js';
+import { pickFromLab, placement } from './lab-io.js';
+import { TimelapseRecorder, openTimelapse } from './timelapse.js';
 import { Painter } from './painter.js';
 import { openColor } from './color.js';
 import { layersPanel } from './layers.js';
@@ -19,10 +22,12 @@ const SHAPE_MODES = [
 ];
 let clipboard = null; // { canvas, box } – shared between paintings while the app is open
 
-export async function openEditor(root, doc, { onHome, settings }) {
+export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   const painter = new Painter(doc);
   await painter.load(decode);
   const hist = new History(80);
+  const rec = new TimelapseRecorder(painter, doc, settings);
+  let grey = false, squint = false, guide = settings.get('guide', 'off');
   let destroyed = false, saveTimer = 0, saving = Promise.resolve(), dirty = false;
   let tool = settings.get('tool', 'brush');               // brush | eraser | select | shape | pick
   if (tool === 'fill') tool = 'shape';                    // part 1's bucket now lives under Fill & shapes
@@ -42,7 +47,8 @@ export async function openEditor(root, doc, { onHome, settings }) {
   const rotPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Straighten the view', title: 'Straighten' }, '');
   const flipPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Unflip the view', title: 'The view is mirrored: tap to unflip' }, '⇋ Flipped');
   const symPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Symmetry settings', title: 'Symmetry' }, '');
-  host.append(h('div', { class: 'map-hud art-hud' }, zoomPill, rotPill, flipPill, symPill));
+  const checkPill = h('button', { class: 'zoom-pill art-zoom hidden', 'aria-label': 'Turn the check off', title: 'Back to full colour' }, '');
+  host.append(h('div', { class: 'map-hud art-hud' }, zoomPill, rotPill, flipPill, symPill, checkPill));
   const saveState = h('span', { class: 'save-state', 'aria-live': 'polite' });
   const undoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Undo', title: 'Undo (Ctrl+Z)', disabled: true }, '↶');
   const redoBtn = h('button', { class: 'icon-btn', 'aria-label': 'Redo', title: 'Redo (Ctrl+Shift+Z)', disabled: true }, '↷');
@@ -214,6 +220,21 @@ export async function openEditor(root, doc, { onHome, settings }) {
     g.imageSmoothingEnabled = v.zoom < 2; g.imageSmoothingQuality = 'high';
     g.drawImage(painter.comp, 0, 0);
     const px = 1 / v.zoom; // one screen pixel in painting units
+    // Thumbnail sheet boxes and composition guides (only on screen: never in the painting or exports).
+    if (doc.thumbs) {
+      g.save(); g.lineWidth = 1.5 * px; g.font = `bold ${Math.round(14 * px * 10) / 10}px system-ui, sans-serif`; g.textBaseline = 'top';
+      for (const b of thumbFrames(doc.w, doc.h, doc.thumbs.cols, doc.thumbs.rows)) {
+        g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeRect(b.x - px, b.y - px, b.w + 2 * px, b.h + 2 * px);
+        g.strokeStyle = 'rgba(40,40,60,.75)'; g.strokeRect(b.x, b.y, b.w, b.h);
+        g.fillStyle = 'rgba(124,92,255,.9)'; g.fillText(String(b.n), b.x + 5 * px, b.y + 4 * px);
+      }
+      g.restore();
+    }
+    if (guide !== 'off') {
+      g.save(); g.lineWidth = px; g.setLineDash([8 * px, 5 * px]); g.strokeStyle = 'rgba(255,160,40,.9)'; g.beginPath();
+      for (const l of guideLines(guide, doc.w, doc.h)) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+      g.stroke(); g.restore();
+    }
     // Symmetry guides.
     if (painter.symmetry !== 'off' && (tool === 'brush' || tool === 'eraser' || tool === 'shape')) {
       g.save(); g.setLineDash([6 * px, 6 * px]); g.lineWidth = px; g.strokeStyle = 'rgba(124,92,255,.8)'; g.beginPath();
@@ -251,7 +272,14 @@ export async function openEditor(root, doc, { onHome, settings }) {
     rotPill.classList.toggle('hidden', !deg); rotPill.textContent = `⟳ ${deg}°`;
     flipPill.classList.toggle('hidden', !v.flip);
     symPill.classList.toggle('hidden', painter.symmetry === 'off'); symPill.textContent = '🪞 ' + SYMMETRY.find(s => s.id === painter.symmetry).label;
+    checkPill.classList.toggle('hidden', !grey && !squint); checkPill.textContent = [grey && '◐ Greyscale', squint && '◌ Squint'].filter(Boolean).join(' · ');
   }
+  function setChecks(gr, sq) {
+    grey = gr; squint = sq;
+    view.style.filter = [grey && 'grayscale(1)', squint && 'blur(4px)'].filter(Boolean).join(' ');
+    requestRender();
+  }
+  checkPill.onclick = () => setChecks(false, false);
   // Marching ants move while something is selected.
   const antsTimer = setInterval(() => { if (painter.sel && !painter.floating && !document.hidden) { ants = (ants + 1) % 10; requestRender(); } }, 120);
   /** The rotate handle: a little above the middle of the top edge (in painting units). */
@@ -538,7 +566,7 @@ export async function openEditor(root, doc, { onHome, settings }) {
     painter.rebuild(); afterChange();
   }
   function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); panel.update(); touch(); }
-  function afterChange() { panel.update(); requestRender(); touch(); }
+  function afterChange() { panel.update(); requestRender(); touch(); rec.changed(); }
 
   /* ---------- saving ---------- */
   function touch() {
@@ -563,7 +591,7 @@ export async function openEditor(root, doc, { onHome, settings }) {
     });
     return saving;
   }
-  const flush = () => { finishFloating(); return save(); };
+  const flush = () => { finishFloating(); rec.flush(); return save(); };
 
   /* ---------- menus ---------- */
   let refPanel = null;
@@ -576,19 +604,89 @@ export async function openEditor(root, doc, { onHome, settings }) {
     menuSheet(doc.name, [
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename painting', value: doc.name }); if (n) { doc.name = n.slice(0, 60); nameEl.textContent = doc.name; touch(); } } },
       { icon: '🎚️', label: 'Adjust colours', hint: 'Hue, strength, brightness, contrast of this layer', action: () => openAdjust(painter, { onApply: en => pixel(en) }) },
-      { icon: '🪞', label: 'Symmetry', hint: SYMMETRY.find(s => s.id === painter.symmetry).label, action: chooseSymmetry },
-      { icon: '🖼️', label: doc.ref ? 'Change the reference picture' : 'Reference picture', hint: 'A picture beside your painting to look at and pick colours from', action: pickReference },
-      { icon: '📥', label: 'Add a picture as a new layer', hint: 'A photo or sketch to paint over', action: importPicture },
-      { icon: '⇋', label: v.flip ? 'Unflip the view' : 'Flip the view', hint: 'Mirror what you see to spot mistakes (the painting is not changed)', action: () => { v = flipAt(v, vw / 2, vh / 2); requestRender(); } },
+      { icon: '📥', label: 'Add a picture', hint: 'A file, a Pixel Art sprite, a level, or a reference to look at', action: addMenu },
+      { icon: '📐', label: 'Guides and checks', hint: 'Symmetry, thirds, greyscale, squint, flip the view', action: openChecks },
+      { icon: '🔲', label: 'Thumbnail sheet', hint: doc.thumbs ? `${doc.thumbs.cols} × ${doc.thumbs.rows} boxes` : 'Lots of small boxes for quick ideas', action: openThumbs },
+      { icon: '🎞️', label: 'Timelapse', hint: rec.on ? 'Watch this painting being made, save it as a video' : 'Recording is off', action: () => { openTimelapse(rec, settings); } },
       { icon: '📄', label: 'Paper', hint: doc.paper ? doc.paper : 'See-through', action: choosePaper },
-      { icon: '🔍', label: 'Fit to screen', action: fit },
       { icon: '❓', label: 'How to use', action: openHowTo },
       { separator: true },
       { icon: '🗑️', label: 'Delete this painting', danger: true, action: async () => {
-        if (!(await confirmSheet({ title: `Delete "${doc.name}"?`, message: 'It is removed from this device with all its layers. This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
-        clearTimeout(saveTimer); dirty = false; await saving; await deletePainting(doc.id); onHome();
+        if (!(await confirmSheet({ title: `Delete "${doc.name}"?`, message: 'It is removed from this device with all its layers and its timelapse. This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
+        clearTimeout(saveTimer); dirty = false; rec.destroy(); await saving; await rec.busy; await deletePainting(doc.id); onHome();
       } },
     ]);
+  }
+  function addMenu() {
+    menuSheet('Add a picture', [
+      { icon: '📂', label: 'From a file', hint: 'A photo or sketch on a new layer, to paint over', action: importPicture },
+      { icon: '🎨', label: 'From the lab', hint: 'A Pixel Art sprite or a Tileset Creator level on a new layer', action: addFromLab },
+      { icon: '🖼️', label: doc.ref ? 'Change the reference picture' : 'Reference picture', hint: 'Floats beside your painting to look at and pick colours from; never exported', action: pickReference },
+    ]);
+  }
+  function openChecks() {
+    const s = sheet({ title: 'Guides and checks' });
+    s.body.append(
+      h('h3', {}, 'Guides'),
+      row('Symmetry', segmented(SYMMETRY.map(x => ({ value: x.id, label: x.label })), painter.symmetry, val => { painter.symmetry = val; settings.set('symmetry', val); requestRender(); }, 'Symmetry'), 'Mirror what you paint'),
+      row('Composition', segmented(GUIDES.map(x => ({ value: x.id, label: x.label })), guide, val => { guide = val; settings.set('guide', val); requestRender(); }, 'Composition guide'), 'Lines to place the important parts on'),
+      h('h3', {}, 'Checks'),
+      h('p', { class: 'hint' }, 'These only change what you see, never the painting.'),
+      row('Greyscale', toggle(grey, val => setChecks(val, squint)), 'Are the lights and darks clear without colour?'),
+      row('Squint', toggle(squint, val => setChecks(grey, val)), 'Blurs the view: do the big shapes still read?'),
+      row('Flip the view', toggle(v.flip, () => { v = flipAt(v, vw / 2, vh / 2); requestRender(); }), 'Fresh eyes: mistakes jump out when mirrored'));
+  }
+  function openThumbs() {
+    const s = sheet({ title: 'Thumbnail sheet' });
+    const layouts = [{ value: '2x2', label: '2 × 2' }, { value: '3x2', label: '3 × 2' }, { value: '3x3', label: '3 × 3' }, { value: '4x3', label: '4 × 3' }, { value: '4x4', label: '4 × 4' }];
+    let pick = doc.thumbs ? `${doc.thumbs.cols}x${doc.thumbs.rows}` : '3x2';
+    if (!layouts.some(l => l.value === pick)) pick = '3x2';
+    const make = h('button', { class: 'btn wide' }, doc.thumbs ? '🔲 Change the boxes' : '🔲 Make the boxes');
+    make.onclick = () => { const [c, r] = pick.split('x').map(Number); setThumbs({ cols: c, rows: r }); s.close(); toast('Paint stays inside the boxes: tap the painting to paint anywhere again', { ms: 4000 }); };
+    s.body.append(
+      h('p', {}, 'Small, quick sketches to try lots of ideas before painting one big. The boxes have your painting\'s shape; painting stays inside them.'),
+      row('Boxes', segmented(layouts, pick, val => { pick = val; }, 'Boxes')), make);
+    if (doc.thumbs) {
+      const n = doc.thumbs.cols * doc.thumbs.rows;
+      s.body.append(
+        h('h3', {}, 'Paint one big'),
+        h('p', { class: 'hint' }, 'Starts a new painting with that thumbnail filling it (faded, on its own layer) and a fresh layer on top.'),
+        h('div', { class: 'thumb-nums' }, ...Array.from({ length: n }, (_, i) => h('button', { class: 'btn ghost', 'aria-label': `Paint thumbnail ${i + 1} big`, onclick: () => { s.close(); thumbToPainting(i); } }, String(i + 1)))),
+        h('button', { class: 'btn ghost', onclick: () => { setThumbs(null); s.close(); } }, 'Remove the boxes'));
+    }
+  }
+  function setThumbs(t) {
+    const old = doc.thumbs || null;
+    const apply = x => { doc.thumbs = x; if (x) setSelection(thumbFrames(doc.w, doc.h, x.cols, x.rows).map(b => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }])); else deselect(); afterChange(); };
+    apply(t);
+    hist.push({ label: t ? 'Thumbnail boxes' : 'Remove the boxes', undo: () => apply(old), redo: () => apply(t) });
+  }
+  async function thumbToPainting(i) {
+    const b = thumbFrames(doc.w, doc.h, doc.thumbs.cols, doc.thumbs.rows)[i];
+    if (!b) return;
+    await flush();
+    const p = newPainting({ name: `${doc.name} – idea ${i + 1}`.slice(0, 60), w: doc.w, h: doc.h, paper: doc.paper });
+    const c = document.createElement('canvas'); c.width = doc.w; c.height = doc.h;
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    g.drawImage(painter.flatten(1, { paper: false }), b.x, b.y, b.w, b.h, 0, 0, doc.w, doc.h);
+    const thumb = newLayer(`Thumbnail ${i + 1}`, { opacity: 0.5, data: await canvasToBlob(c) });
+    p.layers.unshift(thumb);
+    await savePainting(p, null);
+    if (onOpen) onOpen(p.id); else toast('New painting made: find it on the home screen', { type: 'ok' });
+  }
+  async function addFromLab() {
+    const r = await pickFromLab({ settings });
+    if (!r) return;
+    if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for another layer: merge or delete one first', { type: 'warn' }); return; }
+    const l = newLayer(r.name.slice(0, 40) || 'Picture');
+    const at = placement(r.img.width, r.img.height, doc.w, doc.h, r.kind);
+    const c = painter.canvasOf(l.id), g = c.getContext('2d');
+    g.imageSmoothingEnabled = at.k < 1; g.imageSmoothingQuality = 'high';
+    g.drawImage(r.img, at.x, at.y, at.w, at.h);
+    painter.dirtyLayers.add(l.id);
+    const i = doc.layers.findIndex(x => x.id === doc.active) + 1;
+    structural(r.kind === 'level' ? 'Add level' : 'Add sprite', () => { doc.layers.splice(i, 0, l); doc.active = l.id; });
+    toast(at.k >= 1 ? `Added at ${at.k}× with crisp pixels: Select → Transform to move it` : 'Added on its own layer', { ms: 4000 });
   }
   function chooseSymmetry() {
     const s = sheet({ title: 'Symmetry' });
@@ -676,8 +774,9 @@ export async function openEditor(root, doc, { onHome, settings }) {
   return {
     doc, painter, history: hist, settings,
     get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; }, get clipboard() { return clipboard; },
-    setTool, setColor, save: flush, fit, finishFloating, deselect,
+    setTool, setColor, save: flush, fit, finishFloating, deselect, timelapse: rec, setChecks, get checks() { return { grey, squint, guide }; },
     destroy() {
+      rec.destroy();
       destroyed = true; ro.disconnect(); mq.removeEventListener('change', onWide); clearInterval(antsTimer);
       document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush);

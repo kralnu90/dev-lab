@@ -14,6 +14,7 @@ async function goHome() {
   await renderHome(root, { open: openById, settings });
 }
 
+window.saOpen = id => openById(id); // for the e2e tests
 async function openById(id) {
   closeAllSheets();
   let b;
@@ -24,7 +25,7 @@ async function openById(id) {
   if (editor) editor.destroy();
   document.body.classList.add('in-editor');
   root.replaceChildren(h('p', { class: 'hint center loading' }, 'Opening…'));
-  try { editor = await openEditor(root, b, { onHome: goHome, settings }); }
+  try { editor = await openEditor(root, b, { onHome: goHome, onOpen: openById, settings }); }
   catch (e) { console.error(e); toast('Could not open that painting: ' + (e.message || e), { type: 'error', ms: 7000 }); return goHome(); }
   window.saEditor = editor; // for debugging and the e2e test
 }

@@ -2,9 +2,11 @@ import './styles.css';
 import { App as CapApp } from '@capacitor/app';
 import { renderHome } from './ui/home';
 import { openEditor, EditorScreen } from './ui/editorScreen';
-import { closeTopPanel, h, toast } from './ui/dom';
+import { closeTopPanel, h, toast, confirmDialog } from './ui/dom';
 import { markSvg } from './brand/mark';
-import { loadProject, requestPersistence } from './app/storage';
+import { loadProject, requestPersistence, saveProject, newId, ProjectMeta } from './app/storage';
+import { takeHandoff, HANDOFF_KEY } from './app/handoff';
+import { makeThumb } from './ui/editorScreen';
 import { saveSettings } from './app/settings';
 import { checkForUpdate } from './app/update';
 import { isNative } from './app/platform';
@@ -32,6 +34,27 @@ async function openProject(id: string) {
   editor = openEditor(root, rec.meta, rec.sprite, goHome, openProject);
 }
 
+/** A picture sent from another lab tool (Studio Art): offer to open it as a new sprite. */
+let askingHandoff = false;
+async function checkHandoff() {
+  if (askingHandoff || isNative()) return;
+  const got = takeHandoff();
+  if (!got) return;
+  askingHandoff = true;
+  try {
+    const { sprite } = got;
+    const ok = await confirmDialog('Open the picture?', `${got.from} sent "${got.name}" (${sprite.width} × ${sprite.height}, ${sprite.palette.length} colours). Open it as a new sprite?`, 'Open it');
+    if (!ok) { toast('Not opened'); return; }
+    const now = Date.now();
+    const meta: ProjectMeta = { id: newId(), name: got.name, width: sprite.width, height: sprite.height, frames: sprite.frames.length, createdAt: now, updatedAt: now, thumb: makeThumb(sprite, sprite.frames[0].id) };
+    await saveProject(meta, sprite);
+    await openProject(meta.id);
+    toast(`Opened "${got.name}" from ${got.from}`);
+  } catch {
+    toast('Could not open the picture that was sent');
+  } finally { askingHandoff = false; }
+}
+
 function splash(): Promise<void> {
   const el = h('div', { class: 'splash', html: `${markSvg(96)}<h1>Kralnu Pixel Labs</h1><small>Kralnu Games · built with Claude</small>` });
   document.body.appendChild(el);
@@ -44,6 +67,8 @@ async function boot() {
   if (!isNative() && 'serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(() => { /* dev server */ });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   await Promise.all([splash(), renderHome(root, openProject, null)]);
+  checkHandoff();
+  window.addEventListener('storage', (e) => { if (e.key === HANDOFF_KEY && e.newValue) checkHandoff(); });
 
   checkForUpdate().then((v) => { if (v) { updateVersion = v; if (!editor) renderHome(root, openProject, v); } });
   onQueueMessage((m) => toast(m, 3500));

@@ -1,8 +1,8 @@
 // Choosing things to bring in: a sound (Sound Lab, Audio Lab, or a file) and a sticker or backdrop
-// (Pixel Art sprite, a picture file, or a Tileset Creator level).
+// (Pixel Art sprite, a Studio Art painting, a picture file, or a Tileset Creator level).
 import { h, sheet, segmented, menuSheet, toast, pickFiles } from '../../tileset-creator/js/ui.js';
 import { fmtTime } from './model.js';
-import { listSoundLab, soundLabRef, listAudioLab, audioLabRef, fileSoundRef, listSprites, spriteSticker, listTilesetProjects, tilesetLevels, levelPicture } from './sources.js';
+import { listSoundLab, soundLabRef, listAudioLab, audioLabRef, fileSoundRef, listSprites, spriteSticker, listTilesetProjects, tilesetLevels, levelPicture, listPaintings, paintingPicture } from './sources.js';
 
 /* ---------- quick listening (one sound at a time) ---------- */
 let current = null;
@@ -118,6 +118,27 @@ export function pickPicture({ settings } = {}) {
       } }, pr.thumb ? h('img', { src: pr.thumb, alt: '' }) : h('span', { class: 'ph' }, '🧱'),
       h('span', {}, h('b', {}, pr.name || 'Untitled map'), h('small', {}, `${pr.levels || 1} level${(pr.levels || 1) === 1 ? '' : 's'} · ${pr.mapW} × ${pr.mapH} tiles`)))));
     }
+    async function fromStudioArt() {
+      const all = await listPaintings();
+      if (!all.length) {
+        list.replaceChildren(h('p', {}, 'No Studio Art paintings on this device yet.'),
+          h('p', { class: 'hint' }, 'Paint a backdrop, a character or a key frame in 🖌️ Studio Art and it will be here.'),
+          h('a', { class: 'btn ghost', href: '../studio-art/', target: '_blank', rel: 'noopener' }, 'Open Studio Art'));
+        return;
+      }
+      const urls = [];
+      list.replaceChildren(...all.map(m => {
+        const src = m.thumb ? URL.createObjectURL(m.thumb) : null; if (src) urls.push(src);
+        return h('button', { class: 'sprite-item', onclick: () => {
+          urls.forEach(u => URL.revokeObjectURL(u));
+          menuSheet(m.name || 'Painting', [
+            { icon: '🏞️', label: 'As the background', hint: 'Fills the panel behind everything', action: async () => { const r = await busy(() => paintingPicture(m.id)); if (r) finish({ kind: 'background', img: r.img, w: r.w, h: r.h, name: m.name }); } },
+            { icon: '🖐️', label: 'As a sticker', hint: 'Move and resize it (best for paintings with a see-through background)', action: async () => { const r = await busy(() => paintingPicture(m.id, { maxSide: 1280 })); if (r) finish({ kind: 'sticker', sticker: { name: m.name || 'Painting', img: r.img, frames: 1, durations: [100], pixel: false, from: 'studio-art', fw: r.w, fh: r.h } }); } },
+          ]);
+        } }, src ? h('img', { src, alt: '' }) : h('span', { class: 'ph' }, '🖌️'),
+        h('span', {}, h('b', {}, m.name || 'Untitled painting'), h('small', {}, `${m.w} × ${m.h} · ${m.layers} layer${m.layers === 1 ? '' : 's'}`)));
+      }));
+    }
     function fromFile() {
       list.replaceChildren(h('p', {}, 'Any picture: a character, a prop, a logo or a photo. PNGs with see-through backgrounds work best.'),
         h('button', { class: 'btn', onclick: async () => {
@@ -130,10 +151,10 @@ export function pickPicture({ settings } = {}) {
     }
     async function fill() {
       list.replaceChildren(h('p', { class: 'hint' }, 'Loading…'));
-      if (tab === 'pixel-art') await fromPixelArt(); else if (tab === 'tileset') await fromTileset(); else fromFile();
+      if (tab === 'pixel-art') await fromPixelArt(); else if (tab === 'tileset') await fromTileset(); else if (tab === 'studio-art') await fromStudioArt(); else fromFile();
     }
     s.body.append(
-      segmented([{ value: 'pixel-art', label: '🎨 Pixel Art' }, { value: 'tileset', label: '🧱 Level' }, { value: 'file', label: '📂 File' }], tab, v => { tab = v; settings && settings.set('picTab', v); fill(); }, 'Where from'),
+      segmented([{ value: 'pixel-art', label: '🎨 Pixel Art' }, { value: 'tileset', label: '🧱 Level' }, { value: 'studio-art', label: '🖌️ Painting' }, { value: 'file', label: '📂 File' }], tab, v => { tab = v; settings && settings.set('picTab', v); fill(); }, 'Where from'),
       list,
       h('p', { class: 'hint' }, 'Stickers sit on top of the panel\'s picture and under your drawing. Use 🖐️ Move to place them. Pictures are copied into this storyboard.'));
     fill();

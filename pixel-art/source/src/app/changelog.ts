@@ -1,5 +1,12 @@
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.7.1',
+    date: '2026-12-01',
+    items: [
+      'Kralnu Dev Lab: a painting sent from Studio Art (Export → Send to Pixel Art) opens here as a new sprite. Pixel Art asks first.',
+    ],
+  },
+  {
     version: '0.7.0',
     date: '2026-11-30',
     items: [

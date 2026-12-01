@@ -2,8 +2,12 @@
 // Covers: sizes and the layer memory budget, cleaning paintings and layers, colour conversions, brush dabs
 // (pressure, spacing carried across segments, steadying), the paint bucket (edges, tolerance, growing under
 // soft lines, blending, see-through areas), zooming around a point, the Studio Art file and the sw.js list.
+// Part 3: PackBits, the layered PSD (read back by a small reader here), the .aseprite writer, pixel art colours,
+// thumbnail boxes, composition guides and timelapse thinning.
 import * as M from '../js/model.js';
+import * as F from '../js/formats.js';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 let pass = 0, fail = 0;
 const results = [];
@@ -236,6 +240,122 @@ await test('wrong files give a clear message', async () => {
   ok(/storyboard file/.test(await msg({ kdl: 1, type: 'storyboard', data: {} })));
   ok(/not a Studio Art/.test(await msg({ x: 1 })));
   eq(M.fileBase('My Castle!'), 'my-castle');
+});
+
+/* ---------------- part 3 ---------------- */
+
+await test('PackBits round-trips runs, literals and long rows', () => {
+  const rows = [[], [7], [1, 1, 1, 1, 2, 3, 4, 4, 4], Array(300).fill(9), Array.from({ length: 400 }, (_, i) => (i * 37) & 255), [5, 5, 6, 6, 7, 7, 7]];
+  for (const r of rows) eq([...F.unpackBits(F.packBits(Uint8Array.from(r)), r.length)], r);
+  ok(F.packBits(new Uint8Array(1000)).length < 20, 'empty rows are tiny');
+});
+
+/** A minimal PSD reader: header, layer records, channel data (raw or PackBits) and the composite. */
+function readPSD(buf) {
+  const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength); let p = 0;
+  const u8 = () => v.getUint8(p++), u16 = () => { const x = v.getUint16(p); p += 2; return x; }, i16 = () => { const x = v.getInt16(p); p += 2; return x; };
+  const u32 = () => { const x = v.getUint32(p); p += 4; return x; }, i32 = () => { const x = v.getInt32(p); p += 4; return x; };
+  const skip = () => { const n = u32(); p += n; };
+  const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(u8()); return s; };
+  eq(str(4), '8BPS'); eq(u16(), 1); p += 6;
+  const channels = u16(), h = u32(), w = u32(), depth = u16(), mode = u16();
+  skip(); skip();
+  const lmLen = u32(), lmEnd = p + lmLen, liLen = u32(), liEnd = p + liLen;
+  const count = i16(), layers = [];
+  for (let i = 0; i < Math.abs(count); i++) {
+    const top = i32(), left = i32(), bottom = i32(), right = i32(), nc = u16(), ch = [];
+    for (let k = 0; k < nc; k++) ch.push({ id: i16(), len: u32() });
+    eq(str(4), '8BIM'); const blend = str(4), opacity = u8(), clip = u8(), flags = u8(); u8();
+    const exLen = u32(), exEnd = p + exLen; skip(); skip();
+    const nl = u8(), name = str(nl); p += (4 - ((nl + 1) % 4)) % 4;
+    let uname = null;
+    while (p < exEnd) { eq(str(4), '8BIM'); const key = str(4), len = u32(), end = p + len; if (key === 'luni') { const n = u32(); uname = String.fromCharCode(...Array.from({ length: n }, () => u16())); } p = end; }
+    p = exEnd;
+    layers.push({ top, left, bottom, right, ch, blend, opacity, clip, flags, name, uname });
+  }
+  for (const l of layers) {
+    const lw = l.right - l.left, lh = l.bottom - l.top;
+    l.data = {};
+    for (const c of l.ch) {
+      const start = p, comp = u16(), plane = new Uint8Array(lw * lh);
+      if (comp === 1) { const counts = Array.from({ length: lh }, () => u16()); counts.forEach((n, y) => { plane.set(F.unpackBits(buf.subarray(p, p + n), lw), y * lw); p += n; }); }
+      else { plane.set(buf.subarray(p, p + lw * lh)); p += lw * lh; }
+      eq(p - start, c.len, 'channel length');
+      l.data[c.id] = plane;
+    }
+  }
+  ok(p <= liEnd, `channel data ran past the layer info: ${p} > ${liEnd}`); p = liEnd; skip(); eq(p, lmEnd, 'layer section length');
+  eq(u16(), 1);
+  const counts = Array.from({ length: channels * h }, () => u16()), comp = new Uint8Array(w * h * 4);
+  for (let c = 0; c < channels; c++) for (let y = 0; y < h; y++) { const n = counts[c * h + y], row = F.unpackBits(buf.subarray(p, p + n), w); p += n; for (let x = 0; x < w; x++) comp[(y * w + x) * 4 + c] = row[x]; }
+  eq(p, buf.length, 'file length');
+  return { w, h, channels, depth, mode, count, layers, comp };
+}
+
+await test('PSD: header, layers (bounds, blend, opacity, hidden, alpha lock, names) and pixels read back', () => {
+  const w = 40, h = 30, mkL = () => new Uint8ClampedArray(w * h * 4);
+  const a = mkL(); for (let y = 5; y < 10; y++) for (let x = 3; x < 13; x++) a.set([200, 10, 20, 255], (y * w + x) * 4);
+  const b = mkL(); b.set([0, 0, 255, 128], (29 * w + 39) * 4);
+  const empty = mkL();
+  const comp = mkL(); comp.fill(255);
+  const psd = readPSD(F.writePSD({ w, h, composite: comp, layers: [
+    { name: 'Ink', rgba: a, opacity: 1, visible: true, blend: 'source-over' },
+    { name: 'Shade é 🌙', rgba: b, opacity: 0.5, visible: false, blend: 'multiply', alphaLock: true },
+    { name: 'Empty', rgba: empty, opacity: 1, visible: true, blend: 'screen' },
+  ] }));
+  eq([psd.w, psd.h, psd.channels, psd.depth, psd.mode, psd.count], [40, 30, 4, 8, 3, -3]);
+  const [L0, L1, L2] = psd.layers;
+  eq([L0.top, L0.left, L0.bottom, L0.right], [5, 3, 10, 13]);
+  eq([L0.blend, L0.opacity, L0.flags & 2, L0.name], ['norm', 255, 0, 'Ink']);
+  eq([...L0.data[0].slice(0, 3)], [200, 200, 200]); eq(L0.data[-1][0], 255); eq(L0.data[1][0], 10);
+  eq([L1.top, L1.left, L1.bottom, L1.right], [29, 39, 30, 40]);
+  eq([L1.blend, L1.opacity, L1.flags & 3, L1.name, L1.uname], ['mul ', 128, 3, 'Shade _ __', 'Shade é 🌙']);
+  eq([L1.data[2][0], L1.data[-1][0]], [255, 128]);
+  eq([L2.top, L2.right, L2.blend, L2.ch.map(c => c.len)], [0, 0, 'scrn', [2, 2, 2, 2]]);
+  eq([...psd.comp.slice(0, 4)], [255, 255, 255, 255]);
+  for (const k of Object.keys(M.BLENDS.reduce((o, x) => (o[x.id] = 1, o), {}))) ok(F.PSD_BLEND[k], 'blend mode has a PSD key: ' + k);
+});
+
+await test('.aseprite header, frame and chunks are well formed (little-endian, sizes add up)', async () => {
+  const w = 16, h = 8, rgba = new Uint8ClampedArray(w * h * 4); rgba.set([1, 2, 3, 255], 0);
+  const buf = await F.writeAseprite({ w, h, palette: [[1, 2, 3]], layers: [{ name: 'L', rgba }, { name: 'Empty', rgba: new Uint8ClampedArray(w * h * 4) }] }, async u => new Uint8Array(zlib.deflateSync(u)));
+  const v = new DataView(buf.buffer);
+  eq(v.getUint32(0, true), buf.length); eq(v.getUint16(4, true), 0xa5e0); eq([v.getUint16(8, true), v.getUint16(10, true), v.getUint16(12, true)], [16, 8, 32]);
+  eq(v.getUint32(128, true), buf.length - 128); eq(v.getUint16(132, true), 0xf1fa);
+  const n = v.getUint32(140, true); let p = 144; const types = [];
+  for (let i = 0; i < n; i++) { const size = v.getUint32(p, true); types.push(v.getUint16(p + 4, true)); p += size; }
+  eq(p, buf.length); eq(types, [0x2007, 0x0004, 0x2019, 0x2004, 0x2004, 0x2005]); // the empty layer has no cel
+});
+
+await test('pixel art colours: median cut, nearest colour, hard edges, sizes', () => {
+  const px = new Uint8ClampedArray([255, 0, 0, 255, 250, 5, 5, 255, 0, 0, 255, 255, 5, 5, 250, 255, 9, 9, 9, 10]);
+  eq(F.medianCut(px, 8).length, 4, 'few colours are kept as they are');
+  const pal = F.medianCut(px, 2); eq(pal.length, 2);
+  ok(pal.some(c => c[0] > 200 && c[2] < 20) && pal.some(c => c[2] > 200 && c[0] < 20), 'one red, one blue');
+  const q = F.quantize(F.hardAlpha(px.slice()), pal);
+  eq(q[19], 0, 'faint pixel became see-through'); eq([q[0], q[1], q[2]], [q[4], q[5], q[6]], 'the reds became one colour');
+  eq(F.medianCut(new Uint8ClampedArray(8), 4), []);
+  eq(F.pixelSize(1920, 1080, 64), { w: 64, h: 36 }); eq(F.pixelSize(100, 4000, 32), { w: 8, h: 32 }); eq(F.pixelSize(300, 300, 256), { w: 256, h: 256 });
+});
+
+await test('thumbnail boxes keep the painting\'s shape, fit and don\'t overlap; guides', () => {
+  for (const [w, h, c, r] of [[1920, 1080, 3, 2], [1080, 1920, 2, 2], [2048, 2048, 4, 4]]) {
+    const b = F.thumbFrames(w, h, c, r);
+    eq(b.length, c * r); eq(b.map(x => x.n), Array.from({ length: c * r }, (_, i) => i + 1));
+    for (const x of b) { near(x.w / x.h, w / h, 0.02); ok(x.x >= 0 && x.y >= 0 && x.x + x.w <= w && x.y + x.h <= h, 'inside'); }
+    ok(b[1].x >= b[0].x + b[0].w, 'gap between boxes');
+  }
+  eq(F.guideLines('thirds', 300, 90).map(l => [l.x1, l.y1]), [[100, 0], [200, 0], [0, 30], [0, 60]]);
+  eq(F.guideLines('off', 10, 10), []); eq(F.guideLines('diagonal', 10, 20)[1], { x1: 10, y1: 0, x2: 0, y2: 20 });
+  eq(M.cleanThumbs({ cols: 3, rows: 2 }), { cols: 3, rows: 2 }); eq(M.cleanThumbs({ cols: 1, rows: 1 }), null); eq(M.cleanThumbs({ cols: 9, rows: '2' }), { cols: 4, rows: 2 }); eq(M.cleanThumbs('x'), null);
+  eq(M.normalizePainting({ thumbs: { cols: 2, rows: 2 } }).thumbs, { cols: 2, rows: 2 });
+});
+
+await test('timelapse keeps at most 600 frames (first and newest stay) and plays 4–30 a second', () => {
+  const f = Array.from({ length: 601 }, (_, i) => i), t = F.thinFrames(f);
+  ok(t.length <= 302 && t.length >= 300); eq(t[0], 0); eq(t[t.length - 1], 600);
+  eq(F.thinFrames([1, 2, 3]), [1, 2, 3]);
+  eq(F.timelapseFps(10, 15), 4); eq(F.timelapseFps(300, 15), 20); eq(F.timelapseFps(6000, 15), 30);
 });
 
 await test('sw.js caches every Studio Art file; lab version and reset', () => {

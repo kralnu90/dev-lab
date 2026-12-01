@@ -1,5 +1,30 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 18 – 1 Dec 2026 (v0.18.0) – Studio Art Phase 3 (out to the other tools and the world) – Studio Art complete
+**Done**
+- **Painting menu regrouped** (Kralnu standard): Rename, Adjust colours, 📥 Add a picture (From a file · From the lab · Reference picture), 📐 Guides and checks, 🔲 Thumbnail sheet, 🎞️ Timelapse, Paper, How to use, Delete. Symmetry moved into Guides and checks (the 🪞 pill still opens it); Fit to screen stays on the zoom pill and the 0 key.
+- **From the lab** (`js/lab-io.js` `pickFromLab`, reusing `storyboard/js/sources.js`, read-only): a Pixel Art sprite (first frame) or a Tileset Creator level on a new layer. `placement()`: whole-number scale with smoothing off (crisp pixels); sprites ≈ 40% of the short side, levels fit the painting; centred.
+- **Send to Pixel Art** (Export): live preview; size 16–256 on the longest side (`pixelSize`), 4–64 colours (`medianCut` over all layers, `quantize` with a weighted RGB distance), hard alpha, keep layers or flatten, paper on/off. Step-halving downscale so detail averages. Writes an `.aseprite` (`formats.writeAseprite`, zlib via `CompressionStream('deflate')`) and leaves it in `kdl:handoff:pixel-art`, or saves it as a file.
+- **Pixel Art lab copy v0.7.1**: `src/app/handoff.ts` + `main.ts` read the handoff on start and on the `storage` event, ask "Open the picture?", save a new sprite and open it (web only). Rebuilt with `npm run build` (new asset hashes, `sw-files.js`). Vitest 99/99 (+3: handoff round trip, junk ignored and cleared, Studio Art's writer read by Pixel Art's reader incl. layer names/visibility/opacity, palette, cropped cels).
+- **Storyboard**: Add a picture has a 🖌️ Painting tab (`sources.listPaintings` / `paintingPicture`: visible layers with opacity and blend on the paper, ≤ 1920 px, JPEG or PNG when see-through) → background or sticker (`from: 'studio-art'`).
+- **Layered PSD** (`formats.writePSD`): v1, 8-bit RGB + alpha, PackBits per row, layers cropped to their pixels, Pascal + `luni` names, opacity, hidden flag, transparency-protected = paint inside, blend keys, Paper layer when there is paper, composite image. Checked with a reader in the unit test and, in e2e, with Pillow (ImageMagick also reads it).
+- **Timelapse** (`js/timelapse.js`): `TimelapseRecorder` saves a JPEG (≤ 720 px, white under see-through) at most every 2 s after changes (waits while stroking/transforming/adjusting), into a new `timelapse` store (DB v2, key `[pid, n]`); over 600 frames it keeps every other one (`thinFrames`). First frame when a painting opens with none. Menu → Timelapse: play/pause, scrub, length 10 s–1 min (`timelapseFps`, 4–30 fps), Save as a video (MediaRecorder via Storyboard's `videoFormat`, loaded on demand; holds the end 2 s), delete; Settings toggle "Record a timelapse". Deleting a painting or Reset deletes its frames.
+- **Thumbnail sheet**: 2×2 to 4×4 boxes with the painting's shape (`thumbFrames`), drawn on screen only, saved as `doc.thumbs`; making them also selects the boxes so paint stays inside; undoable; Remove the boxes; **Paint one big** opens a new painting with that box scaled to full size on a 50% "Thumbnail n" layer under a fresh Sketch layer (`onOpen` passed from `main.js`).
+- **Guides and checks**: composition guides (thirds, golden, centre, diagonals; orange dashed, on screen only), Greyscale and Squint (CSS filter on the view canvas, a pill turns them off), flip view.
+- Tests: unit 29/29 (+6: PackBits round trip, PSD read back field by field, `.aseprite` chunk layout, median cut/quantize/hard alpha/sizes, thumbnail boxes + guides + `cleanThumbs`, timelapse thinning/fps); `e2e.cjs` 19/19 and `e2e-phase2.cjs` 16/16 (menu paths updated); new `e2e-phase3.cjs` 15/15 (sprite and level crisp on exact pixels and other tools' data untouched, PSD via Pillow incl. crop box and multiply 50%, Send to Pixel Art preview sizes/colours/hard edges + `.aseprite` header + handoff, Pixel Art asks and opens a 32×24 sprite and clears the key, Storyboard picker returns the painting, timelapse records/scrubs/plays/video/delete, thumbnail boxes clip paint + paint one big + undo/remove, guides drawn on screen but not in the picture, delete removes frames, phone fit). Storyboard 39/18/15/10, Sound Lab 39, Tileset 67, Audio Lab 57 unchanged.
+
+**Stubs / known limits (be honest)**
+- PSD is export only (no PSD import); text, masks and adjustment layers don't exist in Studio Art so none are written. Only checked with Pillow and ImageMagick here, not in Photoshop/Krita/GIMP.
+- Pixel Art sprites are at most 256 px a side, so big paintings lose detail; colour reduction is median cut without dithering, so gradients band. Sprites and levels come in as their first frame only (no animation).
+- The Pixel Art handoff is web only and lives in the lab copy; the pixel-editor repo (APK) doesn't have it yet (drift noted in Session 6).
+- Timelapse frames are only on this device (not in `.studioart.json` files, not synced); frames are snapshots every 2 s, so very quick edits between frames are skipped. Video is recorded in real time (a 30 s timelapse takes ~32 s) and the format depends on the browser (MP4 or WebM).
+- Greyscale/Squint use a CSS filter on the whole view, so the selection lines are greyed/blurred too.
+- Not yet tested on a real tablet with a pen.
+
+**Next**
+- Studio Art is complete (3 of 3). Possible later: PSD import, dithering for pixel art, selection add/subtract and magic wand, brush-textured shapes.
+- Port the Pixel Art handoff to the pixel-editor repo, or decide that Pixel Art lives only in the lab.
+
 ## Session 17 – 1 Dec 2026 (v0.17.0) – Studio Art Phase 2 (more ways to paint)
 **Done**
 - **Tools regrouped to 6** (Kralnu standard): Brush, Eraser, Select, Fill & shapes (Bucket, Gradient, Line, Rectangle, Ellipse), Colour, Layers. The eyedropper moved to press-and-hold (touch/pen, 0.48 s without moving), Alt, I, and a 💧 button in the colour panel. A context **options bar** above the sliders holds each tool's modes and actions. Old `tool: 'fill'` settings open as Fill & shapes.

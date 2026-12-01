@@ -82,9 +82,17 @@ export function normalizePainting(raw) {
     paper: r.paper === null ? null : cleanColor(r.paper, '#ffffff'),
     layers, active: layers.some(l => l.id === r.active) ? r.active : layers[layers.length - 1].id,
     ref: isBlob(r.ref) ? r.ref : null, // a reference picture (part 2): kept with the painting, never exported
+    thumbs: cleanThumbs(r.thumbs),     // a thumbnail sheet (part 3): { cols, rows } or null
     created: Number.isFinite(r.created) ? r.created : now,
     modified: Number.isFinite(r.modified) ? r.modified : now,
   };
+}
+
+/** A thumbnail sheet layout: 1–4 columns and rows (not 1 × 1), or null. */
+export function cleanThumbs(t) {
+  if (!t || typeof t !== 'object') return null;
+  const cols = Math.round(clamp(num(t.cols, 0), 0, 4)), rows = Math.round(clamp(num(t.rows, 0), 0, 4));
+  return cols >= 1 && rows >= 1 && cols * rows > 1 ? { cols, rows } : null;
 }
 
 /* ---------- colour ---------- */
@@ -329,7 +337,7 @@ export const fileBase = name => (String(name || 'painting').trim().replace(/[^\w
 export async function toAssetData(p, encode) {
   const layers = [];
   for (const l of p.layers) layers.push({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alphaLock: l.alphaLock, image: l.data ? await encode(l.data) : null });
-  return { width: p.w, height: p.h, paper: p.paper, active: p.active, layers };
+  return { width: p.w, height: p.h, paper: p.paper, active: p.active, thumbs: p.thumbs || null, layers };
 }
 export async function fromAsset(json, decode) {
   const asset = json && typeof json === 'object' ? json : null;
@@ -339,7 +347,7 @@ export async function fromAsset(json, decode) {
   if (!d || !Array.isArray(d.layers)) throw new Error('That is not a Studio Art file.');
   const layers = [];
   for (const l of d.layers) layers.push({ ...l, data: typeof (l && l.image) === 'string' && l.image.startsWith('data:image/') ? await decode(l.image) : null });
-  const p = normalizePainting({ name: asset.name || d.name, w: d.width, h: d.height, paper: d.paper, active: d.active, layers });
+  const p = normalizePainting({ name: asset.name || d.name, w: d.width, h: d.height, paper: d.paper, active: d.active, thumbs: d.thumbs, layers });
   p.id = uid();
   return p;
 }
