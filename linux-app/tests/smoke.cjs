@@ -2,7 +2,7 @@
 // Electron driver and checks it really works as a desktop app:
 // launcher renders at the right version → it knows it's the Linux app (no service worker) → every tool opens
 // with no errors → Studio Art paints and saves a PNG through the download handler → links to websites don't
-// open inside the app → work survives closing and reopening the app. Screenshots go to test-output/.
+// open inside the app → closing the window quits the app → work survives closing and reopening the app. Screenshots go to test-output/.
 // Run after `npm run dist`:  xvfb-run -a node tests/smoke.cjs
 const { _electron: electron } = require('playwright');
 const fs = require('node:fs');
@@ -95,9 +95,20 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     assert(st.md && st.idb && st.secure, JSON.stringify(st));
   });
 
+  await step('closing the window quits the app', async () => {
+    await win.waitForTimeout(1500); // let the painting save
+    const proc = app.process();
+    const exited = new Promise(r => proc.once('exit', () => r(true)));
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.close())).catch(() => {});
+    const ok = await Promise.race([exited, new Promise(r => setTimeout(() => r(false), 15000))]);
+    if (!ok) {
+      const info = await Promise.race([app.evaluate(({ BrowserWindow, webContents }) => ({ windows: BrowserWindow.getAllWindows().length, pages: webContents.getAllWebContents().map(c => c.getURL()) })), new Promise(r => setTimeout(() => r('main process not answering'), 3000))]).catch(e => String(e));
+      try { process.kill(proc.pid, 'SIGKILL'); } catch (e) { /* gone */ }
+      throw new Error('still running 15 s after its window closed: ' + JSON.stringify(info));
+    }
+  });
+
   await step('work is still there after closing and reopening the app', async () => {
-    await win.waitForTimeout(1500);
-    await app.close();
     app = await launch(); win = await app.firstWindow(); watch(win);
     await win.goto('app://lab/studio-art/');
     await win.waitForSelector('.home-head');
@@ -107,7 +118,8 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
 
   await step('no console errors', async () => { assert(!errors.length, errors.join('\n')); });
 
-  await app.close().catch(() => {});
+  await Promise.race([app.close().catch(() => {}), new Promise(r => setTimeout(r, 10000))]);
+  try { process.kill(app.process().pid, 'SIGKILL'); } catch (e) { /* already closed */ }
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
