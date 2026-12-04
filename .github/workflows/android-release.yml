@@ -1,0 +1,122 @@
+# Builds the Kralnu Dev Lab Android app (android-app/, Capacitor) and publishes it
+# as a GitHub Release named after version.json (e.g. v0.19.0) with the signed APK attached.
+#
+# Runs when version.json or the Android project changes, or by hand from the Actions tab.
+# A version that already has a release is built (APK kept as a workflow artifact)
+# but never overwritten: bump version.json to release a new APK.
+#
+# Signing uses repository secrets (nothing secret is committed):
+#   KDL_KEYSTORE_BASE64   the release keystore (.jks), base64-encoded
+#   KDL_KEYSTORE_PASSWORD keystore password (also used for the key)
+#   KDL_KEY_ALIAS         key alias
+# Keep a backup of the keystore: Android only installs an update signed with the same key.
+name: Android APK release
+
+on:
+  push:
+    paths:
+      - version.json
+      - android-app/**
+      - .github/workflows/android-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Copy the lab into the Android project
+        working-directory: android-app
+        run: |
+          npm ci
+          npm run sync
+
+      - name: Restore signing key
+        id: key
+        env:
+          KDL_KEYSTORE_BASE64: ${{ secrets.KDL_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KDL_KEYSTORE_BASE64" ]; then
+            echo "::warning::No KDL_KEYSTORE_BASE64 secret: building an unsigned test APK only, no release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KDL_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed APK
+        if: steps.key.outputs.signed == 'true'
+        working-directory: android-app/android
+        env:
+          KDL_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KDL_KEYSTORE_PASSWORD: ${{ secrets.KDL_KEYSTORE_PASSWORD }}
+          KDL_KEY_ALIAS: ${{ secrets.KDL_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::No signed APK was produced"; ls -R app/build/outputs/apk; exit 1; }
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/kralnu-dev-lab-v${{ steps.ver.outputs.version }}.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Build test APK (debug-signed, not for release)
+        if: steps.key.outputs.signed != 'true'
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/kralnu-dev-lab-v${{ steps.ver.outputs.version }}-test.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kralnu-dev-lab-v${{ steps.ver.outputs.version }}
+          path: dist/*.apk
+
+      - name: Publish release
+        if: steps.key.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists - not overwriting it. Bump version.json to publish a new APK."
+            exit 0
+          fi
+          cat > notes.md <<NOTES
+          Kralnu Dev Lab v$VERSION for Android.
+
+          **Install:** download \`kralnu-dev-lab-v$VERSION.apk\` below on your phone and open it. Android will ask you to allow installs from your browser or Files app the first time.
+
+          Every tool is inside the app (Pixel Art, Studio Art, Tileset Creator, Sound Lab, Audio Lab, Storyboard), so it works offline from the first launch. Saving or exporting a file opens Android's share sheet. To update, install the newer APK over this one: your work stays.
+
+          The web version is still at https://kralnu90.github.io/dev-lab/
+          NOTES
+          gh release create "$TAG" dist/*.apk --target "$GITHUB_SHA" --title "Kralnu Dev Lab v$VERSION" --notes-file notes.md

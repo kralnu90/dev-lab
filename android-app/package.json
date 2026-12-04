@@ -1,0 +1,25 @@
+{
+  "name": "kralnu-dev-lab-android",
+  "private": true,
+  "version": "0.20.1",
+  "description": "Android (Capacitor) wrapper for Kralnu Dev Lab. The web app is bundled inside the APK so it works offline.",
+  "scripts": {
+    "stage": "node scripts/stage-web.mjs",
+    "sync": "node scripts/stage-web.mjs && npx cap sync android",
+    "icons": "python3 scripts/gen-icons.py"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/network": "8.0.1",
+    "@capacitor/share": "8.0.3",
+    "@capgo/capacitor-social-login": "8.7.13"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

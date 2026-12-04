@@ -1,0 +1,13 @@
+{
+  "appId": "com.kralnugames.devlab",
+  "appName": "Kralnu Dev Lab",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#12131a"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
+  }
+}

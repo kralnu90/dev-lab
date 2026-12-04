@@ -12,7 +12,7 @@ const out = join(src, '..');
 rmSync(join(out, 'assets'), { recursive: true, force: true });
 
 execSync('npx tsc --noEmit', { cwd: src, stdio: 'inherit' });
-execSync('npx vite build', { cwd: src, stdio: 'inherit' });
+execSync('npx vite build', { cwd: src, stdio: 'inherit', env: { ...process.env, KDL_LAB: '1' } });
 
 // Every built file, relative to the dev-lab root, for sw.js (importScripts).
 const files = [];
