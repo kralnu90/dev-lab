@@ -40,6 +40,7 @@ function updateBanner(v) {
 
 async function boot() {
   requestPersistence();
+  KDL.beforeReload.push(() => editor && editor.save());
   KDL.registerSW('../');
   const splash = h('div', { class: 'splash' }, h('div', { class: 'splash-ico' }, '🖌️'), h('h1', {}, 'Studio Art'), h('small', {}, 'Kralnu Games · built with Claude'));
   document.body.append(splash);
