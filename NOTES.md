@@ -1,5 +1,13 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 20 – 4 Dec 2026 (v0.21.0) – Linux app
+Kris (on Pop!_OS) asked for a Linux release; chose Electron (bundled Chromium = the same engine the tests use) over Tauri (WebKitGTK: MediaRecorder video export and other differences).
+**Done**
+- `linux-app/`: Electron 45 (`main.js`: `app://lab/` privileged standard+secure scheme serving `www/` with explicit MIME types, single instance, no app menu, F11 full screen, Ctrl+Shift+I dev tools, Ctrl+R reload, links outside the lab → default browser, `will-download` → system Save dialog in Downloads (`KDL_TEST_DOWNLOADS` saves silently for tests), microphone/clipboard/fullscreen allowed and nothing else); `preload.js` exposes `window.kdlDesktop` { platform, version } only; `scripts/stage-web.mjs` (same file list as the APK; syncs `package.json` version to `version.json`); `scripts/after-pack.cjs` sandbox-aware launcher (see linux-app/README.md); electron-builder → `.deb` (amd64, /opt/Kralnu Dev Lab, setuid chrome-sandbox, menu entry, Graphics) + AppImage (x86_64).
+- `shared/lab.js`: `KDL.DESKTOP` / `KDL.APP`; apps skip the service worker, check GitHub Releases (Linux looks for an .AppImage/.deb asset), "Get latest version" opens Releases, install help says "Linux app".
+- `.github/workflows/android-release.yml` → `app-release.yml` "App releases (Android + Linux)": jobs `android` (unchanged build), `linux` (build, then with `apparmor_restrict_unprivileged_userns=1`: `tests/smoke.cjs` via Playwright's Electron driver on the packed app, the AppImage starts and stays up, the installed .deb starts from `kralnu-dev-lab` with a setuid sandbox), `publish` (needs both; creates the release with APK + .deb + AppImage, or adds missing files to an existing release, never replaces).
+- Electron, electron-builder and Playwright are not installable in the Claude workspace (no network for npm), so the Linux app is built and tested only on GitHub Actions; no package-lock yet (npm install resolves ^45.3 / ^26 / ^1.50 at build time).
+
 ## Session 19d – 4 Dec 2026 (v0.20.1) – Studio Art colour wheel
 Kris asked for Studio Art's colour picker to have the same setup as Pixel Art's, with saturation, hue and brightness sliders.
 **Done**
