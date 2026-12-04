@@ -121,7 +121,7 @@ jobs:
         working-directory: linux-app
         run: |
           npm install --no-audit --no-fund
-          npx electron --version
+          node -p "'electron ' + require('electron/package.json').version + ', electron-builder ' + require('electron-builder/package.json').version"
           npm run dist
           ls -la dist
 
