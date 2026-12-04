@@ -174,12 +174,15 @@ jobs:
           sudo apt-get install -y -qq "./$DEB" >/dev/null
           ls -la "/opt/Kralnu Dev Lab/" /usr/bin/kralnu-dev-lab
           ls /usr/share/applications | grep -i kralnu
-          echo "--- AppArmor profiles:"; grep -ril kralnu /etc/apparmor.d/ 2>/dev/null | while read f; do echo "== $f"; cat "$f"; done
-          ( sleep 22; cp deb.log early.log; ps -o pid,args -C kralnu-dev-lab.bin | head -3 ) & timeout 25 kralnu-dev-lab --enable-logging=stderr > deb.log 2>&1 || code=$?
+          echo "AppArmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)"; sudo cat /etc/apparmor.d/kralnu-dev-lab
+          ( sleep 22; cp deb.log early.log; pgrep -af 'kralnu-dev-lab[.]bin' > early.args; head -3 early.args ) & timeout 25 kralnu-dev-lab --enable-logging=stderr > deb.log 2>&1 || code=$?
           echo "exit code: ${code:-0}"; grep -v dbus early.log | tail -20
           [ "${code:-0}" = "124" ] || { echo "::error::the installed app exited early"; exit 1; }
           ! grep -i "FATAL" early.log
-          if grep -q -- "--no-sandbox" /proc/*/cmdline 2>/dev/null; then echo "note: sandbox off"; fi
+          [ -s early.args ] || { echo "::error::could not see the app's processes"; exit 1; }
+          if grep -q -- "--no-sandbox" early.args; then echo "::error::the installed app runs without its sandbox"; exit 1; fi
+          echo "the installed app runs with its sandbox on"
+          sudo apt-get remove -y -qq kralnu-dev-lab >/dev/null && test ! -e /etc/apparmor.d/kralnu-dev-lab && echo "removed cleanly"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -203,8 +206,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: android
           path: dist
-          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
 
       - name: Publish release (or add missing files to it)
         env:

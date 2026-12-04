@@ -17,7 +17,10 @@ exports.default = async function afterPack(ctx) {
 HERE="$(dirname "$(readlink -f "$0")")"
 SB="$HERE/chrome-sandbox"
 EXTRA=""
-if [ ! -u "$SB" ] || [ "$(stat -c %u "$SB" 2>/dev/null)" != "0" ]; then
+# The .deb's AppArmor profile (scripts/deb-after-install.sh) lets the real binary use user namespaces.
+PROFILED=""
+if [ "$HERE" = "/opt/Kralnu Dev Lab" ] && [ -f /etc/apparmor.d/kralnu-dev-lab ] && [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = "Y" ]; then PROFILED=1; fi
+if [ -z "$PROFILED" ] && { [ ! -u "$SB" ] || [ "$(stat -c %u "$SB" 2>/dev/null)" != "0" ]; }; then
   if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ] || [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = "0" ]; then
     EXTRA="--no-sandbox"
   fi
