@@ -1,5 +1,12 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 19d – 4 Dec 2026 (v0.20.1) – Studio Art colour wheel
+Kris asked for Studio Art's colour picker to have the same setup as Pixel Art's, with saturation, hue and brightness sliders.
+**Done**
+- `studio-art/js/color.js` rewritten after Pixel Art's `ui/colorWheel.ts` + `paletteTools.pickColor`: old/new colour + hex on top; a hue/saturation wheel (red at the top, clockwise, saturation outwards, disc drawn at the current brightness, rendered at 200 px and scaled) beside Brightness, Hue and Saturation sliders (tracks drawn from the current colour, live values); recent colours as dots on the wheel (tap to start from one); Recent and Swatches below; arrow keys on the wheel. Picking on the wheel when brightness is ~0 brings it back to full so the pick is visible.
+- Fixed while testing: the wheel canvas stayed at the default 300×150 when its size happened to be 300 (only the width was checked), and the shared `input[type=range]{width:50%}` squeezed the sliders; the old picker also printed "null" when there were no recent colours.
+- e2e.cjs colour step rewritten (hex → sliders follow; sliders set #00ff00 / #008000; wheel top = red, middle = white; tapping a recent dot uses it).
+
 ## Session 19c – 4 Dec 2026 (v0.20.0) – Android app merged into main, one version line
 Kris's phone runs the **Android app** (APK, GitHub Releases), not the website. The APK work (sessions on 1 Dec, branch `claude/new-session-jrolb2`, releases v0.19.0–v0.19.3) was never merged into `main`, and today's website releases reused 0.19.0/0.19.1. Merged that branch into `main` and numbered the combined release **v0.20.0** (above the APK's v0.19.3 so it installs over it). The two "Session 19" entries below were released on the website as 0.19.0/0.19.1 and are part of 0.20.0. From now on: one version line for web and APK; a version.json bump on `main` builds and releases the APK (`.github/workflows/android-release.yml`).
 

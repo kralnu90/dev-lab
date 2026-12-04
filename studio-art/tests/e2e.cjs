@@ -1,6 +1,6 @@
 // Studio Art end-to-end test (Playwright + Chromium):  node studio-art/tests/e2e.cjs
 // Home (Kralnu menu) → New (size + paper) → paint with each brush kind (pressure, marker opacity cap,
-// eraser, airbrush build-up) → size/opacity sliders and [ ] → colour picker (square, hex, recent) →
+// eraser, airbrush build-up) → size/opacity sliders and [ ] → colour picker (wheel, brightness/hue/saturation sliders, hex, recent) →
 // eyedropper → fill inside line art on another layer → layers (new, opacity, blend, hide, lock, paint
 // inside, move, duplicate, merge, delete) → undo/redo incl. two-finger tap → zoom (wheel, pinch, fit) and
 // pan → paper → autosave + reload → exports (PNG pixels, JPG, layers zip, Studio Art file round trip) →
@@ -150,19 +150,43 @@ const SHOTS = process.env.SHOTS;
     await shot('sa-01-brushes');
   });
 
-  await step('colour picker: square, hex box and recent colours', async () => {
+  await step('colour picker: wheel, brightness / hue / saturation sliders, hex box, recent colours', async () => {
     await page.locator('.tool[aria-label="Colour"]').click();
     await sheetEl().locator('input[aria-label="Hex colour"]').fill('#2f8fd3');
     assert(await E(() => saEditor.color) === '#2f8fd3', 'hex sets the colour');
-    const box = await sheetEl().locator('canvas.sv').boundingBox();
-    await page.mouse.click(box.x + box.width - 14, box.y + 14); // near the top-right (the corner itself is rounded off): strong and light
-    const c = await E(() => saEditor.color);
-    const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-    assert(b > 220 && r < 50, 'strong blue: ' + c);
+    const vals = () => sheetEl().locator('input.cp-range').evaluateAll(els => els.map(e => +e.value));
+    const [b0, h0, s0] = await vals();
+    assert(b0 === 83 && Math.abs(h0 - 205) <= 1 && s0 === 78, 'sliders follow the hex: ' + [b0, h0, s0]);
+    // sliders: hue 120, full saturation and brightness = pure green
+    await sheetEl().locator('input[aria-label="Hue"]').fill('120');
+    await sheetEl().locator('input[aria-label="Saturation"]').fill('100');
+    await sheetEl().locator('input[aria-label="Brightness"]').fill('100');
+    assert(await E(() => saEditor.color) === '#00ff00', 'sliders set the colour: ' + await E(() => saEditor.color));
+    assert((await sheetEl().locator('.cp-name', { hasText: 'Hue' }).textContent()).includes('120°'), 'hue value shown');
+    await sheetEl().locator('input[aria-label="Brightness"]').fill('50');
+    assert(await E(() => saEditor.color) === '#008000', 'brightness darkens: ' + await E(() => saEditor.color));
+    // wheel: a tap near the top edge is red, strong; the brightness stays where it was
+    await sheetEl().locator('input[aria-label="Brightness"]').fill('100');
+    const box = await sheetEl().locator('canvas.wheel-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.07);
+    let c = await E(() => saEditor.color), [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+    assert(r > 240 && g < 40 && bl < 40, 'top of the wheel is red: ' + c);
+    // the right-hand side (90°) is yellow-green, the middle is grey/white
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    c = await E(() => saEditor.color); [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+    assert(Math.abs(r - g) < 12 && Math.abs(g - bl) < 12 && r > 230, 'middle is white at full brightness: ' + c);
+    const [, , sMid] = await vals(); assert(sMid <= 3, 'saturation slider follows the wheel: ' + sMid);
+    await shot('sa-02-colour');
+    await sheetEl().locator('input[aria-label="Hex colour"]').fill('#1e40ff');
     await closeSheets();
     await stroke([[700, 100], [720, 100]]);
     await page.locator('.tool[aria-label="Colour"]').click();
     assert(await sheetEl().getByRole('heading', { name: 'Recent' }).isVisible(), 'recent colours shown after painting');
+    // the recent colour is a dot on the wheel: tap it to start from it
+    await sheetEl().locator('input[aria-label="Hex colour"]').fill('#ffffff');
+    const pos = await E(async () => { const { hexToHsv } = await import('./js/model.js'); const [h, s] = hexToHsv('#1e40ff'); const cv = document.querySelector('.ts-overlay:last-of-type canvas.wheel-canvas') || [...document.querySelectorAll('canvas.wheel-canvas')].pop(); const b = cv.getBoundingClientRect(), R = b.width / 2 - Math.round(cv.width * 0.045) * b.width / cv.width, a = h * Math.PI / 180; return [b.left + b.width / 2 + Math.sin(a) * s * R, b.top + b.height / 2 - Math.cos(a) * s * R]; });
+    await page.mouse.click(pos[0], pos[1]);
+    assert(await E(() => saEditor.color) === '#1e40ff', 'tapping the recent dot uses it: ' + await E(() => saEditor.color));
     await closeSheets();
   });
 
