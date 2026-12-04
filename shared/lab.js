@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.19.0';
+  const VERSION = '0.19.1';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -69,7 +69,24 @@
   /* ---------- Service worker + update check ---------- */
   function registerSW(rootPath) {
     if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register(rootPath + 'sw.js').catch(e => console.warn('SW failed', e));
+    const hadController = !!navigator.serviceWorker.controller;
+    // updateViaCache 'none': always ask the server for a new sw.js (and the files it imports), never the browser cache
+    navigator.serviceWorker.register(rootPath + 'sw.js', { updateViaCache: 'none' })
+      .then(reg => reg.update && reg.update().catch(() => {}))
+      .catch(e => console.warn('SW failed', e));
+    // A new version has taken over while this page was open: the page is still running the old code, so say so.
+    if (hadController) navigator.serviceWorker.addEventListener('controllerchange', updatedBanner, { once: true });
+  }
+  const beforeReload = []; // pages add a function here to save their work before an update reloads them
+  function updatedBanner() {
+    if (document.querySelector('.banner')) return; // the page's own "new version" banner is already showing
+    const b = document.createElement('div');
+    b.className = 'banner'; b.setAttribute('role', 'status');
+    b.innerHTML = '<span>The Dev Lab has been updated. Reload to use the new version.</span><button class="btn small" type="button">Reload</button><button class="icon-btn" type="button" aria-label="Dismiss">✕</button>';
+    const [reload, close] = b.querySelectorAll('button');
+    reload.onclick = async () => { reload.disabled = true; for (const fn of beforeReload) { try { await fn(); } catch (e) { /* keep going */ } } location.reload(); };
+    close.onclick = () => b.remove();
+    document.body.append(b);
   }
 
   async function checkForUpdate(rootPath, onNewer) {
@@ -120,6 +137,6 @@
     return 'On Android: open this page in Chrome, tap the ⋮ menu, then "Install app" (or "Add to Home screen"). On a computer: click the install icon at the right of Chrome\'s address bar.';
   }
 
-  window.KDL = { VERSION, TOOLS, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate,
+  window.KDL = { VERSION, TOOLS, beforeReload, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate,
     isStandalone, canInstall, onInstallChange, promptInstall, installHelp };
 })();

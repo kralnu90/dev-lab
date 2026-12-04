@@ -1,5 +1,16 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 19b – 4 Dec 2026 (v0.19.1) – updates arrive properly
+Kris merged v0.19.0 but his device kept showing the old version (the offline copy).
+**Done**
+- `sw.js` install fetches every file with `cache: 'reload'`, so a new version never fills its offline copy with files from the browser's HTTP cache (GitHub Pages serves `max-age=600`); this could leave a "new" version running old files.
+- `KDL.registerSW` registers with `updateViaCache: 'none'`, checks for a new sw.js on every start (`reg.update()`), and when a new version takes over an open page (`controllerchange` after an earlier controller) shows "The Dev Lab has been updated. Reload to use the new version" (skipped if the page's own new-version banner is up). `KDL.beforeReload` holds save functions run before that reload (Studio Art saves the painting).
+- Checked in Chromium with a server sending `max-age=600`: install caches all 203 files; publishing a new sw.js → the new install re-fetches with `no-cache`, the open page shows the banner, Reload brings in the new version, no console errors. Unit tests all tools unchanged; Studio Art e2e 19/19 + 19/19, Sound Lab 14/14.
+- Pixel Art registers its own worker (`pixel-art/source/src/main.ts`), so it gets the fresh-file install but not the banner.
+**Known**
+- `tileset-creator/tests/e2e.cjs` is flaky here: "import a Pixel Art sprite" sometimes fails and three later steps fail with it. It fails the same way on the 1 Dec version (99c9c33), so it isn't from v0.19; reruns pass 18/18. Not fixed yet.
+- Devices still on v0.19.0 or older get this fix the old way (reopen the app, or More → Get Latest Version) once; after that, updates announce themselves.
+
 ## Session 19 – 4 Dec 2026 (v0.19.0) – Studio Art pro tools
 Kris asked for different lasso types, an animation file type, more brush presets, background presets, a perspective line tool, and anything else that makes it a stand-out art app.
 
