@@ -298,3 +298,95 @@ export function thinFrames(frames, max = TIMELAPSE_MAX) {
 }
 /** How long a timelapse plays: about `seconds`, never faster than 30 or slower than 4 frames a second. */
 export function timelapseFps(count, seconds = 15) { return Math.max(4, Math.min(30, Math.round(count / seconds) || 4)); }
+
+/* ---------------------------------------------------------------- animated GIF (v0.19) */
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** RGBA bytes → palette indices (nearest colour, weighted). Pixels with alpha < 128 get `clear` (when ≥ 0). */
+export function indexPixels(rgba, w, palette, { clear = -1, dither = false } = {}) {
+  const n = rgba.length >> 2, out = new Uint8Array(n), cache = new Map();
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    if (clear >= 0 && rgba[o + 3] < 128) { out[i] = clear; continue; }
+    let r = rgba[o], g = rgba[o + 1], b = rgba[o + 2];
+    if (dither) { const t = (BAYER4[((i / w | 0) & 3) * 4 + (i % w & 3)] / 16 - 0.47) * 24; r = Math.max(0, Math.min(255, r + t)); g = Math.max(0, Math.min(255, g + t)); b = Math.max(0, Math.min(255, b + t)); }
+    const key = (r << 16) | (g << 8) | b;
+    let best = cache.get(key);
+    if (best === undefined) {
+      let d0 = Infinity; best = 0;
+      for (let k = 0; k < palette.length; k++) {
+        const p = palette[k], dr = p[0] - r, dg = p[1] - g, db = p[2] - b, d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (d < d0) { d0 = d; best = k; }
+      }
+      cache.set(key, best);
+    }
+    out[i] = best;
+  }
+  return out;
+}
+
+/** GIF LZW compression of palette indices with the given minimum code size; returns the sub-blocked bytes. */
+export function lzw(indices, minCode) {
+  const out = [], clearCode = 1 << minCode, eoi = clearCode + 1;
+  let codeSize = minCode + 1, next = eoi + 1, cur = 0, bits = 0;
+  const emit = code => { cur |= code << bits; bits += codeSize; while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+  let dict = new Map();
+  emit(clearCode);
+  let prefix = indices.length ? indices[0] : 0;
+  for (let i = 1; i < indices.length; i++) {
+    const c = indices[i], key = prefix * 4096 + c, hit = dict.get(key);
+    if (hit !== undefined) { prefix = hit; continue; }
+    emit(prefix);
+    if (next < 4096) { dict.set(key, next++); if (next > (1 << codeSize) && codeSize < 12) codeSize++; }
+    else { emit(clearCode); dict = new Map(); codeSize = minCode + 1; next = eoi + 1; }
+    prefix = c;
+  }
+  if (indices.length) emit(prefix);
+  emit(eoi);
+  if (bits > 0) out.push(cur & 255);
+  // split into sub-blocks of at most 255 bytes
+  const blocks = [];
+  for (let i = 0; i < out.length; i += 255) { const part = out.slice(i, i + 255); blocks.push(part.length, ...part); }
+  blocks.push(0);
+  return blocks;
+}
+
+/**
+ * An animated GIF89a. frames: [{ rgba (w × h × 4), delay (hundredths of a second) }]; palette: [[r, g, b]] (≤ 256,
+ * or ≤ 255 when `transparent`, which adds a see-through colour). loop: true repeats forever, false plays once.
+ */
+export function writeGIF({ w, h, frames, palette, transparent = false, loop = true, dither = false }) {
+  const pal = palette.slice(0, transparent ? 255 : 256);
+  if (!pal.length) pal.push([0, 0, 0]);
+  const clear = transparent ? pal.length : -1;
+  const total = pal.length + (transparent ? 1 : 0);
+  let bitsPer = 1; while ((1 << bitsPer) < total) bitsPer++;
+  const size = 1 << bitsPer, bytes = [];
+  const u16 = v => bytes.push(v & 255, (v >> 8) & 255);
+  bytes.push(...[...'GIF89a'].map(c => c.charCodeAt(0)));
+  u16(w); u16(h);
+  bytes.push(0x80 | ((bitsPer - 1) << 4) | (bitsPer - 1), 0, 0); // global colour table, its size
+  for (let i = 0; i < size; i++) { const p = pal[i] || [0, 0, 0]; bytes.push(p[0], p[1], p[2]); }
+  if (loop) bytes.push(0x21, 0xff, 11, ...[...'NETSCAPE2.0'].map(c => c.charCodeAt(0)), 3, 1, 0, 0, 0);
+  const minCode = Math.max(2, bitsPer);
+  for (const f of frames) {
+    // graphic control: disposal 2 (clear) when see-through so frames don't pile up, else 1 (keep)
+    bytes.push(0x21, 0xf9, 4, ((transparent ? 2 : 1) << 2) | (transparent ? 1 : 0)); u16(Math.max(0, Math.round(f.delay))); bytes.push(transparent ? clear : 0, 0);
+    bytes.push(0x2c); u16(0); u16(0); u16(w); u16(h); bytes.push(0);
+    bytes.push(minCode);
+    const idx = indexPixels(f.rgba, w, pal, { clear, dither });
+    const enc = lzw(idx, minCode);
+    for (let i = 0; i < enc.length; i++) bytes.push(enc[i]);
+  }
+  bytes.push(0x3b);
+  return Uint8Array.from(bytes);
+}
+
+/** A sample of RGBA pixels from several frames (every `step`-th opaque pixel), for building one palette. */
+export function samplePixels(frames, maxSamples = 400000) {
+  let total = 0; for (const f of frames) total += f.length >> 2;
+  const step = Math.max(1, Math.floor(total / maxSamples));
+  const out = [];
+  for (const f of frames) for (let i = 0; i < f.length; i += 4 * step) if (f[i + 3] >= 128) out.push(f[i], f[i + 1], f[i + 2], 255);
+  return Uint8ClampedArray.from(out);
+}

@@ -4,7 +4,9 @@
 // soft lines, blending, see-through areas), zooming around a point, the Studio Art file and the sw.js list.
 // Part 3: PackBits, the layered PSD (read back by a small reader here), the .aseprite writer, pixel art colours,
 // thumbnail boxes, composition guides and timelapse thinning.
+// v0.19: brush groups, wand regions, the blur, perspective maths, animation timing, the GIF writer, saving the new fields.
 import * as M from '../js/model.js';
+import * as A from '../js/assist.js';
 import * as F from '../js/formats.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -64,9 +66,12 @@ await test('recent colours: newest first, no repeats, capped', () => {
 
 await test('every brush has sane settings; erasers erase', () => {
   for (const b of M.BRUSHES) {
-    ok(b.size >= M.SIZE_MIN && b.size <= M.SIZE_MAX && b.hardness >= 0 && b.hardness <= 1 && b.flow > 0 && b.flow <= 1 && b.spacing > 0 && b.spacing < 1, b.id);
+    ok(b.size >= M.SIZE_MIN && b.size <= M.SIZE_MAX && b.hardness >= 0 && b.hardness <= 1 && b.flow > 0 && b.flow <= 1 && b.spacing > 0 && b.spacing <= 3, b.id);
+    ok(M.BRUSH_CATS.some(c => c.id === b.cat) && (b.cat === 'erase') === !!b.erase, b.id + ' group');
   }
-  eq(M.BRUSHES.filter(b => b.erase).map(b => b.id), ['eraser', 'soft-eraser']);
+  eq(M.BRUSHES.filter(b => b.erase).map(b => b.id), ['eraser', 'soft-eraser', 'texture-eraser']);
+  eq(new Set(M.BRUSHES.map(b => b.id)).size, M.BRUSHES.length);
+  ok(M.BRUSHES.length >= 30, 'lots of presets');
   eq(M.brushById('nope').id, 'pencil');
 });
 
@@ -370,6 +375,105 @@ await test('sw.js caches every Studio Art file; lab version and reset', () => {
   const v = /VERSION = '([\d.]+)'/.exec(lab)[1];
   ok(sw.includes(`kdl-v${v}`)); eq(JSON.parse(fs.readFileSync(new URL('../../version.json', import.meta.url), 'utf8')).version, v);
   ok(lab.includes("'kralnu-studio-art'")); ok(/id: 'studio-art'.*ready: true/.test(lab));
+});
+
+/* ---------------------------------------------------------------- v0.19 */
+
+await test('wand regions: connected area, same colour everywhere, tolerance', () => {
+  const w = 6, h = 3, d = new Uint8ClampedArray(w * h * 4);
+  const set = (x, y, c) => d.set(c, (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, [255, 255, 255, 255]);
+  set(0, 0, [255, 0, 0, 255]); set(1, 0, [250, 5, 0, 255]); set(4, 2, [255, 0, 0, 255]);
+  const r = M.floodRegion(d, w, h, 0, 0, 10);
+  eq([...r.mask].filter(Boolean).length, 2, 'two near-reds joined'); eq([r.x0, r.x1, r.y0, r.y1], [0, 1, 0, 0]);
+  eq([...M.floodRegion(d, w, h, 0, 0, 2).mask].filter(Boolean).length, 1, 'tight tolerance');
+  const c = M.colourRegion(d, w, h, 0, 0, 10);
+  eq([...c.mask].filter(Boolean).length, 3); eq([c.x1, c.y1], [4, 2]);
+  eq(M.floodRegion(d, w, h, -1, 0, 10), null);
+  // the bucket still behaves exactly as before
+  const t = new Uint8ClampedArray(d); ok(M.floodFill(t, d, w, h, 3, 1, [0, 0, 255, 255], 10, 0)); eq([...t.slice((1 * w + 3) * 4, (1 * w + 3) * 4 + 4)], [0, 0, 255, 255]);
+});
+
+await test('blur: Gaussian-like, keeps the total, no dark fringe on colour', () => {
+  const b = M.gaussBoxes(4); eq(b.length, 3); ok(b.every(r => r >= 1));
+  const w = 31, h = 31, d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 10; y < 21; y++) for (let x = 10; x < 21; x++) d.set([255, 200, 0, 255], (y * w + x) * 4);
+  let before = 0; for (let i = 3; i < d.length; i += 4) before += d[i];
+  M.blurRGBA(d, w, h, 2);
+  let after = 0; for (let i = 3; i < d.length; i += 4) after += d[i];
+  near(after, before, before * 0.03, 'alpha total');
+  const edge = (15 * w + 8) * 4; ok(d[edge + 3] > 0 && d[edge + 3] < 255, 'soft edge'); ok(d[edge] > 240 && d[edge + 1] > 180, 'colour kept at the edge: ' + [...d.slice(edge, edge + 4)]);
+  const a = new Uint8ClampedArray(d); M.blurRGBA(a, w, h, 0); eq([...a], [...d], 'sigma 0 = nothing');
+});
+
+await test('perspective: defaults, cleaning, line families, choosing and snapping to a line', () => {
+  const two = A.defaultPersp('two', 1000, 500);
+  eq(two.vps.length, 2); ok(two.vps[0].x < 0 && two.vps[1].x > 1000 && two.vps[0].y === two.vps[1].y);
+  eq(A.cleanPersp({ kind: 'nope' }), null); eq(A.cleanPersp(null), null);
+  const c = A.cleanPersp({ kind: 'three', vps: [{ x: 'a', y: 5 }, { x: 1e12, y: 0 }], density: 999, snap: false }, 100, 100);
+  eq(c.vps.length, 3); eq(c.vps[0].y, 5); eq(c.vps[1].x, 2000); eq(c.density, 60); eq(c.snap, false);
+  eq(A.lineFamilies(A.defaultPersp('one', 100, 100)).length, 3);
+  eq(A.lineFamilies(A.defaultPersp('iso', 100, 100)).map(f => Math.round(f.a * 180 / Math.PI)), [30, 150, 90]);
+  // a stroke heading roughly right from (0, 0) in one-point perspective with the point far up-right picks it
+  const fam = [{ vp: { x: 100, y: -100 } }, { a: 0 }, { a: Math.PI / 2 }];
+  const l1 = A.chooseLine(fam, { x: 0, y: 0 }, { x: 10, y: -9 }); near(l1.dx, Math.SQRT1_2, 1e-9); near(l1.dy, -Math.SQRT1_2, 1e-9);
+  const l2 = A.chooseLine(fam, { x: 0, y: 0 }, { x: 10, y: 1 }); eq([l2.dx, Math.round(l2.dy * 1e9)], [1, 0]);
+  const l3 = A.chooseLine(fam, { x: 0, y: 0 }, { x: 0.5, y: -10 }); near(Math.abs(l3.dy), 1, 1e-9, 'upright');
+  const q = A.projectToLine(l2, { x: 7, y: 5, p: 0.4 }); eq([q.x, Math.round(q.y), q.p], [7, 0, 0.4]);
+  eq(A.chooseLine([], { x: 0, y: 0 }, { x: 1, y: 1 }), null);
+  ok(A.familyDir({ vp: { x: 3, y: 3 } }, { x: 3, y: 3 }) === null, 'standing on the point');
+  const lines = A.perspLines(two, 1000, 500);
+  ok(lines.some(l => l.kind === 'horizon') && lines.filter(l => l.kind === 'ray').length >= two.density * 2);
+  const bb = A.perspBounds(two, 1000, 500); ok(bb.x < two.vps[0].x && bb.x + bb.w > two.vps[1].x);
+});
+
+await test('animation: cleaning, frames and held layers, play order, timing, GIF delays, onion skins, sheet grid', () => {
+  const L = ['bg', 'f1', 'f2', 'f3', 'fg'].map(id => ({ id }));
+  const a = A.cleanAnim({ on: 1, fps: 500, onion: 9, onionOpacity: 3, loop: 'x', bg: 1, holds: { f2: 3, nope: 4, f1: 1 } }, L);
+  eq([a.on, a.fps, a.onion, a.onionOpacity, a.loop, a.bg, a.fg], [true, 60, 3, 1, 'loop', true, false]); eq(a.holds, { f2: 3 });
+  eq(A.cleanAnim(null), null);
+  a.fg = true;
+  eq(A.frameLayers(L, a).map(l => l.id), ['f1', 'f2', 'f3']); eq(A.heldLayers(L, a).map(l => l.id), ['bg', 'fg']);
+  eq(A.frameLayers([{ id: 'x' }], a).map(l => l.id), ['x'], 'a single layer is always a frame');
+  const fr = A.frameLayers(L, a);
+  eq(A.playOrder(fr, 'pingpong'), ['f1', 'f2', 'f3', 'f2']); eq(A.playOrder(fr, 'loop'), ['f1', 'f2', 'f3']);
+  a.fps = 10; eq(A.frameTimes(['f1', 'f2'], a), [{ id: 'f1', ms: 100 }, { id: 'f2', ms: 300 }]);
+  eq(A.gifDelays([125, 375, 125]), [13, 37, 13]); eq(A.gifDelays([41.67, 41.67, 41.67]).reduce((x, y) => x + y), 13); eq(A.gifDelays([5]), [2]);
+  eq(A.onionFrames(3, 0, { onion: 1, onionOpacity: 0.4 }), [{ index: 1, side: 1, alpha: 0.4 }]);
+  eq(A.onionFrames(5, 2, { onion: 2, onionOpacity: 0.3 }).map(o => o.index), [1, 3, 0, 4]); eq(A.onionFrames(5, 2, { onion: 0 }), []);
+  const g = A.sheetGrid(5, 100, 50); eq([g.cols, g.rows, g.w, g.h], [2, 3, 200, 150]); eq(g.cells[4], { x: 0, y: 100, w: 100, h: 50 });
+  eq(A.sheetGrid(1, 10, 10).cols, 1);
+});
+
+await test('GIF: indices, LZW and file structure (header, palette, loop, delays, frames)', () => {
+  const pal = [[0, 0, 0], [255, 255, 255], [255, 0, 0]];
+  const rgba = Uint8ClampedArray.from([255, 0, 0, 255, 250, 250, 250, 255, 0, 0, 0, 10]);
+  eq([...F.indexPixels(rgba, 3, pal, { clear: 3 })], [2, 1, 3]);
+  eq([...F.indexPixels(rgba, 3, pal)], [2, 1, 0]);
+  const bytes = F.writeGIF({ w: 3, h: 1, palette: pal, transparent: true, frames: [{ rgba, delay: 7 }, { rgba, delay: 13 }] });
+  eq(String.fromCharCode(...bytes.slice(0, 6)), 'GIF89a'); eq(bytes[6] | bytes[7] << 8, 3);
+  eq(bytes[10] & 0x80, 0x80, 'global palette'); eq(bytes[bytes.length - 1], 0x3b);
+  const s = Buffer.from(bytes).toString('latin1');
+  ok(s.includes('NETSCAPE2.0'), 'loops'); eq((s.match(/\x21\xf9\x04/g) || []).length, 2, 'two frames');
+  const gce = s.indexOf('\x21\xf9\x04'); eq(bytes[gce + 4] | bytes[gce + 5] << 8, 7, 'delay'); eq(bytes[gce + 3] & 1, 1, 'see-through flag');
+  ok(!Buffer.from(F.writeGIF({ w: 3, h: 1, palette: pal, loop: false, frames: [{ rgba, delay: 5 }] })).toString('latin1').includes('NETSCAPE'), 'plays once');
+  // LZW of a long run stays small and ends with the end code
+  const run = F.lzw(new Uint8Array(5000), 2); ok(run.length < 200 && run[run.length - 1] === 0);
+  eq(F.samplePixels([rgba]).length, 8, 'only opaque pixels sampled');
+});
+
+await test('perspective and animation are saved and travel in files; brushes have groups', async () => {
+  const p = M.normalizePainting({ w: 500, h: 400, layers: [{ id: 'a' }, { id: 'b' }], persp: { kind: 'one' }, anim: { on: true, fps: 8, holds: { b: 2 } } });
+  eq(p.persp.kind, 'one'); eq(p.anim.fps, 8); eq(p.anim.holds, { b: 2 });
+  eq(M.normalizePainting({}).persp, null); eq(M.normalizePainting({}).anim, null);
+  const data = await M.toAssetData(p, async () => null);
+  eq(data.persp.kind, 'one'); eq(data.anim.holds, { b: 2 });
+  const back = await M.fromAsset(JSON.parse(JSON.stringify({ kdl: 1, type: 'painting', name: 'x', data })), async () => null);
+  eq(back.persp.vps.length, 1); eq(back.anim.on, true); eq(back.anim.holds, { b: 2 });
+  for (const c of M.BRUSH_CATS) ok(M.BRUSHES.some(b => b.cat === c.id), c.id + ' has brushes');
+  for (const k of ['scatter', 'sizeJitter', 'angleJitter', 'colorJitter']) ok(M.BRUSH_SETTINGS.some(s => s.key === k), k);
+  eq(M.brushWith('foliage', { scatter: 99, colorJitter: -1 }).scatter, 3); eq(M.brushWith('foliage', { colorJitter: -1 }).colorJitter, 0);
+  eq(M.dabFor({ pressureSize: 1, flow: 1, minSize: 0.1 }, { size: 100, opacity: 1 }, 0).size, 10, 'G-pen never vanishes');
 });
 
 console.log(results.join('\n'));

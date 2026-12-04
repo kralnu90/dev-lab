@@ -102,3 +102,28 @@
 .tl-controls .val{min-width:64px;text-align:right;color:var(--dim);font-size:.8rem}
 .thumb-nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;margin-bottom:12px}
 .btn.danger.ghost{color:var(--bad,#ff6b6b)}
+
+/* ---------- v0.19: pro tools ---------- */
+.brush-jump{position:sticky;top:-1px;z-index:2;background:var(--panel);margin:0 -4px 6px;border-bottom:1px solid var(--line)}
+.brush-jump .opt.on{border-color:var(--accent)}
+.brush-sec{scroll-margin-top:56px}
+.brush-sec h3{margin:14px 0 8px}
+.bg-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.bg-tile{gap:4px;padding:8px}
+.bg-prev{width:100%;max-width:150px;aspect-ratio:3/2;border-radius:8px;background:repeating-conic-gradient(#c8c8c8 0 25%,#fff 0 50%) 0 0/12px 12px}
+.bg-pick{max-width:100%}
+.timeline{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--panel2);flex-wrap:wrap}
+.timeline.hidden{display:none}
+.tl-frames{display:flex;gap:6px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:thin;padding:2px}
+.tl-frame{position:relative;flex:none;display:flex;align-items:center;justify-content:center;min-width:60px;height:48px;padding:2px;border-radius:10px;border:2px solid var(--line);background:#0d0e14}
+.tl-frame.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(124,92,255,.35)}
+.tl-frame.playing{border-color:var(--warn)}
+.tl-thumb{display:block;max-height:40px;max-width:56px;border-radius:4px}
+.tl-num{position:absolute;left:3px;top:1px;font-size:.66rem;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
+.tl-hold{position:absolute;right:3px;bottom:1px;font-size:.62rem;font-weight:700;color:var(--warn);text-shadow:0 1px 2px #000}
+.tl-play{font-size:1.05rem}
+.tl-info{flex-basis:100%;font-size:.7rem;color:var(--dim);padding-left:2px}
+@media(min-width:700px){.tl-info{flex-basis:auto;max-width:34%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.txt-area{width:100%;resize:vertical;font:inherit;min-height:70px}
+.txt-prev{display:flex;justify-content:center;align-items:center;min-height:90px;margin:8px 0;border-radius:12px;background:repeating-conic-gradient(#c8c8c8 0 25%,#fff 0 50%) 0 0/14px 14px;overflow:hidden}
+.txt-canvas{max-width:100%;max-height:160px}

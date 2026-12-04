@@ -3,6 +3,7 @@ import { h, sheet, toggle, row, toast, downloadBlob, segmented } from '../../til
 import { makeZip } from '../../audio-lab/js/util/zip.js';
 import { toAssetData, fromAsset, fileBase, FILE_EXT } from './model.js';
 import { psdBlob, openSendToPixelArt } from './lab-io.js';
+import { openAnimExport } from './animation.js';
 
 export const canvasToBlob = (c, type = 'image/png', q) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Could not make the picture'))), type, q));
 const blobToDataURL = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
@@ -32,7 +33,7 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
   const busy = async (btn, fn) => { btn.disabled = true; try { await onFlush?.(); await fn(); } catch (e) { console.error(e); toast('Export failed: ' + (e.message || e), { type: 'error', ms: 6000 }); } finally { btn.disabled = false; } };
   const main = h('button', { class: 'btn wide export-main' }, '🖼️ Save the picture');
   const sizeHint = h('p', { class: 'hint' });
-  const updateHint = () => { sizeHint.textContent = `${Math.round(doc.w * scale)} × ${Math.round(doc.h * scale)} pixels${fmt === 'jpg' ? ' · JPG has no see-through parts (paper is always included)' : ''}`; };
+  const updateHint = () => { sizeHint.textContent = `${Math.round(doc.w * scale)} × ${Math.round(doc.h * scale)} pixels${fmt === 'jpg' ? ' · JPG has no see-through parts (paper is always included)' : ''}${doc.anim && doc.anim.on ? ' · the frame you are on' : ''}`; };
   main.onclick = () => busy(main, async () => {
     const c = painter.flatten(scale, { paper: paper || fmt === 'jpg' });
     if (fmt === 'jpg' && !doc.paper) { const g = c.getContext('2d'); g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); }
@@ -48,7 +49,11 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
   pxBtn.onclick = async () => { await onFlush?.(); s.close(); openSendToPixelArt(painter, doc, settings); };
   const fileBtn = h('button', { class: 'btn ghost' }, '💾 Studio Art file');
   fileBtn.onclick = () => busy(fileBtn, async () => { const f = await paintingFile(doc); downloadBlob(f.blob, f.name); toast('Saved: open it with Home → Import', { type: 'ok' }); });
+  const animOn = doc.anim && doc.anim.on;
+  const animBtn = animOn ? h('button', { class: 'btn wide ghost' }, '🎬 Animation: GIF, sprite sheet, frames, video') : null;
+  if (animBtn) animBtn.onclick = async () => { await onFlush?.(); s.close(); openAnimExport(painter, doc, settings, { onFlush }); };
   s.body.append(
+    animBtn || '',
     main,
     row('Format', segmented([{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }], fmt, v => { fmt = v; settings.set('exportFmt', v); updateHint(); }, 'Format'), 'PNG keeps every detail; JPG is smaller'),
     row('Size', segmented([{ value: 0.25, label: '¼' }, { value: 0.5, label: '½' }, { value: 1, label: 'Full' }, { value: 2, label: '2×' }], scale, v => { scale = v; settings.set('exportScale', v); updateHint(); }, 'Size')),

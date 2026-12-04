@@ -1,5 +1,5 @@
 // The layers panel: top layer first. Tap to paint on a layer, 👁 to hide it; the active layer shows its
-// opacity, blend mode, lock and "paint inside", plus new / copy / merge down / move / clear / delete.
+// opacity, blend mode, lock and alpha lock ("paint inside"), plus new / copy / merge down / move / clear / delete.
 import { h, menuSheet, promptSheet, confirmSheet, toast } from '../../tileset-creator/js/ui.js';
 import { BLENDS, newLayer, maxLayersFor, uid } from './model.js';
 
@@ -29,7 +29,7 @@ export function layersPanel(ed) {
         h('button', { class: 'icon-btn ly-eye', 'aria-label': (l.visible ? 'Hide ' : 'Show ') + l.name, 'aria-pressed': String(!l.visible), onclick: () => ed.structural(l.visible ? 'Hide layer' : 'Show layer', () => { l.visible = !l.visible; }) }, l.visible ? '👁' : '◌'),
         h('button', { class: 'ly-main', 'aria-label': `Paint on ${l.name}`, 'aria-current': on ? 'true' : null, onclick: () => { if (!on) ed.setActive(l.id); else rename(l); } },
           h('span', { class: 'ly-pic' + (d.paper ? '' : ' clear') }, thumbOf(l.id)),
-          h('span', { class: 'ly-text' }, h('b', {}, l.name), h('small', {}, [Math.round(l.opacity * 100) + '%', l.blend !== 'source-over' && BLENDS.find(b => b.id === l.blend).label, l.locked && '🔒', l.alphaLock && '◩ inside'].filter(Boolean).join(' · ')))));
+          h('span', { class: 'ly-text' }, h('b', {}, l.name), h('small', {}, [Math.round(l.opacity * 100) + '%', l.blend !== 'source-over' && BLENDS.find(b => b.id === l.blend).label, l.locked && '🔒', l.alphaLock && '◩ alpha lock'].filter(Boolean).join(' · ')))));
     });
     const opacity = h('input', { type: 'range', class: 'slider', min: 0, max: 100, step: 1, value: Math.round(act.opacity * 100), 'aria-label': 'Layer opacity' });
     let before = null;
@@ -39,7 +39,7 @@ export function layersPanel(ed) {
     const opVal = h('span', { class: 'val' }, Math.round(act.opacity * 100) + '%');
     const blend = h('select', { class: 'field sel', 'aria-label': 'Blend mode' }, ...BLENDS.map(b => h('option', { value: b.id, selected: b.id === act.blend }, b.label)));
     blend.onchange = () => ed.structural('Blend mode', () => { act.blend = blend.value; });
-    const flag = (key, icon, label) => h('button', { class: 'chip' + (act[key] ? ' on' : ''), 'aria-pressed': String(!!act[key]), onclick: () => ed.structural(label, () => { act[key] = !act[key]; }) }, icon + ' ' + label);
+    const flag = (key, icon, label, title) => h('button', { class: 'chip' + (act[key] ? ' on' : ''), 'aria-pressed': String(!!act[key]), title, onclick: () => ed.structural(label, () => { act[key] = !act[key]; }) }, icon + ' ' + label);
     const idx = d.layers.indexOf(act);
     el.replaceChildren(
       h('div', { class: 'ly-head' }, h('b', {}, `Layers (${d.layers.length}/${max()})`),
@@ -48,7 +48,7 @@ export function layersPanel(ed) {
       h('div', { class: 'ly-props' },
         h('div', { class: 'ly-prop' }, h('span', {}, 'Opacity'), opacity, opVal),
         h('div', { class: 'ly-prop' }, h('span', {}, 'Blend'), blend),
-        h('div', { class: 'ly-flags' }, flag('locked', '🔒', 'Lock'), flag('alphaLock', '◩', 'Paint inside')),
+        h('div', { class: 'ly-flags' }, flag('locked', '🔒', 'Lock', 'No painting on this layer at all'), flag('alphaLock', '◩', 'Alpha lock', 'Only paint where this layer already has paint (/)')),
         h('div', { class: 'ly-actions' },
           h('button', { class: 'icon-btn', title: 'Move up', 'aria-label': 'Move layer up', disabled: idx === d.layers.length - 1, onclick: () => move(1) }, '↑'),
           h('button', { class: 'icon-btn', title: 'Move down', 'aria-label': 'Move layer down', disabled: idx === 0, onclick: () => move(-1) }, '↓'),

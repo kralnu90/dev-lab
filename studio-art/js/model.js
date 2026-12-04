@@ -1,3 +1,4 @@
+import { cleanPersp, cleanAnim } from './assist.js';
 // Studio Art documents, brushes, colour maths and the fill. Pure functions (no DOM), so Node can test them.
 //
 // A painting is { id, name, w, h, paper (colour | null = see-through), layers: [layer], active (layer id),
@@ -83,6 +84,8 @@ export function normalizePainting(raw) {
     layers, active: layers.some(l => l.id === r.active) ? r.active : layers[layers.length - 1].id,
     ref: isBlob(r.ref) ? r.ref : null, // a reference picture (part 2): kept with the painting, never exported
     thumbs: cleanThumbs(r.thumbs),     // a thumbnail sheet (part 3): { cols, rows } or null
+    persp: cleanPersp(r.persp, s.w, s.h), // perspective guides (v0.19) or null
+    anim: cleanAnim(r.anim, layers),       // animation settings (v0.19) or null
     created: Number.isFinite(r.created) ? r.created : now,
     modified: Number.isFinite(r.modified) ? r.modified : now,
   };
@@ -144,16 +147,48 @@ export function addRecent(list, hex) {
  * erase (rubs out instead of painting), taper (thin at the ends when there's no pressure), jitter.
  */
 export const BRUSHES = [
-  { id: 'pencil', label: 'Pencil', icon: '✏️', size: 6, hardness: 0.8, flow: 0.9, opacity: 0.9, spacing: 0.12, pressureSize: 0.6, pressureFlow: 0.5, smoothing: 0.15, grain: 0.35 },
-  { id: 'ink', label: 'Ink pen', icon: '🖋️', size: 10, hardness: 1, flow: 1, opacity: 1, spacing: 0.08, pressureSize: 1, pressureFlow: 0, smoothing: 0.45, taper: true },
-  { id: 'marker', label: 'Marker', icon: '🖍️', size: 28, hardness: 0.9, flow: 1, opacity: 0.55, spacing: 0.08, pressureSize: 0.2, pressureFlow: 0, smoothing: 0.2 },
-  { id: 'paint', label: 'Paint', icon: '🖌️', size: 40, hardness: 0.6, flow: 0.35, opacity: 1, spacing: 0.1, pressureSize: 0.5, pressureFlow: 0.6, smoothing: 0.25 },
-  { id: 'airbrush', label: 'Airbrush', icon: '💨', size: 120, hardness: 0, flow: 0.06, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.2 },
-  { id: 'charcoal', label: 'Charcoal', icon: '🪨', size: 24, hardness: 0.55, flow: 0.5, opacity: 1, spacing: 0.14, pressureSize: 0.4, pressureFlow: 0.7, smoothing: 0.1, texture: 0.75, jitter: 0.15 },
-  { id: 'calligraphy', label: 'Calligraphy', icon: '✒️', size: 22, hardness: 1, flow: 1, opacity: 1, spacing: 0.05, pressureSize: 0.6, pressureFlow: 0, smoothing: 0.35, flat: 0.28, angle: 45 },
-  { id: 'smudge', label: 'Smudge', icon: '👆', size: 50, hardness: 0.3, flow: 0.7, opacity: 1, spacing: 0.12, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, smudge: 0.8 },
-  { id: 'eraser', label: 'Eraser', icon: '🧽', size: 40, hardness: 0.85, flow: 1, opacity: 1, spacing: 0.1, pressureSize: 0.4, pressureFlow: 0, smoothing: 0.15, erase: true },
-  { id: 'soft-eraser', label: 'Soft eraser', icon: '☁️', size: 120, hardness: 0, flow: 0.15, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.15, erase: true },
+  { id: 'pencil', label: 'Pencil', icon: '✏️', cat: 'sketch', size: 6, hardness: 0.8, flow: 0.9, opacity: 0.9, spacing: 0.12, pressureSize: 0.6, pressureFlow: 0.5, smoothing: 0.15, grain: 0.35 },
+  { id: 'ink', label: 'Ink pen', icon: '🖋️', cat: 'ink', size: 10, hardness: 1, flow: 1, opacity: 1, spacing: 0.08, pressureSize: 1, pressureFlow: 0, smoothing: 0.45, taper: true },
+  { id: 'marker', label: 'Marker', icon: '🖍️', cat: 'ink', size: 28, hardness: 0.9, flow: 1, opacity: 0.55, spacing: 0.08, pressureSize: 0.2, pressureFlow: 0, smoothing: 0.2 },
+  { id: 'paint', label: 'Paint', icon: '🖌️', cat: 'paint', size: 40, hardness: 0.6, flow: 0.35, opacity: 1, spacing: 0.1, pressureSize: 0.5, pressureFlow: 0.6, smoothing: 0.25 },
+  { id: 'airbrush', label: 'Airbrush', icon: '💨', cat: 'paint', size: 120, hardness: 0, flow: 0.06, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.2 },
+  { id: 'charcoal', label: 'Charcoal', icon: '🪨', cat: 'sketch', size: 24, hardness: 0.55, flow: 0.5, opacity: 1, spacing: 0.14, pressureSize: 0.4, pressureFlow: 0.7, smoothing: 0.1, texture: 0.75, jitter: 0.15 },
+  { id: 'calligraphy', label: 'Calligraphy', icon: '✒️', cat: 'ink', size: 22, hardness: 1, flow: 1, opacity: 1, spacing: 0.05, pressureSize: 0.6, pressureFlow: 0, smoothing: 0.35, flat: 0.28, angle: 45 },
+  { id: 'smudge', label: 'Smudge', icon: '👆', cat: 'paint', size: 50, hardness: 0.3, flow: 0.7, opacity: 1, spacing: 0.12, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, smudge: 0.8 },
+  { id: 'eraser', label: 'Eraser', icon: '🧽', cat: 'erase', size: 40, hardness: 0.85, flow: 1, opacity: 1, spacing: 0.1, pressureSize: 0.4, pressureFlow: 0, smoothing: 0.15, erase: true },
+  { id: 'soft-eraser', label: 'Soft eraser', icon: '☁️', cat: 'erase', size: 120, hardness: 0, flow: 0.15, opacity: 1, spacing: 0.08, pressureSize: 0, pressureFlow: 1, smoothing: 0.15, erase: true },
+  // v0.19: more presets. Extra keys: shape (stamp), scatter (offset × size), count (stamps per dab),
+  // sizeJitter, angleJitter (fraction of a full turn), follow (turn with the stroke), angle (fixed turn, degrees),
+  // colorJitter (hue / lightness wobble per stamp), wet (darker wet edges), glow (adds light).
+  { id: 'mech', label: 'Fine lead', icon: '📝', cat: 'sketch', size: 3, hardness: 0.9, flow: 0.85, opacity: 0.85, spacing: 0.15, pressureSize: 0.2, pressureFlow: 0.7, smoothing: 0.2, grain: 0.25 },
+  { id: 'crayon', label: 'Crayon', icon: '🖍', cat: 'sketch', size: 18, hardness: 0.75, flow: 0.8, opacity: 1, spacing: 0.12, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.15, texture: 0.6, jitter: 0.05 },
+  { id: 'pastel', label: 'Soft pastel', icon: '🟫', cat: 'sketch', size: 36, hardness: 0.35, flow: 0.45, opacity: 1, spacing: 0.1, pressureSize: 0.3, pressureFlow: 0.8, smoothing: 0.15, texture: 0.85, scatter: 0.08 },
+  { id: 'fineliner', label: 'Fineliner', icon: '🖊️', cat: 'ink', size: 5, hardness: 1, flow: 1, opacity: 1, spacing: 0.06, pressureSize: 0, pressureFlow: 0, smoothing: 0.5 },
+  { id: 'gpen', label: 'Comic G-pen', icon: '✍️', cat: 'ink', size: 14, hardness: 1, flow: 1, opacity: 1, spacing: 0.05, pressureSize: 1, pressureFlow: 0, smoothing: 0.55, taper: true, minSize: 0.04 },
+  { id: 'brushpen', label: 'Brush pen', icon: '🖌', cat: 'ink', size: 24, hardness: 0.85, flow: 1, opacity: 1, spacing: 0.06, pressureSize: 0.9, pressureFlow: 0.2, smoothing: 0.4, taper: true },
+  { id: 'oil', label: 'Oil bristles', icon: '🧈', cat: 'paint', size: 46, hardness: 0.9, flow: 0.55, opacity: 1, spacing: 0.06, pressureSize: 0.4, pressureFlow: 0.5, smoothing: 0.25, shape: 'bristle', follow: true, colorJitter: 0.04 },
+  { id: 'gouache', label: 'Gouache', icon: '🎨', cat: 'paint', size: 44, hardness: 0.75, flow: 0.6, opacity: 1, spacing: 0.08, pressureSize: 0.4, pressureFlow: 0.5, smoothing: 0.2, texture: 0.3 },
+  { id: 'watercolour', label: 'Watercolour', icon: '💧', cat: 'paint', size: 60, hardness: 0.5, flow: 0.18, opacity: 0.75, spacing: 0.08, pressureSize: 0.5, pressureFlow: 0.6, smoothing: 0.25, wet: 0.7, texture: 0.15 },
+  { id: 'wash', label: 'Wash', icon: '🌊', cat: 'paint', size: 180, hardness: 0, flow: 0.08, opacity: 0.6, spacing: 0.08, pressureSize: 0.2, pressureFlow: 0.8, smoothing: 0.2, wet: 0.5 },
+  { id: 'blender', label: 'Blender', icon: '🤏', cat: 'paint', size: 60, hardness: 0.1, flow: 0.5, opacity: 1, spacing: 0.1, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.25, smudge: 0.45 },
+  { id: 'spray', label: 'Spray can', icon: '🥫', cat: 'texture', size: 80, hardness: 1, flow: 0.7, opacity: 1, spacing: 0.15, pressureSize: 0.2, pressureFlow: 0.8, smoothing: 0.1, shape: 'dots', angleJitter: 1 },
+  { id: 'stipple', label: 'Stipple', icon: '⣿', cat: 'texture', size: 6, hardness: 0.9, flow: 1, opacity: 1, spacing: 1.6, pressureSize: 0.5, pressureFlow: 0, smoothing: 0.1, scatter: 2.5, count: 2, sizeJitter: 0.5 },
+  { id: 'splatter', label: 'Splatter', icon: '💥', cat: 'texture', size: 50, hardness: 1, flow: 1, opacity: 1, spacing: 1.2, pressureSize: 0.4, pressureFlow: 0, smoothing: 0, shape: 'splat', scatter: 0.8, sizeJitter: 0.6, angleJitter: 1 },
+  { id: 'hatch', label: 'Hatching', icon: '▤', cat: 'texture', size: 40, hardness: 1, flow: 0.8, opacity: 1, spacing: 0.7, pressureSize: 0.3, pressureFlow: 0.4, smoothing: 0.2, shape: 'hatch', angle: -45 },
+  { id: 'noise', label: 'Grain shader', icon: '🌫️', cat: 'texture', size: 90, hardness: 0.2, flow: 0.25, opacity: 1, spacing: 0.15, pressureSize: 0.2, pressureFlow: 0.8, smoothing: 0.15, texture: 0.95, angleJitter: 1 },
+  { id: 'fur', label: 'Fur and hair', icon: '🦊', cat: 'texture', size: 30, hardness: 1, flow: 0.7, opacity: 1, spacing: 0.25, pressureSize: 0.5, pressureFlow: 0.3, smoothing: 0.3, shape: 'blade', follow: true, scatter: 0.35, count: 3, sizeJitter: 0.4, angleJitter: 0.04 },
+  { id: 'foliage', label: 'Leaves', icon: '🍃', cat: 'nature', size: 40, hardness: 1, flow: 1, opacity: 1, spacing: 0.45, pressureSize: 0.4, pressureFlow: 0, smoothing: 0.1, shape: 'leaf', scatter: 0.9, count: 2, sizeJitter: 0.5, angleJitter: 1, colorJitter: 0.35 },
+  { id: 'grass', label: 'Grass', icon: '🌱', cat: 'nature', size: 50, hardness: 1, flow: 1, opacity: 1, spacing: 0.12, pressureSize: 0.5, pressureFlow: 0, smoothing: 0.1, shape: 'blade', angle: -90, scatter: 0.25, count: 2, sizeJitter: 0.5, angleJitter: 0.06, colorJitter: 0.25 },
+  { id: 'clouds', label: 'Clouds', icon: '☁️', cat: 'nature', size: 120, hardness: 0.2, flow: 0.25, opacity: 1, spacing: 0.25, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, shape: 'cloud', scatter: 0.35, sizeJitter: 0.4, angleJitter: 1 },
+  { id: 'stars', label: 'Stars and sparkles', icon: '✨', cat: 'nature', size: 26, hardness: 1, flow: 1, opacity: 1, spacing: 1.5, pressureSize: 0.4, pressureFlow: 0, smoothing: 0, shape: 'star', scatter: 2, sizeJitter: 0.75, angleJitter: 0.05 },
+  { id: 'glow', label: 'Soft glow', icon: '🔆', cat: 'nature', size: 90, hardness: 0, flow: 0.12, opacity: 1, spacing: 0.08, pressureSize: 0.3, pressureFlow: 0.8, smoothing: 0.25, glow: true },
+  { id: 'neon', label: 'Neon tube', icon: '💡', cat: 'nature', size: 26, hardness: 1, flow: 0.9, opacity: 1, spacing: 0.06, pressureSize: 0.2, pressureFlow: 0, smoothing: 0.5, shape: 'glow', glow: true },
+  { id: 'texture-eraser', label: 'Rough eraser', icon: '🪨', cat: 'erase', size: 50, hardness: 0.55, flow: 0.6, opacity: 1, spacing: 0.12, pressureSize: 0.4, pressureFlow: 0.6, smoothing: 0.1, texture: 0.8, erase: true },
+];
+/** Brush groups for the brush list (Kralnu standard: no shotgun grids). */
+export const BRUSH_CATS = [
+  { id: 'sketch', label: 'Sketch', icon: '✏️' }, { id: 'ink', label: 'Ink', icon: '🖋️' }, { id: 'paint', label: 'Paint', icon: '🖌️' },
+  { id: 'texture', label: 'Texture', icon: '⣿' }, { id: 'nature', label: 'Nature & FX', icon: '🍃' }, { id: 'erase', label: 'Erasers', icon: '🧽' },
 ];
 export const brushById = id => BRUSHES.find(b => b.id === id) || BRUSHES[0];
 
@@ -165,6 +200,10 @@ export const BRUSH_SETTINGS = [
   { key: 'smoothing', label: 'Steadying', min: 0, max: 0.9, step: 0.05, hint: 'Smooths shaky lines; lags a little' },
   { key: 'pressureSize', label: 'Pressure → size', min: 0, max: 1, step: 0.05, hint: 'Stylus only' },
   { key: 'pressureFlow', label: 'Pressure → flow', min: 0, max: 1, step: 0.05, hint: 'Stylus only' },
+  { key: 'scatter', label: 'Scatter', min: 0, max: 3, step: 0.05, hint: 'Throws each dab away from the line' },
+  { key: 'sizeJitter', label: 'Size wobble', min: 0, max: 1, step: 0.05, hint: 'Some dabs smaller than others' },
+  { key: 'angleJitter', label: 'Turn wobble', min: 0, max: 1, step: 0.05, hint: 'Turns shaped dabs at random' },
+  { key: 'colorJitter', label: 'Colour wobble', min: 0, max: 1, step: 0.05, hint: 'Varies the colour a little per dab' },
 ];
 /** A preset with someone's overrides applied (unknown or out-of-range values ignored). */
 export function brushWith(id, overrides) {
@@ -180,7 +219,7 @@ export const SIZE_MIN = 1, SIZE_MAX = 500;
 /** Size and flow of one dab for pen pressure p (0..1); taper (0..1) thins stroke ends. */
 export function dabFor(brush, { size, opacity }, p, taper = 1) {
   const ps = brush.pressureSize ?? 0, pf = brush.pressureFlow ?? 0;
-  const s = Math.max(0.5, size * (1 - ps + ps * p) * taper);
+  const s = Math.max(0.5, size * Math.max(brush.minSize || 0, (1 - ps + ps * p)) * taper);
   const f = clamp(brush.flow * (1 - pf + pf * p), 0.005, 1);
   return { size: s, flow: f, opacity: clamp(opacity, 0.01, 1) };
 }
@@ -217,15 +256,52 @@ export function smoothPoint(prev, pt, smoothing) {
  * `grow` spreads the fill a few pixels so it tucks under anti-aliased line edges.
  */
 export function floodFill(target, sample, w, h, x, y, rgba, tolerance = 32, grow = 1) {
-  x = Math.floor(x); y = Math.floor(y);
-  if (x < 0 || y < 0 || x >= w || y >= h) return null;
-  const i0 = (y * w + x) * 4;
+  const reg = floodRegion(sample, w, h, x, y, tolerance);
+  if (!reg) return null;
+  let { mask: m, x0, y0, x1, y1 } = reg;
+  // Grow the area so the fill slips under the soft edge of the lines around it.
+  for (let g = 0; g < grow; g++) {
+    const n = m.slice();
+    for (let yy = Math.max(0, y0 - 1); yy <= Math.min(h - 1, y1 + 1); yy++) for (let xx = Math.max(0, x0 - 1); xx <= Math.min(w - 1, x1 + 1); xx++) {
+      const k = yy * w + xx;
+      if (m[k]) continue;
+      if ((xx > 0 && m[k - 1]) || (xx < w - 1 && m[k + 1]) || (yy > 0 && m[k - w]) || (yy < h - 1 && m[k + w])) n[k] = 1;
+    }
+    m = n; x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1);
+  }
+  const [r, g, b, a] = rgba;
+  for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+    const k = yy * w + xx;
+    if (!m[k]) continue;
+    const o = k * 4;
+    // Paint "over" what is there, so filling under a soft edge blends instead of leaving a halo.
+    const da = target[o + 3] / 255, fa = a / 255, oa = fa + da * (1 - fa);
+    if (oa <= 0) continue;
+    target[o] = Math.round((r * fa + target[o] * da * (1 - fa)) / oa);
+    target[o + 1] = Math.round((g * fa + target[o + 1] * da * (1 - fa)) / oa);
+    target[o + 2] = Math.round((b * fa + target[o + 2] * da * (1 - fa)) / oa);
+    target[o + 3] = Math.round(oa * 255);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** A test for "like the colour at pixel index i0" on RGBA bytes (see-through areas match each other). */
+function likeAt(sample, i0, tolerance) {
   const sr = sample[i0], sg = sample[i0 + 1], sb = sample[i0 + 2], sa = sample[i0 + 3];
-  const like = i => {
+  return i => {
     const a = sample[i + 3];
     if (sa === 0 && a === 0) return true;
     return Math.max(Math.abs(sample[i] - sr), Math.abs(sample[i + 1] - sg), Math.abs(sample[i + 2] - sb), Math.abs(a - sa)) <= tolerance;
   };
+}
+/**
+ * The connected area of pixels like the one at (x, y) (scanline flood). Returns { mask (1 = in, per pixel),
+ * x0, y0, x1, y1 } or null when the point is outside. Used by the bucket and the magic wand.
+ */
+export function floodRegion(sample, w, h, x, y, tolerance = 32) {
+  x = Math.floor(x); y = Math.floor(y);
+  if (x < 0 || y < 0 || x >= w || y >= h) return null;
+  const like = likeAt(sample, (y * w + x) * 4, tolerance);
   const mask = new Uint8Array(w * h);
   const stack = [x, y];
   let x0 = x, x1 = x, y0 = y, y1 = y;
@@ -251,31 +327,17 @@ export function floodFill(target, sample, w, h, x, y, rgba, tolerance = 32, grow
       }
     }
   }
-  // Grow the area so the fill slips under the soft edge of the lines around it.
-  let m = mask;
-  for (let g = 0; g < grow; g++) {
-    const n = m.slice();
-    for (let yy = Math.max(0, y0 - 1); yy <= Math.min(h - 1, y1 + 1); yy++) for (let xx = Math.max(0, x0 - 1); xx <= Math.min(w - 1, x1 + 1); xx++) {
-      const k = yy * w + xx;
-      if (m[k]) continue;
-      if ((xx > 0 && m[k - 1]) || (xx < w - 1 && m[k + 1]) || (yy > 0 && m[k - w]) || (yy < h - 1 && m[k + w])) n[k] = 1;
-    }
-    m = n; x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1);
-  }
-  const [r, g, b, a] = rgba;
-  for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
-    const k = yy * w + xx;
-    if (!m[k]) continue;
-    const o = k * 4;
-    // Paint "over" what is there, so filling under a soft edge blends instead of leaving a halo.
-    const da = target[o + 3] / 255, fa = a / 255, oa = fa + da * (1 - fa);
-    if (oa <= 0) continue;
-    target[o] = Math.round((r * fa + target[o] * da * (1 - fa)) / oa);
-    target[o + 1] = Math.round((g * fa + target[o + 1] * da * (1 - fa)) / oa);
-    target[o + 2] = Math.round((b * fa + target[o + 2] * da * (1 - fa)) / oa);
-    target[o + 3] = Math.round(oa * 255);
-  }
-  return { x0, y0, x1, y1 };
+  return { mask, x0, y0, x1, y1 };
+}
+/** Every pixel in the picture like the one at (x, y), connected or not ("select colour"). Same result shape. */
+export function colourRegion(sample, w, h, x, y, tolerance = 32) {
+  x = Math.floor(x); y = Math.floor(y);
+  if (x < 0 || y < 0 || x >= w || y >= h) return null;
+  const like = likeAt(sample, (y * w + x) * 4, tolerance);
+  const mask = new Uint8Array(w * h);
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let yy = 0, k = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++, k++) if (like(k * 4)) { mask[k] = 1; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+  return x1 < 0 ? null : { mask, x0, y0, x1, y1 };
 }
 
 /* ---------- view ---------- */
@@ -337,7 +399,7 @@ export const fileBase = name => (String(name || 'painting').trim().replace(/[^\w
 export async function toAssetData(p, encode) {
   const layers = [];
   for (const l of p.layers) layers.push({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alphaLock: l.alphaLock, image: l.data ? await encode(l.data) : null });
-  return { width: p.w, height: p.h, paper: p.paper, active: p.active, thumbs: p.thumbs || null, layers };
+  return { width: p.w, height: p.h, paper: p.paper, active: p.active, thumbs: p.thumbs || null, persp: p.persp || null, anim: p.anim || null, layers };
 }
 export async function fromAsset(json, decode) {
   const asset = json && typeof json === 'object' ? json : null;
@@ -347,7 +409,7 @@ export async function fromAsset(json, decode) {
   if (!d || !Array.isArray(d.layers)) throw new Error('That is not a Studio Art file.');
   const layers = [];
   for (const l of d.layers) layers.push({ ...l, data: typeof (l && l.image) === 'string' && l.image.startsWith('data:image/') ? await decode(l.image) : null });
-  const p = normalizePainting({ name: asset.name || d.name, w: d.width, h: d.height, paper: d.paper, active: d.active, thumbs: d.thumbs, layers });
+  const p = normalizePainting({ name: asset.name || d.name, w: d.width, h: d.height, paper: d.paper, active: d.active, thumbs: d.thumbs, persp: d.persp, anim: d.anim, layers });
   p.id = uid();
   return p;
 }
@@ -440,4 +502,60 @@ export function transformCorners(box, t) {
     const r = rot2((box.x + u * box.w - cx) * t.sx, (box.y + v * box.h - cy) * t.sy, t.rot);
     return { x: cx + t.dx + r.x, y: cy + t.dy + r.y };
   });
+}
+
+/* ---------- blur (v0.19): a fast Gaussian look-alike (three box blurs), for browsers without canvas filters ---------- */
+
+/** Box sizes whose three passes approximate a Gaussian of standard deviation sigma. */
+export function gaussBoxes(sigma, n = 3) {
+  const wIdeal = Math.sqrt((12 * sigma * sigma / n) + 1);
+  let wl = Math.floor(wIdeal); if (wl % 2 === 0) wl--;
+  const wu = wl + 2, m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+  return Array.from({ length: n }, (_, i) => Math.max(0, ((i < m ? wl : wu) - 1) / 2));
+}
+function boxPass(src, dst, w, h, r, stride, chans) {
+  // horizontal running-sum box blur of radius r over `chans` interleaved channels; edges clamp
+  const k = 1 / (2 * r + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let c = 0; c < chans; c++) {
+      let acc = 0;
+      for (let i = -r; i <= r; i++) acc += src[(row + Math.min(w - 1, Math.max(0, i))) * stride + c];
+      for (let x = 0; x < w; x++) {
+        dst[(row + x) * stride + c] = acc * k;
+        acc += src[(row + Math.min(w - 1, x + r + 1)) * stride + c] - src[(row + Math.max(0, x - r)) * stride + c];
+      }
+    }
+  }
+}
+function transpose(src, dst, w, h, stride) {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < stride; c++) dst[(x * h + y) * stride + c] = src[(y * w + x) * stride + c];
+}
+/**
+ * Blur RGBA bytes (w × h) in place with a Gaussian-like blur of standard deviation sigma. Colour is blurred
+ * premultiplied by alpha (no dark fringes where paint meets see-through). alphaOnly: just the alpha channel.
+ */
+export function blurRGBA(data, w, h, sigma, { alphaOnly = false } = {}) {
+  if (!(sigma > 0)) return data;
+  const n = w * h, chans = alphaOnly ? 1 : 4;
+  // 8-bit working buffers keep memory down on big paintings (4 bytes a pixel each)
+  let a = new Uint8ClampedArray(n * chans), b = new Uint8ClampedArray(n * chans);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4, al = data[o + 3];
+    if (alphaOnly) a[i] = al;
+    else { const f = al / 255; a[i * 4] = data[o] * f; a[i * 4 + 1] = data[o + 1] * f; a[i * 4 + 2] = data[o + 2] * f; a[i * 4 + 3] = al; }
+  }
+  const boxes = gaussBoxes(sigma).map(Math.round);
+  for (const r of boxes) if (r > 0) { boxPass(a, b, w, h, r, chans, chans); [a, b] = [b, a]; }
+  transpose(a, b, w, h, chans); [a, b] = [b, a];
+  for (const r of boxes) if (r > 0) { boxPass(a, b, h, w, r, chans, chans); [a, b] = [b, a]; }
+  transpose(a, b, h, w, chans); [a, b] = [b, a];
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    if (alphaOnly) { data[o + 3] = a[i]; continue; }
+    const al = a[i * 4 + 3];
+    data[o + 3] = al;
+    if (al > 0.5) { const f = 255 / al; data[o] = a[i * 4] * f; data[o + 1] = a[i * 4 + 1] * f; data[o + 2] = a[i * 4 + 2] * f; }
+  }
+  return data;
 }

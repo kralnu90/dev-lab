@@ -49,7 +49,7 @@ export async function loadPainting(id) {
 /** thumb: a small picture Blob for the home card (kept from before when undefined). */
 export async function savePainting(p, thumb) {
   if (thumb === undefined) { const old = await run('meta', 'readonly', s => s.get(p.id)); thumb = old ? old.thumb : null; }
-  const rec = { id: p.id, name: p.name, w: p.w, h: p.h, paper: p.paper, active: p.active, created: p.created, modified: p.modified, ref: p.ref || null, thumbs: p.thumbs || null,
+  const rec = { id: p.id, name: p.name, w: p.w, h: p.h, paper: p.paper, active: p.active, created: p.created, modified: p.modified, ref: p.ref || null, thumbs: p.thumbs || null, persp: p.persp || null, anim: p.anim || null,
     layers: p.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alphaLock: l.alphaLock, data: l.data })) };
   await run(['paintings', 'meta'], 'readwrite', (ps, ms) => { ps.put(rec); ms.put(metaOf(p, thumb)); });
 }
