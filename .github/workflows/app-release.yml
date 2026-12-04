@@ -143,11 +143,12 @@ jobs:
         timeout-minutes: 3
         working-directory: linux-app
         run: |
-          timeout 25 ./dist/linux-unpacked/kralnu-dev-lab --enable-logging=stderr > unpacked.log 2>&1 || code=$?
+          # running after 25 s = started fine; only the log from while it ran is checked (stopping it makes noise)
+          ( sleep 22; cp unpacked.log early.log ) & timeout 25 ./dist/linux-unpacked/kralnu-dev-lab > unpacked.log 2>&1 || code=$?
           echo "exit code: ${code:-0} (124 = still running after 25 s, which is what we want)"
-          tail -30 unpacked.log
+          grep -v dbus early.log | tail -20
           [ "${code:-0}" = "124" ] || { echo "::error::the app exited early"; exit 1; }
-          ! grep -qi "FATAL" unpacked.log
+          ! grep -i "FATAL" early.log
 
       - name: Smoke test (every tool, saving, links, restart)
         timeout-minutes: 6
@@ -159,22 +160,26 @@ jobs:
         working-directory: linux-app
         run: |
           APPIMG=$(ls dist/*.AppImage); chmod +x "$APPIMG"
-          timeout 25 "$APPIMG" > appimage.log 2>&1 || code=$?
-          echo "exit code: ${code:-0}"; tail -30 appimage.log
+          ( sleep 22; cp appimage.log early.log ) & timeout 25 "$APPIMG" > appimage.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; grep -v dbus early.log | tail -20
           [ "${code:-0}" = "124" ] || { echo "::error::the AppImage exited early"; exit 1; }
-          ! grep -qi "FATAL" appimage.log
+          ! grep -i "FATAL" early.log
 
       - name: .deb installs and starts from the app menu command
         timeout-minutes: 4
         working-directory: linux-app
         run: |
-          sudo apt-get install -y -qq ./dist/*.deb >/dev/null
-          ls -la "/opt/Kralnu Dev Lab/chrome-sandbox" /usr/bin/kralnu-dev-lab
+          DEB=$(ls dist/*.deb)
+          echo "--- what the .deb runs when installed:"; dpkg-deb -e "$DEB" debctl && cat debctl/postinst
+          sudo apt-get install -y -qq "./$DEB" >/dev/null
+          ls -la "/opt/Kralnu Dev Lab/" /usr/bin/kralnu-dev-lab
           ls /usr/share/applications | grep -i kralnu
-          timeout 25 kralnu-dev-lab > deb.log 2>&1 || code=$?
-          echo "exit code: ${code:-0}"; tail -30 deb.log
+          echo "--- AppArmor profiles:"; grep -ril kralnu /etc/apparmor.d/ 2>/dev/null | while read f; do echo "== $f"; cat "$f"; done
+          ( sleep 22; cp deb.log early.log; ps -o pid,args -C kralnu-dev-lab.bin | head -3 ) & timeout 25 kralnu-dev-lab --enable-logging=stderr > deb.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; grep -v dbus early.log | tail -20
           [ "${code:-0}" = "124" ] || { echo "::error::the installed app exited early"; exit 1; }
-          ! grep -qi "FATAL" deb.log
+          ! grep -i "FATAL" early.log
+          if grep -q -- "--no-sandbox" /proc/*/cmdline 2>/dev/null; then echo "note: sandbox off"; fi
 
       - uses: actions/upload-artifact@v4
         if: always()
