@@ -363,6 +363,15 @@ background, stickers at their first frame, drawing), `audio/…` (every sound an
 - Part 3 (v0.18.0): `thumbs: { "cols": 1–4, "rows": 1–4 } | null` marks a thumbnail sheet (boxes drawn on screen only; their
   positions come from `thumbFrames` in `studio-art/js/formats.js`). Timelapse frames live in the `timelapse` store of the
   `kralnu-studio-art` database (`{ pid, n, blob }`, JPEG, ≤ 720 px, at most 600 per painting) and are never exported.
+- v0.19.0: `persp` and `anim` (both optional, `null` when unused):
+  - `persp: { "kind": "one" | "two" | "three" | "iso", "vps": [{ "x", "y" }], "density": 4–60, "snap": true }` –
+    perspective guides; vanishing points are in painting pixels and may lie outside the painting (one point for `one`,
+    two for `two`, three for `three`, none for `iso`). Guides are drawn on screen only.
+  - `anim: { "on": true, "fps": 1–60, "onion": 0–3, "onionOpacity": 0.05–1, "loop": "loop" | "pingpong" | "once",
+    "bg": false, "fg": false, "holds": { "<layer id>": 2–24 } }` – animation: every layer is a frame, bottom first,
+    except the bottom layer when `bg` and the top layer when `fg` (those show on every frame). `holds` keeps a frame on
+    screen for that many frames. Readers that don't know about animation see all the frames stacked.
+  - Background presets are ordinary layers (locked, named `Background – <preset>`) at the bottom; nothing new in the file.
 
 ### Studio Art → Pixel Art handoff (v0.18.0)
 

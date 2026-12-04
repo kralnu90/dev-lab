@@ -116,7 +116,7 @@ export async function openTimelapse(rec, settings) {
 }
 
 /** Record the frames into a video (real time). Returns { blob, ext }. */
-export async function recordTimelapse(blobs, { fps = 15, w, h, onProgress } = {}) {
+export async function recordTimelapse(blobs, { fps = 15, w, h, onProgress, durations = null, holdEnd = 2000 } = {}) {
   const { canRecordVideo, videoFormat } = await import('../../storyboard/js/video.js');
   if (!canRecordVideo()) throw new Error('This browser can\'t record video. Try Chrome, Edge or a recent Safari.');
   const fmt = videoFormat();
@@ -134,14 +134,17 @@ export async function recordTimelapse(blobs, { fps = 15, w, h, onProgress } = {}
   const stopped = new Promise(res => { mr.onstop = res; });
   mr.start(250);
   try {
+    // each frame shows for 1/fps s, or its own time (animations with held frames)
     const step = 1000 / fps, start = performance.now();
+    let at = 0;
     for (let n = 0; n < blobs.length; n++) {
       await draw(blobs[n]);
       onProgress && onProgress(n / blobs.length);
-      const wait = start + (n + 1) * step - performance.now();
+      at += durations ? durations[n] : step;
+      const wait = start + at - performance.now();
       if (wait > 0) await new Promise(r => setTimeout(r, wait));
     }
-    await new Promise(r => setTimeout(r, 2000)); // hold the finished painting for 2 s
+    if (holdEnd > 0) await new Promise(r => setTimeout(r, holdEnd)); // hold the finished painting (timelapse)
   } finally { mr.stop(); await stopped; stream.getTracks().forEach(t => t.stop()); cv.remove(); }
   return { blob: new Blob(chunks, { type: fmt.mime.split(';')[0] }), ext: fmt.ext };
 }

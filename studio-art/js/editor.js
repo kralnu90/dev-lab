@@ -3,8 +3,12 @@
 import { h, toast, menuSheet, promptSheet, confirmSheet, sheet, pickFiles, segmented, row, toggle } from '../../tileset-creator/js/ui.js';
 import { History } from '../../tileset-creator/js/history.js';
 import { savePainting, deletePainting } from './storage.js';
-import { BRUSHES, brushById, brushWith, SIZE_MIN, SIZE_MAX, PAPERS, SYMMETRY, fitView, zoomAt, toPainting, toScreen, gestureView, rotateAt, flipAt,
-  addRecent, newLayer, newPainting, maxLayersFor, snapShape, shapePoints, transformCorners } from './model.js';
+import { BRUSHES, BRUSH_CATS, brushById, brushWith, SIZE_MIN, SIZE_MAX, PAPERS, SYMMETRY, fitView, zoomAt, toPainting, toScreen, gestureView, rotateAt, flipAt,
+  addRecent, newLayer, newPainting, maxLayersFor, snapShape, shapePoints, transformCorners, ZOOM_MIN, ZOOM_MAX } from './model.js';
+import { PERSPECTIVES, defaultPersp, cleanPersp, lineFamilies, chooseLine, projectToLine, perspLines, perspBounds } from './assist.js';
+import { BACKGROUNDS, BG_PREFIX, bgById, drawBackground, backgroundTiles, bgIsOverlay } from './backgrounds.js';
+import { FILTERS, openFilter, openText } from './filters.js';
+import { createTimeline, startAnimation, openAnimExport } from './animation.js';
 import { GUIDES, guideLines, thumbFrames } from './formats.js';
 import { pickFromLab, placement } from './lab-io.js';
 import { TimelapseRecorder, openTimelapse } from './timelapse.js';
@@ -20,6 +24,11 @@ const SHAPE_MODES = [
   { id: 'bucket', icon: '🪣', label: 'Bucket' }, { id: 'gradient', icon: '🌈', label: 'Gradient' },
   { id: 'line', icon: '／', label: 'Line' }, { id: 'rect', icon: '▭', label: 'Rectangle' }, { id: 'ellipse', icon: '◯', label: 'Ellipse' },
 ];
+const SEL_MODES = [
+  { id: 'rect', icon: '▭', label: 'Rectangle' }, { id: 'ellipse', icon: '◯', label: 'Ellipse' }, { id: 'lasso', icon: '➰', label: 'Lasso' },
+  { id: 'poly', icon: '⬠', label: 'Polygon' }, { id: 'wand', icon: '🪄', label: 'Magic wand' }, { id: 'colour', icon: '🎯', label: 'Same colour' },
+];
+const SEL_OPS = [{ id: 'new', label: 'New', title: 'Replace the selection' }, { id: 'add', label: '＋', title: 'Add to the selection' }, { id: 'subtract', label: '−', title: 'Take away from the selection' }, { id: 'intersect', label: '∩', title: 'Keep only the overlap' }];
 let clipboard = null; // { canvas, box } – shared between paintings while the app is open
 
 export async function openEditor(root, doc, { onHome, onOpen, settings }) {
@@ -36,6 +45,9 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   let selMode = settings.get('selMode', 'rect'), shapeMode = settings.get('shapeMode', 'bucket');
   let shapeFill = settings.get('shapeFill', false), snap = settings.get('snap', false), gradKind = settings.get('gradKind', 'linear');
   painter.symmetry = settings.get('symmetry', 'off');
+  if (!SEL_MODES.some(m => m.id === selMode)) selMode = 'rect';
+  let selOp = 'new', wandTol = settings.get('wandTol', 32), wandAll = settings.get('wandAll', true);
+  let perspEdit = false, perspDrag = null, assist = null, quickTimer = 0, playImg = null;
   const brushState = id => { const b = brushById(id), st = settings.get('b:' + id, null); return { size: st?.size ?? b.size, opacity: st?.opacity ?? 1 }; };
   const shapeState = () => ({ size: settings.get('shapeSize', 8), opacity: settings.get('shapeOpacity', 1) });
   const curBrushId = () => (tool === 'eraser' ? eraserId : brushId);
@@ -65,8 +77,12 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   const swatch = h('span', { class: 'color-dot' });
   const colorTool = h('button', { class: 'tool', 'aria-label': 'Colour', title: 'Colour (hold on the painting to pick one)' }, h('span', { class: 'ti' }, swatch), h('span', { class: 'tl' }, 'Colour'));
   const layersTool = h('button', { class: 'tool layers-tool', 'aria-label': 'Layers', title: 'Layers' }, h('span', { class: 'ti' }, '📚'), h('span', { class: 'tl' }, 'Layers'));
-  const ed = { doc, painter, structural, pixel, touch, redraw: () => requestRender(), refresh: () => panel.update(), setActive, importPicture };
+  const ed = { doc, painter, structural, pixel, touch, redraw: () => requestRender(), refresh: () => panel.update(), setActive, importPicture, settings,
+    afterChange: () => afterChange(), setPlayImage: c => { playImg = c; requestRender(); }, flush: () => flush(), afterAnimToggle: () => { renderOpts(); fitSoon(); } };
   const panel = layersPanel(ed);
+  ed.panel = panel;
+  const timeline = createTimeline(ed);
+  const timelineHost = timeline.el;
   const dock = h('aside', { class: 'art-dock' }, panel);
   const shell = h('div', { class: 'editor art-editor' },
     h('header', { class: 'ts-top' },
@@ -76,7 +92,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       h('div', { class: 'top-right' }, undoBtn, redoBtn,
         h('button', { class: 'icon-btn export-btn', 'aria-label': 'Export', title: 'Export', onclick: () => { finishFloating(); openExport(painter, doc, settings, { onFlush: flush }); } }, '⤓', h('span', { class: 'lbl' }, ' Export')))),
     h('div', { class: 'ed-body' }, host, dock),
-    h('div', { class: 'ed-bottom' }, opts, quick,
+    h('div', { class: 'ed-bottom' }, timelineHost, opts, quick,
       h('div', { class: 'toolbar' }, brushTool, eraserTool, selectTool, shapeTool, colorTool, layersTool)));
   root.replaceChildren(shell);
 
@@ -113,8 +129,9 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     brushTool.querySelector('.ti').textContent = b.icon; brushTool.querySelector('.tl').textContent = b.label;
     eraserTool.querySelector('.ti').textContent = e.icon;
     shapeTool.querySelector('.ti').textContent = sm.icon;
-    subEl.textContent = { brush: b.label, eraser: e.label, select: selMode === 'rect' ? 'Select (rectangle)' : 'Select (lasso)', shape: sm.label, pick: 'Eyedropper' }[t];
+    subEl.textContent = { brush: b.label, eraser: e.label, select: `Select (${SEL_MODES.find(m => m.id === selMode).label.toLowerCase()})`, shape: sm.label, pick: 'Eyedropper' }[t];
     view.style.cursor = t === 'pick' ? 'copy' : t === 'shape' && shapeMode === 'bucket' ? 'cell' : 'crosshair';
+    if (t !== 'select' && selDraft && selMode === 'poly') selDraft = null;
     syncSliders(); renderOpts(); requestRender();
   }
   brushTool.onclick = () => (tool === 'brush' ? chooseBrush(false) : setTool('brush'));
@@ -131,18 +148,26 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     s.body.append(panel); panel.update();
   };
   function chooseBrush(erasers) {
-    const s = sheet({ title: erasers ? 'Eraser' : 'Brushes' });
-    const list = BRUSHES.filter(b => !!b.erase === erasers);
+    const s = sheet({ title: erasers ? 'Eraser' : 'Brushes', wide: !erasers });
     const cur = erasers ? eraserId : brushId;
-    s.body.append(h('div', { class: 'grid brush-grid' }, ...list.map(b => {
+    const tile = b => {
       const on = b.id === cur;
       return h('button', { class: 'tile' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { s.close(); if (erasers) { eraserId = b.id; settings.set('eraser', b.id); } else { brushId = b.id; settings.set('brush', b.id); } setTool(erasers ? 'eraser' : 'brush'); } },
         h('span', { class: 'ico' }, b.icon), h('span', { class: 'lbl' }, b.label), h('span', { class: 'sub' }, brushHint(b)), brushPreview(brushWith(b.id, settings.get('bo:' + b.id, {}))));
-    })),
-    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => { s.close(); openBrushSettings(cur, settings, { makePreview: brushPreview }); } }, `⚙️ ${brushById(cur).label} settings`)),
-    h('p', { class: 'hint' }, 'Each brush remembers its own size, opacity and settings.'));
+    };
+    const cats = BRUSH_CATS.filter(c => (c.id === 'erase') === erasers);
+    const sections = cats.map(c => h('section', { class: 'brush-sec', id: 'bcat-' + c.id }, cats.length > 1 ? h('h3', {}, `${c.icon} ${c.label}`) : null,
+      h('div', { class: 'grid brush-grid' }, ...BRUSHES.filter(b => b.cat === c.id).map(tile))));
+    // Jump chips to each group (the list is long: grouped, not one big grid).
+    const jump = cats.length > 1 ? h('div', { class: 'opts brush-jump' }, ...cats.map(c => h('button', { class: 'opt' + (brushById(cur).cat === c.id ? ' on' : ''), onclick: () => s.body.querySelector('#bcat-' + c.id).scrollIntoView({ behavior: 'smooth', block: 'start' }) }, `${c.icon} ${c.label}`))) : null;
+    s.body.append(jump || '', ...sections,
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => { s.close(); openBrushSettings(cur, settings, { makePreview: brushPreview }); } }, `⚙️ ${brushById(cur).label} settings`)),
+      h('p', { class: 'hint' }, 'Each brush remembers its own size, opacity and settings.'));
+    const sel = s.body.querySelector('.tile.on');
+    if (sel && !erasers) requestAnimationFrame(() => sel.scrollIntoView({ block: 'center' }));
   }
-  const brushHint = b => ({ pencil: 'Grainy, light lines', ink: 'Smooth, tapered lines', marker: 'Flat, see-through', paint: 'Builds up as you go over', airbrush: 'Soft spray', charcoal: 'Rough, textured', calligraphy: 'Flat nib, thick and thin', smudge: 'Blends and drags paint', eraser: 'Clean edges', 'soft-eraser': 'Fades things out' }[b.id] || '');
+  const brushHint = b => ({ pencil: 'Grainy, light lines', ink: 'Smooth, tapered lines', marker: 'Flat, see-through', paint: 'Builds up as you go over', airbrush: 'Soft spray', charcoal: 'Rough, textured', calligraphy: 'Flat nib, thick and thin', smudge: 'Blends and drags paint', eraser: 'Clean edges', 'soft-eraser': 'Fades things out',
+    mech: 'Thin, even sketch lines', crayon: 'Waxy and bumpy', pastel: 'Soft, chalky colour', fineliner: 'Same width all the way', gpen: 'Comic inking: thin to bold', brushpen: 'Bouncy, juicy lines', oil: 'Bristle streaks', gouache: 'Flat, matte, opaque', watercolour: 'Wet edges, see-through', wash: 'Big soft wet wash', blender: 'Gentle blend', spray: 'Spray-can speckles', stipple: 'Dots for shading', splatter: 'Ink splats', hatch: 'Parallel line shading', noise: 'Grainy soft shading', fur: 'Strands that follow the stroke', foliage: 'Scattered leaves', grass: 'Blades pointing up', clouds: 'Puffy soft shapes', stars: 'Twinkles and sparkles', glow: 'Adds light', neon: 'Glowing tube', 'texture-eraser': 'Breaks up edges' }[b.id] || '');
   function brushPreview(b) {
     const c = h('canvas', { class: 'brush-prev', width: 160, height: 40 });
     const tmp = new Painter({ w: 160, h: 40, paper: null, layers: [{ id: 'p', visible: true, opacity: 1, blend: 'source-over' }], active: 'p' });
@@ -170,10 +195,19 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
         chip('⇅ Flip', null, () => setFloat({ sy: -painter.floating.t.sy }), { 'aria-label': 'Flip upside down' }),
         chip('⟳ 90°', null, () => setFloat({ rot: painter.floating.t.rot + Math.PI / 2 }), { 'aria-label': 'Turn 90 degrees' }),
         chip('✕ Cancel', null, cancelFloating), chip('✓ Done', null, finishFloating, { class: 'opt done' }));
+    } else if (perspEdit) {
+      items.push(h('span', { class: 'opt-hint' }, 'Drag the round handles to move the vanishing points'),
+        chip('⤢ Show all', null, fitPersp, { title: 'Zoom out to see every point' }),
+        chip('↺ Reset', null, () => setPersp(defaultPersp(doc.persp.kind, doc.w, doc.h))),
+        chip('✓ Done', null, () => { perspEdit = false; renderOpts(); requestRender(); }, { class: 'opt done' }));
     } else if (tool === 'select') {
-      items.push(chip('▭ Rectangle', selMode === 'rect', () => { selMode = 'rect'; settings.set('selMode', 'rect'); setTool('select'); }),
-        chip('➰ Lasso', selMode === 'lasso', () => { selMode = 'lasso'; settings.set('selMode', 'lasso'); setTool('select'); }));
-      if (painter.sel) items.push(chip('✥ Transform', null, startTransform), chip('⧉ Copy', null, copy), chip('✂ Cut', null, cut), chip('🗑 Delete', null, clearSel), chip('⇄ Invert', null, () => { painter.invertSelection(); renderOpts(); requestRender(); }), chip('✕ Deselect', null, deselect));
+      for (const m of SEL_MODES) items.push(chip(`${m.icon} ${m.label}`, selMode === m.id, () => { selMode = m.id; settings.set('selMode', m.id); selDraft = null; setTool('select'); }));
+      const ops = segmented(SEL_OPS.map(o => ({ value: o.id, label: o.label })), selOp, v => { selOp = v; }, 'How a new selection combines');
+      [...ops.children].forEach((btn, i) => { btn.title = SEL_OPS[i].title; btn.setAttribute('aria-label', SEL_OPS[i].title); });
+      items.push(ops);
+      if (selMode === 'wand' || selMode === 'colour') items.push(chip(`Tolerance ${wandTol}`, null, chooseTolerance, { title: 'How alike colours must be' }), chip(wandAll ? '👁 Everything' : '📄 This layer', wandAll, () => { wandAll = !wandAll; settings.set('wandAll', wandAll); renderOpts(); }, { title: 'Look at the whole picture or only the layer you paint on' }));
+      if (selMode === 'poly' && selDraft) items.push(chip('✓ Close shape', null, closePoly, { class: 'opt done' }), chip('✕', null, () => { selDraft = null; renderOpts(); requestRender(); }, { 'aria-label': 'Cancel the shape' }));
+      if (painter.sel) items.push(chip('✥ Transform', null, startTransform), chip('⧉ Copy', null, copy), chip('✂ Cut', null, cut), chip('🗑 Delete', null, clearSel), chip('⇄ Invert', null, () => { painter.invertSelection(); renderOpts(); requestRender(); }), chip('◌ Edges', null, openEdges, { title: 'Feather, grow or shrink' }), chip('✕ Deselect', null, deselect));
       else items.push(chip('All', null, () => { painter.selectAll(); renderOpts(); requestRender(); }, { 'aria-label': 'Select all' }), chip('✥ Move layer', null, startTransform));
       if (clipboard) items.push(chip('📋 Paste', null, paste));
     } else if (tool === 'shape') {
@@ -183,6 +217,10 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       if (shapeMode === 'gradient') items.push(chip('Linear', gradKind === 'linear', () => { gradKind = 'linear'; settings.set('gradKind', gradKind); renderOpts(); }), chip('Radial', gradKind === 'radial', () => { gradKind = 'radial'; settings.set('gradKind', gradKind); renderOpts(); }), h('span', { class: 'opt-hint' }, 'Drag: colour → see-through'));
     } else if (painter.sel && (tool === 'brush' || tool === 'eraser')) {
       items.push(h('span', { class: 'opt-hint' }, 'Painting stays inside the selection'), chip('✕ Deselect', null, deselect));
+    }
+    if (doc.persp && !perspEdit && !painter.floating && (tool === 'brush' || tool === 'eraser' || (tool === 'shape' && shapeMode === 'line'))) {
+      items.push(chip(`📏 ${PERSPECTIVES.find(p => p.id === doc.persp.kind).label}: ${doc.persp.snap ? 'snapping' : 'guide only'}`, doc.persp.snap, () => { doc.persp.snap = !doc.persp.snap; touch(); renderOpts(); }, { title: 'Lines follow the perspective' }),
+        chip('✥ Move points', null, () => { perspEdit = true; fitPersp(); renderOpts(); }));
     }
     opts.replaceChildren(...items);
   }
@@ -218,8 +256,33 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     }
     g.fillRect(0, 0, doc.w, doc.h); g.restore();
     g.imageSmoothingEnabled = v.zoom < 2; g.imageSmoothingQuality = 'high';
-    g.drawImage(painter.comp, 0, 0);
+    if (playImg) { g.imageSmoothingEnabled = true; g.drawImage(playImg, 0, 0, doc.w, doc.h); }
+    else g.drawImage(painter.comp, 0, 0);
     const px = 1 / v.zoom; // one screen pixel in painting units
+    // Perspective guides: lines over the painting, vanishing points as handles (anywhere, even off the painting).
+    if (doc.persp && !playImg) {
+      const pl = perspLines(doc.persp, doc.w, doc.h);
+      if (perspEdit) {
+        // while moving the points, show the rays beyond the painting too (faint) so you can see them meet
+        g.save(); g.lineWidth = px; g.strokeStyle = 'rgba(40,150,255,.16)'; g.beginPath();
+        for (const l of pl) if (l.kind !== 'grid') { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+        g.stroke(); g.restore();
+      }
+      g.save(); g.beginPath(); g.rect(0, 0, doc.w, doc.h); g.clip(); g.lineWidth = px;
+      for (const kind of ['grid', 'ray', 'horizon']) {
+        g.beginPath();
+        for (const l of pl) if (l.kind === kind) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+        g.strokeStyle = kind === 'horizon' ? 'rgba(255,90,90,.85)' : kind === 'ray' ? 'rgba(40,150,255,.42)' : 'rgba(40,150,255,.25)';
+        g.lineWidth = (kind === 'horizon' ? 1.6 : 1) * px; g.stroke();
+      }
+      g.restore();
+      if (perspEdit || tool === 'brush' || tool === 'eraser' || tool === 'shape') doc.persp.vps.forEach((p, i) => {
+        g.save(); g.lineWidth = 2 * px; g.fillStyle = perspEdit ? '#ff8a3d' : 'rgba(255,138,61,.6)'; g.strokeStyle = '#fff';
+        g.beginPath(); g.arc(p.x, p.y, (perspEdit ? 11 : 6) * px, 0, Math.PI * 2); g.fill(); g.stroke();
+        if (perspEdit) { g.fillStyle = '#fff'; g.font = `bold ${12 * px}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), p.x, p.y); }
+        g.restore();
+      });
+    }
     // Thumbnail sheet boxes and composition guides (only on screen: never in the painting or exports).
     if (doc.thumbs) {
       g.save(); g.lineWidth = 1.5 * px; g.font = `bold ${Math.round(14 * px * 10) / 10}px system-ui, sans-serif`; g.textBaseline = 'top';
@@ -245,10 +308,19 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     // Selection: marching ants.
     const antsPath = polys => { g.beginPath(); for (const poly of polys) { poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); } };
     if (painter.sel && !painter.floating) {
-      g.save(); antsPath(painter.sel.polys); g.lineWidth = px; g.setLineDash([5 * px, 5 * px]);
-      g.strokeStyle = '#000'; g.lineDashOffset = -ants * px; g.stroke(); g.strokeStyle = '#fff'; g.lineDashOffset = -ants * px + 5 * px; g.stroke(); g.restore();
+      const o = painter.sel.outline;
+      g.save(); g.lineWidth = px; g.setLineDash([5 * px, 5 * px]);
+      g.strokeStyle = '#000'; g.lineDashOffset = -ants * px; g.stroke(o); g.strokeStyle = '#fff'; g.lineDashOffset = -ants * px + 5 * px; g.stroke(o); g.restore();
     }
-    if (selDraft) { g.save(); antsPath([selDraft]); g.lineWidth = 1.5 * px; g.setLineDash([4 * px, 4 * px]); g.strokeStyle = '#7c5cff'; g.stroke(); g.restore(); }
+    if (selDraft) {
+      g.save(); g.lineWidth = 1.5 * px; g.setLineDash([4 * px, 4 * px]); g.strokeStyle = '#7c5cff';
+      if (selMode === 'poly') {
+        g.beginPath(); selDraft.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke();
+        g.setLineDash([]); g.fillStyle = '#fff';
+        for (const [i, p] of selDraft.slice(0, -1).entries()) { g.beginPath(); g.arc(p.x, p.y, (i ? 3.5 : 6) * px, 0, Math.PI * 2); g.fill(); g.stroke(); }
+      } else { antsPath([selDraft]); g.stroke(); }
+      g.restore();
+    }
     // Transform box and handles.
     if (painter.floating) {
       const c = transformCorners(painter.floating.box, painter.floating.t);
@@ -300,7 +372,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   /* ---------- pointer input ---------- */
   const pointers = new Map();
   let mode = null, gesture = null, spaceDown = false, strokeId = null, prevTool = null, tapUndo = null, holdTimer = 0, downAt = null;
-  let selDraft = null, shapeStart = null, tf = null;
+  let selDraft = null, shapeStart = null, tf = null, lastPaint = null, quickAt = null, polyTap = null;
   const local = e => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const paintPt = e => { const l = local(e), p = toPainting(v, l.x, l.y); return { x: p.x, y: p.y, p: e.pointerType === 'pen' && settings.get('pressure', true) ? (e.pressure || 0.5) : 1 }; };
   const settingsFor = () => {
@@ -338,10 +410,18 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       return;
     }
     if (pointers.size > 1) return;
+    if (timeline.playing) { timeline.stop(); return; }
     if (e.button === 1 || spaceDown) { mode = 'pan'; gesture = { start: l, v: { ...v } }; view.style.cursor = 'grabbing'; return; }
     if (e.button > 0) return;
     const p = paintPt(e);
     downAt = { ...l, t: performance.now() };
+    // Moving vanishing points (or dragging the view around between them).
+    if (perspEdit && doc.persp) {
+      let best = -1, bd = 34;
+      doc.persp.vps.forEach((q, i) => { const sp = toScreen(v, q.x, q.y), d = Math.hypot(sp.x - l.x, sp.y - l.y); if (d < bd) { bd = d; best = i; } });
+      if (best >= 0) { mode = 'persp'; perspDrag = { i: best }; } else { mode = 'pan'; gesture = { start: l, v: { ...v } }; }
+      return;
+    }
     // Moving / scaling / turning lifted pixels.
     if (painter.floating) {
       const hit = hitTransform(l);
@@ -355,8 +435,10 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     if (t === 'pick') { mode = 'pick'; pickAt(e); return; }
     if (t === 'select') {
       // Dragging inside a selection moves it (a tap without moving clears it, like a tap anywhere else).
-      if (insideSel(p)) { mode = 'maybeMove'; shapeStart = p; return; }
-      mode = 'select'; selDraft = selMode === 'rect' ? [p, p, p, p] : [p]; shapeStart = p; return;
+      if (insideSel(p) && selOp === 'new' && !selDraft) { mode = 'maybeMove'; shapeStart = p; return; }
+      if (selMode === 'poly') { polyDown(p, l); return; }
+      if (selMode === 'wand' || selMode === 'colour') { mode = 'wand'; return; }
+      mode = 'select'; selDraft = selMode === 'lasso' ? [p] : [p, p, p, p]; shapeStart = p; return;
     }
     const lay = painter.layer();
     if (t !== 'pick' && !lay.visible) { toast('This layer is hidden: show it (👁) to paint on it', { type: 'warn' }); return; }
@@ -368,7 +450,8 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       return;
     }
     if (painter.begin(p, settingsFor(), e.pointerType)) {
-      mode = 'paint'; strokeId = e.pointerId;
+      mode = 'paint'; strokeId = e.pointerId; lastPaint = p;
+      assist = doc.persp && doc.persp.snap && !painter.stroke.smudge ? { a: p, line: null, fams: lineFamilies(doc.persp) } : null;
       // Touch and hold (without moving) picks a colour instead.
       if (e.pointerType !== 'mouse') holdTimer = setTimeout(() => {
         if (mode === 'paint' && downAt && pointers.size === 1) { painter.cancel(); mode = 'pick'; prevTool = null; pickAt(e, local(e)); navigator.vibrate && navigator.vibrate(10); toast('Picked a colour', { ms: 1000 }); }
@@ -378,6 +461,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   view.addEventListener('pointermove', e => {
     const l = local(e);
     if (e.pointerType !== 'touch') { cursor = l; requestRender(); }
+    if (tool === 'select' && selMode === 'poly' && selDraft && (mode === 'poly' || !pointers.size)) { selDraft[selDraft.length - 1] = paintPt(e); requestRender(); }
     const pt = pointers.get(e.pointerId);
     if (!pt) return;
     pt.x = l.x; pt.y = l.y;
@@ -392,11 +476,30 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       v = { ...gesture.v, x: gesture.v.x + l.x - gesture.start.x, y: gesture.v.y + l.y - gesture.start.y }; requestRender();
     } else if (mode === 'paint' && e.pointerId === strokeId) {
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-      for (const ev of (evs.length ? evs : [e])) painter.move(paintPt(ev));
+      for (const ev of (evs.length ? evs : [e])) {
+        let q = paintPt(ev);
+        if (assist) {
+          // Perspective: once the stroke shows which way it is going, it locks onto that guide line.
+          if (!assist.line) { const s0 = toScreen(v, assist.a.x, assist.a.y), s1 = local(ev); if (Math.hypot(s1.x - s0.x, s1.y - s0.y) < 12) continue; assist.line = chooseLine(assist.fams, assist.a, q); }
+          if (assist.line) q = projectToLine(assist.line, q);
+        }
+        lastPaint = q;
+        if (painter.stroke && painter.stroke.straight) painter.straighten(q); else painter.move(q);
+      }
+      // QuickLine: stop and hold still for a moment at the end of a stroke and it snaps straight.
+      if (settings.get('quickLine', true) && !(assist && assist.line) && painter.stroke && !painter.stroke.smudge && !painter.stroke.straight && downAt && Math.hypot(l.x - downAt.x, l.y - downAt.y) > 16) {
+        if (!quickAt || Math.hypot(l.x - quickAt.x, l.y - quickAt.y) > 4) {
+          quickAt = { ...l }; clearTimeout(quickTimer);
+          quickTimer = setTimeout(() => { if (mode === 'paint' && painter.stroke && !painter.stroke.straight && painter.straighten(lastPaint)) { toast('Straight line: keep holding and move to aim it', { ms: 1400 }); navigator.vibrate && navigator.vibrate(8); } }, 650);
+        }
+      }
+    } else if (mode === 'persp' && perspDrag) {
+      const q = paintPt(e); doc.persp.vps[perspDrag.i] = { x: q.x, y: q.y }; requestRender();
     } else if (mode === 'pick') pickAt(e);
     else if (mode === 'select') {
       const p = paintPt(e);
       if (selMode === 'rect') { const a = shapeStart, b = e.shiftKey ? snapShape('rect', a, p) : p; selDraft = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }]; }
+      else if (selMode === 'ellipse') { const a = shapeStart, b = e.shiftKey ? snapShape('ellipse', a, p) : p; selDraft = shapePoints('ellipse', a, b).slice(0, -1); }
       else { const last = selDraft[selDraft.length - 1]; if (Math.hypot(p.x - last.x, p.y - last.y) * v.zoom > 3) selDraft.push(p); }
       requestRender();
     } else if (mode === 'shape') drawShape(shapeStart, paintPt(e), e.shiftKey);
@@ -419,6 +522,10 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       return;
     }
     const m = mode; mode = null; downAt = null;
+    clearTimeout(quickTimer); quickAt = null; assist = null;
+    if (m === 'persp') { perspDrag = null; touch(); return; }
+    if (m === 'poly') return;
+    if (m === 'wand' && !cancelled) { wandAt(paintPt(e)); return; }
     if (m === 'paint' && e.pointerId === strokeId) {
       strokeId = null;
       if (cancelled) { painter.cancel(); return; }
@@ -443,11 +550,16 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       const d = selDraft; selDraft = null;
       if (cancelled) { requestRender(); return; }
       const box = d && d.length > 2 ? d.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }) : null;
-      if (!box || (box.x1 - box.x0) * v.zoom < 4 || (box.y1 - box.y0) * v.zoom < 4) { if (painter.sel) deselect(); else requestRender(); return; } // a tap clears the selection
-      setSelection([d]);
+      if (!box || (box.x1 - box.x0) * v.zoom < 4 || (box.y1 - box.y0) * v.zoom < 4) { if (painter.sel && selOp === 'new') deselect(); else requestRender(); return; } // a tap clears the selection
+      setSelection([d], selOp);
     }
     if (m === 'transform') { tf = null; renderOpts(); }
-    if (m === 'maybeMove' && !cancelled) deselect();
+    if (m === 'maybeMove' && !cancelled) {
+      // a tap inside the selection: the wand picks again there, the polygon starts a new shape, others clear it
+      if (selMode === 'wand' || selMode === 'colour') { wandAt(paintPt(e)); return; }
+      deselect();
+      if (selMode === 'poly') { polyDown(paintPt(e), local(e)); mode = null; }
+    }
     if (m === 'pick') { setColor(color); if (prevTool) { setTool(prevTool); prevTool = null; } }
     if (m === 'pan') view.style.cursor = '';
   };
@@ -481,6 +593,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       return;
     }
     if (snap || shift) b = snapShape(shapeMode, a, b);
+    else if (shapeMode === 'line' && doc.persp && doc.persp.snap) { const line = chooseLine(lineFamilies(doc.persp), a, b); if (line) b = projectToLine(line, b); }
     const pts = shapePoints(shapeMode, a, b);
     const pad = st.size + 4, xs = pts.map(p => p.x), ys = pts.map(p => p.y);
     const box = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
@@ -492,7 +605,53 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   }
 
   /* ---------- selections and transform ---------- */
-  function setSelection(polys) { painter.setSelection(polys); renderOpts(); requestRender(); }
+  function setSelection(polys, op = 'new') { painter.setSelection(polys, op); renderOpts(); requestRender(); }
+  /** Polygon lasso: each tap adds a corner; tap the first corner, double-tap, Enter or ✓ Close shape to finish. */
+  function polyDown(p, l) {
+    mode = 'poly';
+    const now = performance.now();
+    if (!selDraft) { selDraft = [p, { ...p }]; polyTap = { ...l, t: now }; renderOpts(); requestRender(); return; }
+    const first = toScreen(v, selDraft[0].x, selDraft[0].y);
+    const dbl = polyTap && now - polyTap.t < 380 && Math.hypot(l.x - polyTap.x, l.y - polyTap.y) < 8;
+    polyTap = { ...l, t: now };
+    if ((Math.hypot(l.x - first.x, l.y - first.y) < 16 && selDraft.length > 3) || dbl) { closePoly(); return; }
+    selDraft[selDraft.length - 1] = p; selDraft.push({ ...p });
+    requestRender();
+  }
+  function closePoly() {
+    const pts = selDraft ? selDraft.slice(0, -1) : [];
+    selDraft = null; mode = null;
+    if (pts.length >= 3) setSelection([pts], selOp); else { toast('A shape needs at least three corners', { ms: 1500 }); renderOpts(); requestRender(); }
+  }
+  /** Magic wand / same colour at painting point p (combined with the selection by the current mode). */
+  function wandAt(p) {
+    if (p.x >= 0 && p.y >= 0 && p.x < doc.w && p.y < doc.h) {
+      const mask = painter.wandMask(p.x, p.y, { tolerance: wandTol, sampleAll: wandAll, contiguous: selMode === 'wand' });
+      if (mask) painter.setSelectionMask(mask, selOp);
+      if (!painter.sel) toast('Nothing like that colour there', { ms: 1500 });
+    } else if (selOp === 'new') painter.setSelection(null);
+    renderOpts(); requestRender();
+  }
+  function chooseTolerance() {
+    const s = sheet({ title: 'Tolerance' });
+    const r = h('input', { type: 'range', class: 'slider', min: 0, max: 160, step: 1, value: wandTol, 'aria-label': 'Tolerance' }), val = h('span', { class: 'val' }, String(wandTol));
+    r.oninput = () => { wandTol = +r.value; val.textContent = r.value; settings.set('wandTol', wandTol); renderOpts(); };
+    s.body.append(h('p', {}, 'How alike a colour must be to the one you tap to be selected. Low: only that exact colour. High: similar colours too.'), h('div', { class: 'bs-row' }, h('span', { class: 'bs-lbl' }, 'Tolerance'), r, val));
+  }
+  function openEdges() {
+    if (!painter.sel) return;
+    const s = sheet({ title: 'Selection edges' });
+    let n = settings.get('edgePx', 8);
+    const r = h('input', { type: 'range', class: 'slider', min: 1, max: 100, step: 1, value: n, 'aria-label': 'Pixels' }), val = h('span', { class: 'val' }, n + ' px');
+    r.oninput = () => { n = +r.value; val.textContent = n + ' px'; settings.set('edgePx', n); };
+    const go = fn => () => { s.close(); fn(); renderOpts(); requestRender(); };
+    s.body.append(h('div', { class: 'bs-row' }, h('span', { class: 'bs-lbl' }, 'How much'), r, val),
+      h('div', { class: 'export-grid' },
+        h('button', { class: 'btn ghost', onclick: go(() => painter.featherSelection(n)) }, '🌫️ Feather (soft edge)'),
+        h('button', { class: 'btn ghost', onclick: go(() => painter.growSelection(n)) }, '➕ Grow'),
+        h('button', { class: 'btn ghost', onclick: go(() => { if (!painter.growSelection(-n)) toast('Shrunk to nothing: the selection is gone', { ms: 2000 }); }) }, '➖ Shrink')),
+      h('p', { class: 'hint' }, 'Feather fades painting, fills and moves out at the edge instead of stopping hard.'));
+  }
   function deselect() { finishFloating(); painter.setSelection(null); renderOpts(); requestRender(); }
   function startTransform() {
     const l = painter.layer();
@@ -516,9 +675,11 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   function finishFloating() {
     if (!painter.floating) return;
     const moved = JSON.stringify(painter.floating.t) !== JSON.stringify({ dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 });
-    const label = painter.floating.pasted ? 'Paste' : 'Transform';
+    // (pasted pictures and text always land, even when not moved)
+    const label = painter.floating.pasted ? painter.floating.label || 'Paste' : 'Transform';
+    const pasted = painter.floating.pasted;
     const en = painter.commitFloating(label);
-    if (en && (moved || label === 'Paste')) pixel(en);
+    if (en && (moved || pasted)) pixel(en);
     renderOpts(); requestRender();
   }
   function cancelFloating() {
@@ -537,12 +698,13 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     const l = newLayer('Pasted');
     const i = doc.layers.findIndex(x => x.id === doc.active) + 1;
     structural('New layer', () => { doc.layers.splice(i, 0, l); doc.active = l.id; });
+    if (tool !== 'select') setTool('select'); // switch first: switching tools lands anything floating
     painter.setSelection(null);
     const box = { ...clipboard.box };
     if (box.x + box.w > doc.w || box.y + box.h > doc.h) { box.x = Math.max(0, Math.round((doc.w - box.w) / 2)); box.y = Math.max(0, Math.round((doc.h - box.h) / 2)); }
     painter.float(clipboard.canvas, box);
     painter.floating.pasted = true;
-    if (tool !== 'select') setTool('select'); else renderOpts();
+    renderOpts();
     requestRender();
   }
 
@@ -565,8 +727,8 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     hist.push({ label, undo: () => { apply(before); px && px.undo(); afterChange(); }, redo: () => { px && px.redo(); apply(after); } });
     painter.rebuild(); afterChange();
   }
-  function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); panel.update(); touch(); }
-  function afterChange() { panel.update(); requestRender(); touch(); rec.changed(); }
+  function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); timeline.apply(); panel.update(); touch(); }
+  function afterChange() { timeline.apply(); panel.update(); requestRender(); touch(); rec.changed(); }
 
   /* ---------- saving ---------- */
   function touch() {
@@ -603,12 +765,13 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     finishFloating();
     menuSheet(doc.name, [
       { icon: '✏️', label: 'Rename', action: async () => { const n = await promptSheet({ title: 'Rename painting', value: doc.name }); if (n) { doc.name = n.slice(0, 60); nameEl.textContent = doc.name; touch(); } } },
-      { icon: '🎚️', label: 'Adjust colours', hint: 'Hue, strength, brightness, contrast of this layer', action: () => openAdjust(painter, { onApply: en => pixel(en) }) },
-      { icon: '📥', label: 'Add a picture', hint: 'A file, a Pixel Art sprite, a level, or a reference to look at', action: addMenu },
-      { icon: '📐', label: 'Guides and checks', hint: 'Symmetry, thirds, greyscale, squint, flip the view', action: openChecks },
+      { icon: '🎚️', label: 'Adjust colours and filters', hint: 'Hue, brightness, contrast · blur, sharpen, noise, posterise, pixelate, invert', action: adjustMenu },
+      { icon: '📥', label: 'Add a picture or text', hint: 'A file, a Pixel Art sprite, a level, a reference to look at, or words', action: addMenu },
+      { icon: '📐', label: 'Guides and checks', hint: 'Perspective, symmetry, thirds, greyscale, squint, flip the view', action: openChecks },
+      { icon: '🎬', label: 'Animation', hint: doc.anim && doc.anim.on ? 'On: each layer is a frame' : 'Turn layers into frames: flip book, onion skins, GIF and sprite sheets', action: toggleAnimation },
       { icon: '🔲', label: 'Thumbnail sheet', hint: doc.thumbs ? `${doc.thumbs.cols} × ${doc.thumbs.rows} boxes` : 'Lots of small boxes for quick ideas', action: openThumbs },
       { icon: '🎞️', label: 'Timelapse', hint: rec.on ? 'Watch this painting being made, save it as a video' : 'Recording is off', action: () => { openTimelapse(rec, settings); } },
-      { icon: '📄', label: 'Paper', hint: doc.paper ? doc.paper : 'See-through', action: choosePaper },
+      { icon: '📄', label: 'Paper and background', hint: (doc.paper ? doc.paper : 'See-through') + ' · textures, skies, grids, comic pages', action: choosePaper },
       { icon: '❓', label: 'How to use', action: openHowTo },
       { separator: true },
       { icon: '🗑️', label: 'Delete this painting', danger: true, action: async () => {
@@ -622,12 +785,82 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       { icon: '📂', label: 'From a file', hint: 'A photo or sketch on a new layer, to paint over', action: importPicture },
       { icon: '🎨', label: 'From the lab', hint: 'A Pixel Art sprite or a Tileset Creator level on a new layer', action: addFromLab },
       { icon: '🖼️', label: doc.ref ? 'Change the reference picture' : 'Reference picture', hint: 'Floats beside your painting to look at and pick colours from; never exported', action: pickReference },
+      { icon: '🔤', label: 'Text', hint: 'Words in a font, with an outline if you like (T)', action: openTextTool },
     ]);
+  }
+  function adjustMenu() {
+    menuSheet('Adjust colours and filters', [
+      { icon: '🎚️', label: 'Adjust colours', hint: 'Hue, strength, brightness, contrast of this layer', action: () => openAdjust(painter, { onApply: en => pixel(en) }) },
+      { separator: true },
+      ...FILTERS.map(f => ({ icon: f.icon, label: f.label, hint: f.hint, action: () => openFilter(painter, f.id, { onApply: en => pixel(en) }) })),
+    ]);
+  }
+  function openTextTool() {
+    finishFloating();
+    openText({ color, settings, maxSize: Math.max(64, Math.round(Math.min(doc.w, doc.h) / 2)), onPlace: (canvas, text) => placeFloating(canvas, ('Text: ' + text.replace(/\s+/g, ' ')).slice(0, 40), 'Text') });
+  }
+  /** A picture on a new layer, floating (ready to move, resize, turn); Cancel takes it and the layer away. */
+  function placeFloating(canvas, name, label = 'Paste') {
+    if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for another layer: merge or delete one first', { type: 'warn' }); return false; }
+    finishFloating();
+    const l = newLayer(name);
+    const i = doc.layers.findIndex(x => x.id === doc.active) + 1;
+    structural('New layer', () => { doc.layers.splice(i, 0, l); doc.active = l.id; });
+    if (tool !== 'select') setTool('select'); // (switching tools lands anything floating, so switch first)
+    painter.setSelection(null);
+    const k = Math.min(1, (doc.w * 0.9) / canvas.width, (doc.h * 0.9) / canvas.height);
+    let c = canvas;
+    if (k < 1) { c = document.createElement('canvas'); c.width = Math.max(1, Math.round(canvas.width * k)); c.height = Math.max(1, Math.round(canvas.height * k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, c.width, c.height); }
+    painter.float(c, { x: Math.round((doc.w - c.width) / 2), y: Math.round((doc.h - c.height) / 2), w: c.width, h: c.height });
+    painter.floating.pasted = true; painter.floating.label = label;
+    renderOpts();
+    requestRender();
+    return true;
+  }
+  function toggleAnimation() {
+    if (doc.anim && doc.anim.on) { timeline.openSettings(); return; }
+    finishFloating();
+    const first = !doc.anim;
+    startAnimation(doc); touch(); timeline.apply(); renderOpts(); fitSoon();
+    if (first) toast(doc.layers.length > 1 ? 'Animation on: each layer is now a frame (bottom first). ⚙️ in the timeline: background that stays, speed, onion skins' : 'Animation on: draw frame 1, then ＋ for the next frame', { ms: 6000 });
+  }
+  function fitPersp() {
+    const b = perspBounds(doc.persp, doc.w, doc.h);
+    const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.min((vw - 48) / b.w, (vh - 48) / b.h)));
+    v = { ...v, zoom: z, rot: 0, flip: false, x: (vw - b.w * z) / 2 - b.x * z, y: (vh - b.h * z) / 2 - b.y * z };
+    requestRender();
+  }
+  function setPersp(p) {
+    doc.persp = p ? cleanPersp(p, doc.w, doc.h) : null;
+    if (!doc.persp) perspEdit = false;
+    touch(); renderOpts(); requestRender();
+  }
+  /** Background presets go on a locked layer at the bottom (replacing an earlier preset layer). */
+  function applyBackground(id) {
+    const b = bgById(id); if (!b) return;
+    finishFloating();
+    const name = (BG_PREFIX + b.label).slice(0, 40);
+    const old = doc.layers[0] && doc.layers[0].name.startsWith(BG_PREFIX) ? doc.layers[0] : null;
+    if (old) {
+      const px = painter.paintLayer(old.id, g => { g.clearRect(0, 0, doc.w, doc.h); drawBackground(g, id, doc.w, doc.h); });
+      structural('Background', () => { old.name = name; old.visible = true; }, px);
+    } else {
+      if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for a background layer: merge or delete one first', { type: 'warn' }); return; }
+      const l = newLayer(name, { locked: true });
+      drawBackground(painter.canvasOf(l.id).getContext('2d'), id, doc.w, doc.h);
+      painter.dirtyLayers.add(l.id);
+      structural('Background', () => { doc.layers.unshift(l); if (doc.anim && doc.anim.on) doc.anim.bg = true; });
+    }
+    toast(bgIsOverlay(id) ? 'Guide added on a locked layer at the bottom (hide it before exporting if you like)' : 'Background added on a locked layer at the bottom', { ms: 3500 });
   }
   function openChecks() {
     const s = sheet({ title: 'Guides and checks' });
     s.body.append(
       h('h3', {}, 'Guides'),
+      row('Perspective', segmented(PERSPECTIVES.map(x => ({ value: x.id, label: x.label })), doc.persp ? doc.persp.kind : 'off', val => {
+        setPersp(val === 'off' ? null : (doc.persp && doc.persp.kind === val ? doc.persp : defaultPersp(val, doc.w, doc.h)));
+        if (val !== 'off') toast('Strokes snap to the perspective. "✥ Move points" in the bar above the sliders moves the vanishing points', { ms: 4500 });
+      }, 'Perspective'), 'Guide lines to vanishing points; strokes and lines snap to them'),
       row('Symmetry', segmented(SYMMETRY.map(x => ({ value: x.id, label: x.label })), painter.symmetry, val => { painter.symmetry = val; settings.set('symmetry', val); requestRender(); }, 'Symmetry'), 'Mirror what you paint'),
       row('Composition', segmented(GUIDES.map(x => ({ value: x.id, label: x.label })), guide, val => { guide = val; settings.set('guide', val); requestRender(); }, 'Composition guide'), 'Lines to place the important parts on'),
       h('h3', {}, 'Checks'),
@@ -702,10 +935,13 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     await showReference(doc.ref);
   }
   function choosePaper() {
-    const s = sheet({ title: 'Paper' });
+    const s = sheet({ title: 'Paper and background', wide: true });
     s.body.append(h('div', { class: 'paper-row' }, ...[...PAPERS, null].map(c => h('button', { class: 'paper-sw' + (c === null ? ' clear' : ''), 'aria-checked': String(c === doc.paper), role: 'radio', 'aria-label': c === null ? 'See-through (no paper)' : 'Paper ' + c, style: c ? { background: c } : null,
       onclick: () => { s.close(); const old = doc.paper; doc.paper = c; painter.rebuild(); requestRender(); touch(); hist.push({ label: 'Paper', undo: () => { doc.paper = old; painter.rebuild(); afterChange(); }, redo: () => { doc.paper = c; painter.rebuild(); afterChange(); } }); } }))),
-      h('p', { class: 'hint' }, 'The paper sits under every layer. See-through paper exports as a PNG with a transparent background.'));
+      h('p', { class: 'hint' }, 'The paper sits under every layer. See-through paper exports as a PNG with a transparent background.'),
+      h('h3', {}, 'Backgrounds'),
+      h('p', { class: 'hint' }, 'A texture, sky or guide sheet on a locked layer at the bottom: hide it, fade it, or unlock it to paint on it. Undo takes it away.'),
+      backgroundTiles(id => { s.close(); applyBackground(id); }, { paper: doc.paper }));
   }
   async function importPicture() {
     const [f] = await pickFiles({ accept: 'image/*' });
@@ -741,7 +977,8 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     if (mod && k === 't') { e.preventDefault(); setTool('select'); startTransform(); return; }
     if (mod || e.altKey) return;
     if (e.key === 'Enter' && painter.floating) { e.preventDefault(); finishFloating(); return; }
-    if (e.key === 'Escape') { e.preventDefault(); if (painter.floating) cancelFloating(); else if (painter.sel) deselect(); return; }
+    if (e.key === 'Enter' && selDraft && selMode === 'poly') { e.preventDefault(); closePoly(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (timeline.playing) timeline.stop(); else if (perspEdit) { perspEdit = false; renderOpts(); requestRender(); } else if (selDraft) { selDraft = null; renderOpts(); requestRender(); } else if (painter.floating) cancelFloating(); else if (painter.sel) deselect(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && painter.sel) { e.preventDefault(); clearSel(); return; }
     if (e.key === ' ') { e.preventDefault(); if (!spaceDown) { spaceDown = true; view.style.cursor = 'grab'; } return; }
     if (k === 'b') setTool('brush'); else if (k === 'e') setTool('eraser'); else if (k === 's') setTool('select');
@@ -749,6 +986,9 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     else if (k === 'u') setTool('shape');
     else if (k === 'i') { prevTool = tool === 'pick' ? prevTool : tool; setTool('pick'); }
     else if (k === 'h') { v = flipAt(v, vw / 2, vh / 2); requestRender(); }
+    else if ((e.key === ',' || e.key === '.') && doc.anim && doc.anim.on) timeline.step(e.key === ',' ? -1 : 1);
+    else if (k === 'p' && doc.anim && doc.anim.on) (timeline.playing ? timeline.stop() : timeline.play());
+    else if (k === 't') openTextTool();
     else if (e.key === '[' || e.key === ']') {
       const st = sizeNow(), f = e.key === ']' ? 1.15 : 1 / 1.15, nv = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(st.size * f * 10) / 10));
       if (tool === 'shape') settings.set('shapeSize', nv); else saveBrush(curBrushId(), { size: nv });
@@ -769,14 +1009,22 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   setColor(color, false);
   setTool(tool);
   resize(); fit();
+  timeline.apply();
   if (doc.ref) showReference(doc.ref).catch(() => {});
+  // A background chosen on the New painting screen.
+  const nb = settings.get('newBg', null);
+  if (nb && nb.pid === doc.id) { settings.remove('newBg'); if (bgById(nb.id)) applyBackground(nb.id); }
 
   return {
     doc, painter, history: hist, settings,
     get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; }, get clipboard() { return clipboard; },
     setTool, setColor, save: flush, fit, finishFloating, deselect, timelapse: rec, setChecks, get checks() { return { grey, squint, guide }; },
+    timeline, setPersp, applyBackground, placeFloating, toggleAnimation, openTextTool, closePoly,
+    get selMode() { return selMode; }, setSelMode(m) { selMode = m; settings.set('selMode', m); selDraft = null; setTool('select'); }, setSelOp(o) { selOp = o; renderOpts(); },
+    get perspEdit() { return perspEdit; }, setPerspEdit(on) { perspEdit = !!on; if (on) fitPersp(); renderOpts(); requestRender(); },
+    get playing() { return timeline.playing; }, get selDraft() { return selDraft; },
     destroy() {
-      rec.destroy();
+      rec.destroy(); timeline.stop(); clearTimeout(quickTimer);
       destroyed = true; ro.disconnect(); mq.removeEventListener('change', onWide); clearInterval(antsTimer);
       document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush);

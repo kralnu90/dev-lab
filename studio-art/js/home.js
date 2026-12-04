@@ -3,6 +3,7 @@ import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, dow
 import { listPaintings, loadPainting, savePainting, deletePainting } from './storage.js';
 import { PRESETS, PAPERS, newPainting, newLayer, cleanSize, uid } from './model.js';
 import { openSettings, openMore } from './menus.js';
+import { openBackgroundSheet, bgById } from './backgrounds.js';
 import { paintingFile, importPaintingFile, canvasToBlob } from './export.js';
 
 export async function renderHome(root, { open, settings }) {
@@ -19,11 +20,15 @@ export async function renderHome(root, { open, settings }) {
 
   const chooseNew = () => {
     const sh = sheet({ title: 'New painting' });
-    let paper = settings.get('paper', '#ffffff');
+    let paper = settings.get('paper', '#ffffff'), bg = null;
+    const bgBtn = h('button', { class: 'btn ghost bg-pick' }, '🖼️ Background: none');
+    const setBg = id => { bg = id; bgBtn.textContent = '🖼️ Background: ' + (id ? bgById(id).label : 'none'); };
+    bgBtn.onclick = () => { const s2 = openBackgroundSheet(id => setBg(id), { paper: paper || '#ffffff' }); s2.body.prepend(h('button', { class: 'btn ghost wide', onclick: () => { s2.close(); setBg(null); } }, 'No background (just the paper)')); };
     const create = async (w, hh) => {
       const s = cleanSize(w, hh);
       const p = newPainting({ w: s.w, h: s.h, paper });
       settings.set('paper', paper);
+      if (bg) settings.set('newBg', { pid: p.id, id: bg });
       sh.close();
       await savePainting(p, null);
       open(p.id);
@@ -43,7 +48,9 @@ export async function renderHome(root, { open, settings }) {
       h('div', { class: 'btn-row left' }, h('span', { class: 'pair' }, cw, '×', ch, 'px'),
         h('button', { class: 'btn', onclick: () => { settings.set('customW', +cw.value); settings.set('customH', +ch.value); create(+cw.value, +ch.value); } }, 'Create')),
       h('p', { class: 'hint' }, 'Up to 4096 pixels a side. Bigger paintings allow fewer layers (so your device doesn\'t run out of memory).'),
-      h('h3', {}, 'Paper'), papers);
+      h('h3', {}, 'Paper'), papers,
+      h('h3', {}, 'Background'), h('div', { class: 'btn-row left' }, bgBtn),
+      h('p', { class: 'hint' }, 'Optional: a paper texture, sky, grid or comic page on a locked layer at the bottom. Pick it before the size.'));
   };
 
   const primary = last
