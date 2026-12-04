@@ -451,6 +451,32 @@ print(json.dumps({'names': names, 'meta': meta, 'size': img.size}))`));
     await E(async () => (await import('./js/painter.js')).forceNoFilters(false));
   });
 
+  await step('alpha lock: button above the sliders, / key, undo; brush, bucket and gradient stay inside', async () => {
+    await E(() => { const d = saEditor.doc; saEditor.painter.setSelection(null); saEditor.doc.layers.forEach(l => { l.locked = false; }); saEditor.painter.rebuild(); });
+    await E(() => saEditor.setTool('brush'));
+    await clearLayer(); await fill(300, 200, 200, 200, '#ffd23f');
+    const chipBtn = page.locator('.art-opts .opt', { hasText: 'Alpha lock' });
+    await chipBtn.click();
+    assert(await E(() => saEditor.painter.layer().alphaLock), 'on from the bar');
+    assert(await page.locator('.art-opts .opt.on', { hasText: 'Alpha lock: on' }).isVisible(), 'bar shows it is on');
+    assert(await page.locator('.art-dock .chip.on', { hasText: 'Alpha lock' }).isVisible(), 'Layers shows it too');
+    await E(() => saEditor.setColor('#2050c0'));
+    await drag([[200, 300], [600, 300]]);
+    assert((await px(400, 300))[2] > 150 && await alpha(250, 300) === 0 && await alpha(550, 300) === 0, 'stroke only on the yellow');
+    await tool('shape'); await opt('Gradient');
+    await drag([[0, 0], [800, 600]]);
+    assert(await alpha(100, 100) === 0 && await alpha(700, 500) === 0, 'gradient only on the yellow');
+    await opt('Bucket'); await E(() => saEditor.setColor('#00ff00'));
+    await click(50, 550);
+    assert(await alpha(50, 550) === 0, 'bucket on see-through does nothing');
+    await page.keyboard.press('/');
+    assert(!(await E(() => saEditor.painter.layer().alphaLock)), '/ turns it off');
+    await page.keyboard.press('Control+z');
+    assert(await E(() => saEditor.painter.layer().alphaLock), 'undo turns it back on');
+    assert(await page.locator('.art-opts .opt.on', { hasText: 'Alpha lock: on' }).isVisible(), 'bar follows undo');
+    await page.keyboard.press('/');
+  });
+
   await step('no console errors', async () => { assert(!errors.length, errors.join('\n')); });
 
   console.log(`\n${passed} passed, ${failed} failed`);

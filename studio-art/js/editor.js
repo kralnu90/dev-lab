@@ -218,6 +218,10 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     } else if (painter.sel && (tool === 'brush' || tool === 'eraser')) {
       items.push(h('span', { class: 'opt-hint' }, 'Painting stays inside the selection'), chip('✕ Deselect', null, deselect));
     }
+    const lay = painter.layer();
+    if (lay && !painter.floating && !perspEdit && (tool === 'brush' || tool === 'shape')) {
+      items.push(chip(lay.alphaLock ? '◩ Alpha lock: on' : '◩ Alpha lock', lay.alphaLock, toggleAlphaLock, { title: 'Only paint where this layer already has paint (/)' }));
+    }
     if (doc.persp && !perspEdit && !painter.floating && (tool === 'brush' || tool === 'eraser' || (tool === 'shape' && shapeMode === 'line'))) {
       items.push(chip(`📏 ${PERSPECTIVES.find(p => p.id === doc.persp.kind).label}: ${doc.persp.snap ? 'snapping' : 'guide only'}`, doc.persp.snap, () => { doc.persp.snap = !doc.persp.snap; touch(); renderOpts(); }, { title: 'Lines follow the perspective' }),
         chip('✥ Move points', null, () => { perspEdit = true; fitPersp(); renderOpts(); }));
@@ -727,8 +731,17 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     hist.push({ label, undo: () => { apply(before); px && px.undo(); afterChange(); }, redo: () => { px && px.redo(); apply(after); } });
     painter.rebuild(); afterChange();
   }
-  function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); timeline.apply(); panel.update(); touch(); }
-  function afterChange() { timeline.apply(); panel.update(); requestRender(); touch(); rec.changed(); }
+  /** Alpha lock ("paint inside") on the active layer: undoable, like the switch in Layers. */
+  function toggleAlphaLock() {
+    const l = painter.layer(); if (!l) return;
+    structural(l.alphaLock ? 'Alpha lock off' : 'Alpha lock on', () => { l.alphaLock = !l.alphaLock; });
+    toast(l.alphaLock ? `Alpha lock on: painting stays on what "${l.name}" already has` : 'Alpha lock off', { ms: 1800 });
+    renderOpts();
+  }
+  function setActive(id) { finishFloating(); doc.active = id; painter.rebuild(); timeline.apply(); panel.update(); renderOpts(); touch(); }
+  function afterChange() { timeline.apply(); panel.update(); syncAlphaChip(); requestRender(); touch(); rec.changed(); }
+  let alphaShown = null;
+  function syncAlphaChip() { const l = painter.layer(), v = l ? l.id + ':' + l.alphaLock : ''; if (v !== alphaShown) { alphaShown = v; renderOpts(); } }
 
   /* ---------- saving ---------- */
   function touch() {
@@ -989,6 +1002,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     else if ((e.key === ',' || e.key === '.') && doc.anim && doc.anim.on) timeline.step(e.key === ',' ? -1 : 1);
     else if (k === 'p' && doc.anim && doc.anim.on) (timeline.playing ? timeline.stop() : timeline.play());
     else if (k === 't') openTextTool();
+    else if (e.key === '/') toggleAlphaLock();
     else if (e.key === '[' || e.key === ']') {
       const st = sizeNow(), f = e.key === ']' ? 1.15 : 1 / 1.15, nv = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(st.size * f * 10) / 10));
       if (tool === 'shape') settings.set('shapeSize', nv); else saveBrush(curBrushId(), { size: nv });
@@ -1019,7 +1033,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     doc, painter, history: hist, settings,
     get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; }, get clipboard() { return clipboard; },
     setTool, setColor, save: flush, fit, finishFloating, deselect, timelapse: rec, setChecks, get checks() { return { grey, squint, guide }; },
-    timeline, setPersp, applyBackground, placeFloating, toggleAnimation, openTextTool, closePoly,
+    timeline, setPersp, applyBackground, toggleAlphaLock, placeFloating, toggleAnimation, openTextTool, closePoly,
     get selMode() { return selMode; }, setSelMode(m) { selMode = m; settings.set('selMode', m); selDraft = null; setTool('select'); }, setSelOp(o) { selOp = o; renderOpts(); },
     get perspEdit() { return perspEdit; }, setPerspEdit(on) { perspEdit = !!on; if (on) fitPersp(); renderOpts(); requestRender(); },
     get playing() { return timeline.playing; }, get selDraft() { return selDraft; },
