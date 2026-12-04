@@ -1,0 +1,61 @@
+{
+  "name": "kralnu-dev-lab",
+  "productName": "Kralnu Dev Lab",
+  "version": "0.21.1",
+  "description": "Kralnu Games' all-in-one game dev toolkit: pixel art, painting, tilesets, sound, music and storyboards.",
+  "homepage": "https://kralnugames.com",
+  "author": {
+    "name": "Kralnu Games",
+    "email": "hello@kralnugames.com"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "stage": "node scripts/stage-web.mjs",
+    "start": "npm run stage && electron .",
+    "dist": "npm run stage && electron-builder --linux AppImage deb --x64 --publish never",
+    "test": "node tests/smoke.cjs"
+  },
+  "devDependencies": {
+    "electron": "^45.3.0",
+    "electron-builder": "^26.0.0",
+    "playwright": "^1.50.0"
+  },
+  "build": {
+    "appId": "com.kralnugames.devlab",
+    "productName": "Kralnu Dev Lab",
+    "artifactName": "kralnu-dev-lab-v${version}-linux-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*"
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "executableName": "kralnu-dev-lab",
+      "icon": "www/icons/icon-512.png",
+      "category": "Graphics",
+      "synopsis": "Game dev toolkit: pixel art, painting, tilesets, sound, music, storyboards",
+      "maintainer": "Kralnu Games <hello@kralnugames.com>",
+      "vendor": "Kralnu Games",
+      "desktop": {
+        "entry": {
+          "Keywords": "pixel;art;paint;draw;tileset;sound;music;storyboard;game;"
+        }
+      }
+    },
+    "deb": {
+      "packageCategory": "graphics",
+      "afterInstall": "scripts/deb-after-install.sh",
+      "afterRemove": "scripts/deb-after-remove.sh"
+    }
+  }
+}

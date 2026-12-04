@@ -28,7 +28,8 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `tileset-creator/` | Tileset Creator – tiles & tilemaps | Complete (3 of 3): + objects, multiple levels, terrain transitions, Godot 4 export (TileSet + TileMapLayer scenes) |
 | `sound-lab/` | Sound Lab – SFX & simple loops | Complete (3 of 3): + seamless step-sequencer loops with drum sounds, swing, accents, loop-point WAVs |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
-| `android-app/` | Android app (APK) | Capacitor wrapper with the whole lab bundled; built and released by `.github/workflows/android-release.yml` |
+| `android-app/` | Android app (APK) | Capacitor wrapper with the whole lab bundled; built and released by `.github/workflows/app-release.yml` |
+| `linux-app/` | Linux app (.deb + AppImage) | Electron wrapper with the whole lab bundled (served from `app://lab/`); built, launch-tested on Ubuntu and released by `.github/workflows/app-release.yml` |
 | `storyboard/` | Storyboard – scenes & cutscenes | Complete (3 of 3): sketched panels, animatic with sound, stickers from Pixel Art and levels, cast, scenes, story choices; exports: video, game cutscene with a Godot 4 player, PDF, PNGs, storyboard file |
 
 ## How the repo is laid out

@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.20.1';
+  const VERSION = '0.21.1';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -70,6 +70,10 @@
      The APK bundles every file, so there is no service worker there; updates come
      from GitHub Releases instead of version.json, and downloads go to the share sheet. */
   const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  // The Linux app (Electron, linux-app/): files are inside the app too, saving uses the system save dialog
+  // (Electron handles <a download> itself), and updates come from GitHub Releases like the APK.
+  const DESKTOP = !NATIVE && !!(window.kdlDesktop && window.kdlDesktop.platform);
+  const APP = NATIVE || DESKTOP; // an installed app, not the website
   const APK_REPO = 'kralnu90/dev-lab';
   const RELEASES_URL = 'https://github.com/' + APK_REPO + '/releases/latest';
   const nativeCall = (plugin, method, opts) => window.Capacitor.nativePromise(plugin, method, opts || {});
@@ -112,7 +116,7 @@
 
   /* ---------- Service worker + update check ---------- */
   function registerSW(rootPath) {
-    if (NATIVE) return; // files are already inside the APK
+    if (APP) return; // files are already inside the app
     if (!('serviceWorker' in navigator)) return;
     const hadController = !!navigator.serviceWorker.controller;
     // updateViaCache 'none': always ask the server for a new sw.js (and the files it imports), never the browser cache
@@ -136,7 +140,7 @@
 
   async function checkForUpdate(rootPath, onNewer) {
     if (!navigator.onLine) return;
-    if (NATIVE) return checkForApkUpdate(onNewer);
+    if (APP) return checkForApkUpdate(onNewer);
     try {
       const r = await fetch(rootPath + 'version.json?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) return;
@@ -144,14 +148,14 @@
       if (isNewer(j.version, VERSION)) onNewer(j.version);
     } catch (e) { /* offline or blocked - ignore */ }
   }
-  // In the app: is there a newer GitHub Release (tag vX.Y.Z) with an APK attached?
+  // In the apps: is there a newer GitHub Release (tag vX.Y.Z) with this app's file attached (APK, or AppImage/.deb)?
   async function checkForApkUpdate(onNewer) {
     try {
       const r = await fetch('https://api.github.com/repos/' + APK_REPO + '/releases/latest', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) return;
       const j = await r.json();
       const v = String(j.tag_name || '').replace(/^v/, '');
-      const hasApk = (j.assets || []).some(x => /\.apk$/i.test(x.name || ''));
+      const hasApk = (j.assets || []).some(x => (DESKTOP ? /\.(appimage|deb)$/i : /\.apk$/i).test(x.name || ''));
       if (hasApk && isNewer(v, VERSION)) onNewer(v);
     } catch (e) { /* offline or rate-limited - ignore */ }
   }
@@ -164,7 +168,7 @@
   // "Get Latest Version": clear caches, unregister SW, reload.
   // In the Android app it opens the latest release so the new APK can be installed.
   async function forceUpdate() {
-    if (NATIVE) { openExternal(RELEASES_URL); return; }
+    if (APP) { openExternal(RELEASES_URL); return; }
     try {
       if ('caches' in window) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
       if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); }
@@ -177,7 +181,7 @@
      and KDL.promptInstall() from a tap. iOS has no prompt: show KDL.installHelp() text instead. */
   let deferredInstall = null;
   const installListeners = new Set();
-  const isStandalone = () => NATIVE || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isStandalone = () => APP || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const canInstall = () => !isStandalone() && (!!deferredInstall || isIOS());
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; installListeners.forEach(f => f(canInstall())); });
@@ -192,11 +196,12 @@
   }
   function installHelp() {
     if (NATIVE) return 'You are using the Android app. New versions are on ' + RELEASES_URL;
+    if (DESKTOP) return 'You are using the Linux app. New versions are on ' + RELEASES_URL;
     if (isStandalone()) return 'It is already installed: you are using the app.';
     if (isIOS()) return 'On iPhone/iPad: open this page in Safari, tap the Share button, then "Add to Home Screen".';
     return 'On Android: open this page in Chrome, tap the ⋮ menu, then "Install app" (or "Add to Home screen"). On a computer: click the install icon at the right of Chrome\'s address bar.';
   }
 
-  window.KDL = { VERSION, NATIVE, RELEASES_URL, openExternal, TOOLS, beforeReload, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate,
+  window.KDL = { VERSION, NATIVE, DESKTOP, APP, RELEASES_URL, openExternal, TOOLS, beforeReload, store, getSettings, saveSettings, resetAllData, makeAsset, downloadJSON, registerSW, checkForUpdate, forceUpdate,
     isStandalone, canInstall, onInstallChange, promptInstall, installHelp };
 })();

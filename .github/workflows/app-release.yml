@@ -1,0 +1,243 @@
+# Builds the Kralnu Dev Lab apps and publishes them as one GitHub Release named after version.json
+# (e.g. v0.21.0): the Android app (android-app/, Capacitor, signed APK) and the Linux app (linux-app/,
+# Electron: AppImage + .deb, tested by launching it on Ubuntu before release).
+#
+# Runs when version.json or either app project changes, or by hand from the Actions tab.
+# A version that already has a release is never overwritten: files it lacks are added (e.g. the Linux
+# files for a release that only had the APK), files it has are left alone. Bump version.json to release.
+#
+# Signing uses repository secrets (nothing secret is committed):
+#   KDL_KEYSTORE_BASE64   the release keystore (.jks), base64-encoded
+#   KDL_KEYSTORE_PASSWORD keystore password (also used for the key)
+#   KDL_KEY_ALIAS         key alias
+# Keep a backup of the keystore: Android only installs an update signed with the same key.
+name: App releases (Android + Linux)
+
+on:
+  push:
+    paths:
+      - version.json
+      - android-app/**
+      - linux-app/**
+      - .github/workflows/app-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Copy the lab into the Android project
+        working-directory: android-app
+        run: |
+          npm ci
+          npm run sync
+
+      - name: Restore signing key
+        id: key
+        env:
+          KDL_KEYSTORE_BASE64: ${{ secrets.KDL_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KDL_KEYSTORE_BASE64" ]; then
+            echo "::warning::No KDL_KEYSTORE_BASE64 secret: building an unsigned test APK only, no release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KDL_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed APK
+        if: steps.key.outputs.signed == 'true'
+        working-directory: android-app/android
+        env:
+          KDL_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KDL_KEYSTORE_PASSWORD: ${{ secrets.KDL_KEYSTORE_PASSWORD }}
+          KDL_KEY_ALIAS: ${{ secrets.KDL_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::No signed APK was produced"; ls -R app/build/outputs/apk; exit 1; }
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/kralnu-dev-lab-v${{ steps.ver.outputs.version }}.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Build test APK (debug-signed, not for release)
+        if: steps.key.outputs.signed != 'true'
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/kralnu-dev-lab-v${{ steps.ver.outputs.version }}-test.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build the Linux app (AppImage + .deb)
+        working-directory: linux-app
+        run: |
+          npm install --no-audit --no-fund
+          node -p "'electron ' + require('electron/package.json').version + ', electron-builder ' + require('electron-builder/package.json').version"
+          npm run dist
+          ls -la dist
+
+      - name: Prepare a test desktop (like Ubuntu 24.04 / Pop!_OS 24.04, user namespaces restricted)
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb >/dev/null
+          sudo apt-get install -y -qq libfuse2t64 >/dev/null 2>&1 || sudo apt-get install -y -qq libfuse2 >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
+          echo "userns restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
+          # one virtual screen for all the tests
+          Xvfb :99 -screen 0 1400x900x24 >/tmp/xvfb.log 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          sleep 2
+          cat linux-app/dist/linux-unpacked/kralnu-dev-lab
+
+      - name: Packed app starts through its launcher
+        timeout-minutes: 3
+        working-directory: linux-app
+        run: |
+          # running after 25 s = started fine; only the log from while it ran is checked (stopping it makes noise)
+          ( sleep 22; cp unpacked.log early.log ) & timeout 25 ./dist/linux-unpacked/kralnu-dev-lab > unpacked.log 2>&1 || code=$?
+          echo "exit code: ${code:-0} (124 = still running after 25 s, which is what we want)"
+          grep -v dbus early.log | tail -20
+          [ "${code:-0}" = "124" ] || { echo "::error::the app exited early"; exit 1; }
+          ! grep -i "FATAL" early.log
+
+      - name: Smoke test (every tool, saving, links, restart)
+        timeout-minutes: 6
+        working-directory: linux-app
+        run: DEBUG=pw:browser timeout 300 node tests/smoke.cjs
+
+      - name: AppImage starts
+        timeout-minutes: 3
+        working-directory: linux-app
+        run: |
+          APPIMG=$(ls dist/*.AppImage); chmod +x "$APPIMG"
+          ( sleep 22; cp appimage.log early.log ) & timeout 25 "$APPIMG" > appimage.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; grep -v dbus early.log | tail -20
+          [ "${code:-0}" = "124" ] || { echo "::error::the AppImage exited early"; exit 1; }
+          ! grep -i "FATAL" early.log
+
+      - name: .deb installs and starts from the app menu command
+        timeout-minutes: 4
+        working-directory: linux-app
+        run: |
+          DEB=$(ls dist/*.deb)
+          echo "--- what the .deb runs when installed:"; dpkg-deb -e "$DEB" debctl && cat debctl/postinst
+          sudo apt-get install -y -qq "./$DEB" >/dev/null
+          ls -la "/opt/Kralnu Dev Lab/" /usr/bin/kralnu-dev-lab
+          ls /usr/share/applications | grep -i kralnu
+          echo "AppArmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)"; sudo cat /etc/apparmor.d/kralnu-dev-lab
+          ( sleep 22; cp deb.log early.log; pgrep -af 'kralnu-dev-lab[.]bin' > early.args; head -3 early.args ) & timeout 25 kralnu-dev-lab --enable-logging=stderr > deb.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; grep -v dbus early.log | tail -20
+          [ "${code:-0}" = "124" ] || { echo "::error::the installed app exited early"; exit 1; }
+          ! grep -i "FATAL" early.log
+          [ -s early.args ] || { echo "::error::could not see the app's processes"; exit 1; }
+          if grep -q -- "--no-sandbox" early.args; then echo "::error::the installed app runs without its sandbox"; exit 1; fi
+          echo "the installed app runs with its sandbox on"
+          sudo apt-get remove -y -qq kralnu-dev-lab >/dev/null && test ! -e /etc/apparmor.d/kralnu-dev-lab && echo "removed cleanly"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test-screenshots
+          path: linux-app/test-output/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            linux-app/dist/*.AppImage
+            linux-app/dist/*.deb
+
+  publish:
+    needs: [android, linux]
+    if: needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+
+      - name: Publish release (or add missing files to it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./version.json').version")
+          TAG="v$VERSION"
+          ls -la dist
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            HAVE=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for f in dist/*; do
+              n=$(basename "$f")
+              if echo "$HAVE" | grep -qxF "$n"; then echo "$TAG already has $n - leaving it"; else echo "adding $n to $TAG"; gh release upload "$TAG" "$f"; fi
+            done
+            exit 0
+          fi
+          cat > notes.md <<NOTES
+          Kralnu Dev Lab v$VERSION for Android and Linux.
+
+          **Android:** download \`kralnu-dev-lab-v$VERSION.apk\` on your phone and open it. Android will ask you to allow installs from your browser or Files app the first time. To update, install the newer APK over this one: your work stays.
+
+          **Linux (Pop!_OS, Ubuntu, Debian, Mint):** download \`kralnu-dev-lab-v$VERSION-linux-amd64.deb\` and open it with your software installer (or run \`sudo apt install ./kralnu-dev-lab-v$VERSION-linux-amd64.deb\`), then find Kralnu Dev Lab in your app list. To update, install the newer .deb: your work stays. **Any other Linux:** download the \`.AppImage\`, make it executable (right-click → Properties → Allow executing, or \`chmod +x\`) and double-click it (it needs libfuse2).
+
+          Every tool is inside the apps (Pixel Art, Studio Art, Tileset Creator, Sound Lab, Audio Lab, Storyboard), so they work offline from the first launch. On Android, saving opens the share sheet; on Linux, the normal Save dialog.
+
+          The web version is still at https://kralnu90.github.io/dev-lab/
+          NOTES
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Kralnu Dev Lab v$VERSION" --notes-file notes.md
