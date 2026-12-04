@@ -125,27 +125,56 @@ jobs:
           npm run dist
           ls -la dist
 
-      - name: Test the app like Ubuntu 24.04 / Pop!_OS (user namespaces restricted)
-        working-directory: linux-app
+      - name: Prepare a test desktop (like Ubuntu 24.04 / Pop!_OS 24.04, user namespaces restricted)
+        timeout-minutes: 5
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libfuse2t64 >/dev/null || sudo apt-get install -y -qq xvfb libfuse2 >/dev/null
+          sudo apt-get install -y -qq xvfb >/dev/null
+          sudo apt-get install -y -qq libfuse2t64 >/dev/null 2>&1 || sudo apt-get install -y -qq libfuse2 >/dev/null
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
           echo "userns restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
-          # 1) the full smoke test, on the packed app through its launcher
-          xvfb-run -a --server-args="-screen 0 1400x900x24" node tests/smoke.cjs
-          # 2) the AppImage starts and stays up (no sandbox crash)
+          # one virtual screen for all the tests
+          Xvfb :99 -screen 0 1400x900x24 >/tmp/xvfb.log 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          sleep 2
+          cat linux-app/dist/linux-unpacked/kralnu-dev-lab
+
+      - name: Packed app starts through its launcher
+        timeout-minutes: 3
+        working-directory: linux-app
+        run: |
+          timeout 25 ./dist/linux-unpacked/kralnu-dev-lab --enable-logging=stderr > unpacked.log 2>&1 || code=$?
+          echo "exit code: ${code:-0} (124 = still running after 25 s, which is what we want)"
+          tail -30 unpacked.log
+          [ "${code:-0}" = "124" ] || { echo "::error::the app exited early"; exit 1; }
+          ! grep -qi "FATAL" unpacked.log
+
+      - name: Smoke test (every tool, saving, links, restart)
+        timeout-minutes: 6
+        working-directory: linux-app
+        run: DEBUG=pw:browser timeout 300 node tests/smoke.cjs
+
+      - name: AppImage starts
+        timeout-minutes: 3
+        working-directory: linux-app
+        run: |
           APPIMG=$(ls dist/*.AppImage); chmod +x "$APPIMG"
-          xvfb-run -a "$APPIMG" > appimage.log 2>&1 & PID=$!; sleep 20
-          if kill -0 $PID 2>/dev/null; then echo "AppImage is running"; pkill -f kralnu-dev-lab || true; else echo "::error::AppImage exited"; cat appimage.log; exit 1; fi
-          if grep -i "fatal" appimage.log; then echo "::error::AppImage logged a fatal error"; exit 1; fi
-          # 3) the .deb installs, sets up the sandbox, and starts from the menu command
+          timeout 25 "$APPIMG" > appimage.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; tail -30 appimage.log
+          [ "${code:-0}" = "124" ] || { echo "::error::the AppImage exited early"; exit 1; }
+          ! grep -qi "FATAL" appimage.log
+
+      - name: .deb installs and starts from the app menu command
+        timeout-minutes: 4
+        working-directory: linux-app
+        run: |
           sudo apt-get install -y -qq ./dist/*.deb >/dev/null
-          ls -la "/opt/Kralnu Dev Lab/chrome-sandbox"
-          xvfb-run -a kralnu-dev-lab > deb.log 2>&1 & PID=$!; sleep 20
-          if kill -0 $PID 2>/dev/null; then echo ".deb app is running"; pkill -f kralnu-dev-lab || true; else echo "::error::.deb app exited"; cat deb.log; exit 1; fi
-          if grep -i "fatal" deb.log; then echo "::error::.deb app logged a fatal error"; exit 1; fi
+          ls -la "/opt/Kralnu Dev Lab/chrome-sandbox" /usr/bin/kralnu-dev-lab
           ls /usr/share/applications | grep -i kralnu
+          timeout 25 kralnu-dev-lab > deb.log 2>&1 || code=$?
+          echo "exit code: ${code:-0}"; tail -30 deb.log
+          [ "${code:-0}" = "124" ] || { echo "::error::the installed app exited early"; exit 1; }
+          ! grep -qi "FATAL" deb.log
 
       - uses: actions/upload-artifact@v4
         if: always()
