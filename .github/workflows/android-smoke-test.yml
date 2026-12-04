@@ -1,0 +1,70 @@
+# Installs the Dev Lab APK on an Android emulator, opens it and checks the launcher really
+# rendered (stylesheet + scripts loaded). Prints the app's WebView log into the job log and
+# uploads screenshots as an artifact. Runs on changes to the app or the shared lab code.
+name: Android app smoke test
+
+on:
+  push:
+    paths:
+      - android-app/**
+      - shared/**
+      - index.html
+      - .github/workflows/android-smoke-test.yml
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+        build: [release]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - name: Build APK (release build, test-signed, WebView debugging on for the check)
+        working-directory: android-app
+        run: |
+          npm ci
+          # Test-only: let DevTools attach to the release build. Not committed.
+          node -e "const f='capacitor.config.json',c=JSON.parse(require('fs').readFileSync(f));c.android.webContentsDebuggingEnabled=true;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npm run sync
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass testtest -keypass testtest -alias test -keyalg RSA -dname CN=test -validity 2 -noprompt
+          cd android && chmod +x gradlew
+          KDL_KEYSTORE_FILE="$RUNNER_TEMP/test.jks" KDL_KEYSTORE_PASSWORD=testtest KDL_KEY_ALIAS=test ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/test.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android-app/scripts/smoke-test.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test-results-api${{ matrix.api }}
+          path: smoke/

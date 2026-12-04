@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { VERSION, VERSION_URL } from './version';
+import { VERSION, VERSION_URL, IN_DEV_LAB, REPO } from './version';
 
 /** Compare dotted versions. Returns >0 if a is newer than b. */
 export function compareVersions(a: string, b: string): number {
@@ -18,6 +18,7 @@ export async function checkForUpdate(): Promise<string | null> {
   // release check below is for the Android APK only.
   if (!Capacitor.isNativePlatform()) return null;
   if (!navigator.onLine) return null;
+  if (IN_DEV_LAB) return checkDevLabRelease();
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 6000);
@@ -26,6 +27,24 @@ export async function checkForUpdate(): Promise<string | null> {
     if (!res.ok) return null;
     const j = await res.json();
     return typeof j.version === 'string' && compareVersions(j.version, VERSION) > 0 ? j.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Inside the Dev Lab APK: compare the lab version bundled in the app with the latest dev-lab release. */
+async function checkDevLabRelease(): Promise<string | null> {
+  try {
+    const local = await (await fetch('../version.json', { cache: 'no-store' })).json();
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal: ctl.signal, cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    const j = await res.json();
+    const latest = String(j.tag_name ?? '').replace(/^v/, '');
+    const hasApk = Array.isArray(j.assets) && j.assets.some((a: { name?: string }) => /\.apk$/i.test(a.name ?? ''));
+    return hasApk && typeof local.version === 'string' && compareVersions(latest, local.version) > 0 ? latest : null;
   } catch {
     return null;
   }

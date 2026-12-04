@@ -1,5 +1,8 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 19c – 4 Dec 2026 (v0.20.0) – Android app merged into main, one version line
+Kris's phone runs the **Android app** (APK, GitHub Releases), not the website. The APK work (sessions on 1 Dec, branch `claude/new-session-jrolb2`, releases v0.19.0–v0.19.3) was never merged into `main`, and today's website releases reused 0.19.0/0.19.1. Merged that branch into `main` and numbered the combined release **v0.20.0** (above the APK's v0.19.3 so it installs over it). The two "Session 19" entries below were released on the website as 0.19.0/0.19.1 and are part of 0.20.0. From now on: one version line for web and APK; a version.json bump on `main` builds and releases the APK (`.github/workflows/android-release.yml`).
+
 ## Session 19b – 4 Dec 2026 (v0.19.1) – updates arrive properly
 Kris merged v0.19.0 but his device kept showing the old version (the offline copy).
 **Done**
@@ -38,6 +41,26 @@ Kris asked for different lasso types, an animation file type, more brush presets
 **Next**
 - Hub: post a news update for v0.19 on kralnugames.com and refresh the Dev Lab card (the hub is a separate repo, kralnu90.github.io – not touched this session).
 - Possible later: per-frame layers for animation (frame groups), animated .aseprite to Pixel Art, curve tool, clipping-mask layers, layer masks, liquify, editable text layers.
+## Session 19 – 1 Dec 2026 (v0.19.0) – Android app (APK)
+**Done**
+- **`android-app/`**: Capacitor 8.6.3 wrapper, app id `com.kralnugames.devlab`, name "Kralnu Dev Lab". `scripts/stage-web.mjs` copies the lab's runtime files (no `sw.js`, `source/`, tests, `.md`) into `www/` and checks `shared/lab.js` VERSION matches `version.json`; `npm run sync` then runs `cap sync android`. Bundled offline: every tool works from first launch.
+- Same native plugins as Pixel Art's own APK (Filesystem, Share, Browser, App, Network, secure storage, social login with Facebook disabled in `gradle.properties`) so Pixel Art's native code paths work inside the lab app.
+- APK `versionName`/`versionCode` come from `version.json` (0.19.0 → 1900). Release signing from env vars `KDL_KEYSTORE_FILE`, `KDL_KEYSTORE_PASSWORD`, `KDL_KEY_ALIAS` (CI) or `android/keystore.properties` (git-ignored). RECORD_AUDIO + MODIFY_AUDIO_SETTINGS for Sound Lab / Audio Lab recording.
+- Icons and splash made from `icons/icon-512.png` by `scripts/gen-icons.py` (Pillow), adaptive background #12131A.
+- **`.github/workflows/android-release.yml`**: on pushes touching `version.json`, `android-app/**` or the workflow (or by hand), builds the APK; with the signing secrets (`KDL_KEYSTORE_BASE64`, `KDL_KEYSTORE_PASSWORD`, `KDL_KEY_ALIAS`) it verifies the signature and publishes release `v<version>` with `kralnu-dev-lab-v<version>.apk`. Without them it only uploads a debug-signed `-test.apk` artifact. Never overwrites an existing release.
+- **`shared/lab.js`**: `KDL.NATIVE` (Capacitor native). In the app: no service worker; update check reads the latest dev-lab GitHub Release (needs an `.apk` asset); Update / Get Latest Version open the releases page (Browser plugin); `isStandalone()` is true so Install buttons hide; `<a download>` with blob:/data: links (WebView ignores them) are written to the cache and sent to the share sheet. New `KDL.openExternal`, `KDL.RELEASES_URL`.
+- **Pixel Art lab build**: `build-lab.mjs` sets `KDL_LAB=1` → vite `define __DEV_LAB__` → `IN_DEV_LAB`: its native update check compares the bundled `../version.json` with the latest dev-lab release and links there (was pixel-editor's). Rebuilt; Vitest 99/99.
+
+- **v0.19.1**: first signed release v0.19.0 published (cert SHA-256 69:8A:FC:AB…5A:5B). Its manifest had AD_ID / ADSERVICES_* / install-referrer permissions merged in from Google libraries (social login); removed with `tools:node="remove"` in `AndroidManifest.xml`.
+
+- **v0.19.2**: Kris's Pixel 10 (Android 17) showed the launcher unstyled with every panel open and no tiles, so lab.css and lab.js didn't load. It **could not be reproduced**: Android 14/15/16 emulators pass with debug and release builds (`.github/workflows/android-smoke-test.yml`, which checks the WebView over DevTools). GitHub has no Android 17 image yet. Kralnu Pixel Labs works on the same phone, so v0.19.2 matches its setup: Capacitor's default `resolveServiceWorkerRequests`, and `crossorigin` on the launcher's stylesheet and script (Pixel Labs' Vite output uses CORS-mode loads). Added an on-screen diagnostic box (index.html) listing failed files when styles or lab.js are missing. **Unconfirmed fix: needs a check on the phone.**
+- **v0.19.3 – real cause found** (thanks to the diagnostic box): the page was `https://localhost/pixel-art/` but showed the root launcher. Capacitor's html5 mode answers any folder-style path (no dot in the last segment) with the root `index.html`, so every tool opened as a broken launcher. `MainActivity.FolderIndexClient` now serves `public/<folder>/index.html` for folder paths that have one (and redirects `/tool` → `/tool/`), passing everything else to Capacitor. The v0.19.2 `crossorigin` change was reverted (not the cause); the diagnostic box stays. The smoke test now opens all six tool pages and fails on a launcher page, 4xx files, empty stylesheets or exceptions. Earlier test only checked `/`, which is why it missed this.
+
+**Known limits**
+- Not yet run on a real phone or emulator (no Android SDK in the build container): first install needs a manual check of exports/share, microphone recording and Drive sign-in. Drive sign-in in the lab app also needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1.
+- Very large exports (long videos) go through the bridge as base64, so they can be slow or run out of memory.
+- Storyboard's "Open Sound Lab/Tileset Creator…" links open in the same view in the app (no new tabs on Android WebView); the back button returns.
+- The release keystore is the only key that can sign updates: keep the backup safe.
 
 ## Session 18 – 1 Dec 2026 (v0.18.0) – Studio Art Phase 3 (out to the other tools and the world) – Studio Art complete
 **Done**
