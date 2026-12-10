@@ -3,6 +3,8 @@
 # Electron: AppImage + .deb, tested by launching it on Ubuntu before release).
 #
 # Runs when version.json or either app project changes, or by hand from the Actions tab.
+# Only main publishes: on any other branch the apps are still built and tested, but no release is made
+# (so pushing a work branch with a new version number never releases it before it is merged).
 # A version that already has a release is never overwritten: files it lacks are added (e.g. the Linux
 # files for a release that only had the APK), files it has are left alone. Bump version.json to release.
 #
@@ -199,7 +201,8 @@ jobs:
 
   publish:
     needs: [android, linux]
-    if: needs.android.outputs.signed == 'true'
+    # Releases come from main only; other branches stop after building and testing.
+    if: needs.android.outputs.signed == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
