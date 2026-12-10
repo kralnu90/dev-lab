@@ -1033,6 +1033,25 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     doc, painter, history: hist, settings,
     get tool() { return tool; }, get view() { return { ...v }; }, get color() { return color; }, get clipboard() { return clipboard; },
     setTool, setColor, save: flush, fit, finishFloating, deselect, timelapse: rec, setChecks, get checks() { return { grey, squint, guide }; },
+    // Used by Art School lessons (js/course.js) to set things up for the learner.
+    host, setActive, structural,
+    setBrush(id, o = {}) {
+      const b = brushById(id); if (!b || b.id !== id) return;
+      if (b.erase) { eraserId = id; settings.set('eraser', id); } else { brushId = id; settings.set('brush', id); }
+      const patch = {}; if (o.size != null) patch.size = o.size; if (o.opacity != null) patch.opacity = o.opacity;
+      if (Object.keys(patch).length) saveBrush(id, patch);
+      setTool(b.erase ? 'eraser' : 'brush');
+    },
+    setShapeMode(m, o = {}) {
+      if (!SHAPE_MODES.some(x => x.id === m)) return;
+      shapeMode = m; settings.set('shapeMode', m);
+      if (o.fill != null) { shapeFill = !!o.fill; settings.set('shapeFill', shapeFill); }
+      setTool('shape');
+    },
+    setSymmetry(s) { if (!SYMMETRY.some(x => x.id === s)) return; painter.symmetry = s; settings.set('symmetry', s); requestRender(); },
+    setGuide(g) { if (!GUIDES.some(x => x.id === g)) return; guide = g; settings.set('guide', g); requestRender(); },
+    flipView() { v = flipAt(v, vw / 2, vh / 2); requestRender(); }, get flipped() { return !!v.flip; },
+    openLayers: () => layersTool.click(), openColour: () => colorTool.click(),
     timeline, setPersp, applyBackground, toggleAlphaLock, placeFloating, toggleAnimation, openTextTool, closePoly,
     get selMode() { return selMode; }, setSelMode(m) { selMode = m; settings.set('selMode', m); selDraft = null; setTool('select'); }, setSelOp(o) { selOp = o; renderOpts(); },
     get perspEdit() { return perspEdit; }, setPerspEdit(on) { perspEdit = !!on; if (on) fitPersp(); renderOpts(); requestRender(); },

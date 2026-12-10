@@ -5,9 +5,11 @@ import { PRESETS, PAPERS, newPainting, newLayer, cleanSize, uid } from './model.
 import { openSettings, openMore } from './menus.js';
 import { openBackgroundSheet, bgById } from './backgrounds.js';
 import { paintingFile, importPaintingFile, canvasToBlob } from './export.js';
+import { openSchool, progress, pruneLinks } from './course.js';
 
 export async function renderHome(root, { open, settings }) {
   const list = await listPaintings();
+  pruneLinks(settings, list.map(m => m.id));
   const lastId = settings.get('lastId', null);
   const last = list.find(m => m.id === lastId) || list[0];
   const refresh = () => renderHome(root, { open, settings });
@@ -67,11 +69,12 @@ export async function renderHome(root, { open, settings }) {
     primary,
     h('div', { class: 'grid home-tiles' },
       tileBtn('＋', 'New', chooseNew),
+      tileBtn('🎓', 'Art School', () => openSchool({ settings, open }), { class: 'tile school-tile', title: progress(settings).n ? `${progress(settings).n} of ${progress(settings).total} lessons done` : 'A drawing course for complete beginners' }),
       tileBtn('📂', 'Import', () => importFiles(open, refresh)),
       tileBtn('⚙️', 'Settings', () => openSettings(settings)),
       tileBtn('☰', 'More', () => openMore()),
       installBtn),
-    list.length ? h('h2', { class: 'section-title' }, `Your paintings (${list.length})`) : h('p', { class: 'hint center' }, 'Your paintings will appear here. Everything is saved on this device.'),
+    list.length ? h('h2', { class: 'section-title' }, `Your paintings (${list.length})`) : h('div', { class: 'hint center' }, h('p', {}, 'Your paintings will appear here. Everything is saved on this device.'), h('p', {}, 'Never drawn before? Start with 🎓 Art School: step-by-step lessons for complete beginners.')),
     h('div', { class: 'project-grid art-grid' }, ...list.map(m => card(m, open, refresh, thumb)))));
   root._cleanup && root._cleanup();
   root._cleanup = () => { unsub(); urls.forEach(u => URL.revokeObjectURL(u)); };
