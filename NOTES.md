@@ -19,6 +19,9 @@ Kris asked for an art course inside Studio Art that teaches the fundamentals usi
 - The colour lesson uses a painter's red-yellow-blue wheel with fixed colours; the app's own picker is an RGB wheel, so its opposite colours differ a little (the lesson says so).
 - Not added to the hub site's news yet beyond the lab's own What's New; no Play Store step (not "101% done").
 
+### Release workflow (same session)
+- v0.22.0 was published by the push of the work branch (the release workflow ran on any branch), a few minutes before the merge; main's run then found the files already there. Same files, so no harm, but `app-release.yml`'s `publish` job now runs only on `refs/heads/main`. Other branches still build and test both apps.
+
 ## Session 20 – 4 Dec 2026 (v0.21.0) – Linux app
 Kris (on Pop!_OS) asked for a Linux release; chose Electron (bundled Chromium = the same engine the tests use) over Tauri (WebKitGTK: MediaRecorder video export and other differences).
 **Done**
