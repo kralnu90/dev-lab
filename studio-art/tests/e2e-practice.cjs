@@ -32,6 +32,7 @@ async function step(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
 const SHOTS = process.env.SHOTS;
+let TOTAL = 21;
 
 (async () => {
   const srv = await serve();
@@ -54,16 +55,20 @@ const SHOTS = process.env.SHOTS;
   const layerHash = name => E(name => { const l = saEditor.doc.layers.find(x => x.name === name); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 1200).data; let s = 0; for (let i = 0; i < d.length; i += 37) s = (s * 31 + d[i]) >>> 0; return s; }, name);
   const chip = text => coach().locator('.chip', { hasText: text }).first();
 
-  await step('home has a Practice tile; the library shows 3 groups, 17 templates and the light picker', async () => {
+  await step('home has a Practice tile; the library shows 3 groups, 21 templates and the light picker', async () => {
     await page.goto(base + '/studio-art/');
     await page.waitForSelector('.home-head');
     await page.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
     const s = sheetEl();
+    TOTAL = await E(async () => (await import('./js/practice.js')).TEMPLATES.length);
+    assert(TOTAL === 21, 'templates: ' + TOTAL);
     assert(await s.locator('.unit').count() === 3, 'groups');
-    assert(await s.locator('.practice-card').count() === 17, 'templates: ' + await s.locator('.practice-card').count());
-    assert(await s.locator('.practice-card canvas').count() === 17, 'every card has a picture');
+    assert(await s.locator('.practice-card').count() === TOTAL, 'cards: ' + await s.locator('.practice-card').count());
+    await page.waitForFunction(n => document.querySelectorAll('.practice-card canvas').length === n, TOTAL);
+    assert(!(await s.locator('.pc-ph').count()), 'every card has its picture');
+    assert(await s.locator('.unit', { hasText: 'Characters' }).locator('.practice-card').count() === 7, 'seven characters');
     assert(await s.locator('[aria-label="Light from"] .chip').count() === 6, 'five lights and any angle');
-    assert(await s.locator('[aria-label="Style"] .chip').count() === 3, 'three styles');
+    assert(await s.locator('[aria-label="Style"] .chip').count() === 5, 'smooth and four pixel sizes');
     assert(!(await s.getByText('null').count()), 'no stray text');
     assert(await s.locator('.light-row .chip.on', { hasText: 'Top-left' }).count() === 1, 'top-left by default');
     await shot('practice-library');
@@ -182,7 +187,7 @@ const SHOTS = process.env.SHOTS;
 
   await step('every template with every light builds, with marks on its outline and guide; every coach button runs', async () => {
     const all = await E(async () => { const m = await import('./js/practice.js'); return { t: m.TEMPLATES.map(t => t.id), l: m.LIGHTS.map(l => l.id) }; });
-    assert(all.t.length === 17 && all.l.length === 5);
+    assert(all.t.length === TOTAL && all.l.length === 5);
     // Every light on every template draws without errors and puts marks in the guide.
     const marks = await E(async () => {
       const m = await import('./js/practice.js'), out = [];
@@ -229,32 +234,40 @@ const SHOTS = process.env.SHOTS;
     await chip('Move the light').click();
     const dial = sheetEl().locator('.light-dial');
     const b = await dial.boundingBox();
-    const cx = b.x + 160, cy = b.y + 186, R = 146, at = deg => [cx + Math.cos(deg * Math.PI / 180) * R, cy + Math.sin(deg * Math.PI / 180) * R];
+    const cx = b.x + 160, cy = b.y + 160, R = 136, at = deg => [cx + Math.cos(deg * Math.PI / 180) * R, cy + Math.sin(deg * Math.PI / 180) * R];
     await page.mouse.move(...at(300)); await page.mouse.down(); await page.mouse.move(...at(250), { steps: 4 }); await page.mouse.move(...at(200), { steps: 4 }); await page.mouse.up();
     assert(await dial.getAttribute('aria-valuenow') === '200', 'dial at 200: ' + await dial.getAttribute('aria-valuenow'));
     assert(await sheetEl().getByText('Light from: left').isVisible(), 'words');
     await dial.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
     assert(await dial.getAttribute('aria-valuenow') === '210', 'arrow keys move 5°');
-    await page.mouse.move(cx - 40, cy + 15); await page.mouse.down(); await page.mouse.up();
-    assert(await dial.getAttribute('aria-valuenow') === '180', 'below the middle snaps to the nearest end');
-    await dial.focus(); for (let k = 0; k < 9; k++) await page.keyboard.press('ArrowRight');
+    await page.mouse.move(...at(90)); await page.mouse.down(); await page.mouse.up();
+    assert(await dial.getAttribute('aria-valuenow') === '90', 'all the way round: from below');
+    assert(await sheetEl().getByText('Light from: below').isVisible() && await sheetEl().getByText('no shadow falls on the ground').isVisible(), 'says what light from below does');
+    if (SHOTS) await shot('practice-dial-below');
+    await dial.focus(); for (let k = 0; k < 4; k++) await page.keyboard.press('ArrowLeft');
+    assert(await dial.getAttribute('aria-valuenow') === '70', 'keys');
+    await page.mouse.move(...at(5)); await page.mouse.down(); await page.mouse.move(...at(-20), { steps: 3 }); await page.mouse.up();
+    assert(await dial.getAttribute('aria-valuenow') === '340', 'wraps past 0: ' + await dial.getAttribute('aria-valuenow'));
+    await page.mouse.move(...at(225)); await page.mouse.down(); await page.mouse.up();
     if (SHOTS) await shot('practice-dial');
     await sheetEl().locator('.btn', { hasText: 'Use this light' }).click();
     await page.waitForTimeout(150);
     assert((await link()).light === 'a225', 'custom angle kept: ' + JSON.stringify(await link()));
     assert(await layerHash('Shading guide') !== g0, 'guide redrawn');
-    const marks = await E(async () => { const m = await import('./js/practice.js'); const out = []; for (const d of [180, 195, 240, 300, 345, 360]) { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.scale(.25, .25); m.drawGuide(g, m.templateById('cube'), 'a' + d, { k: .25 }); const px = g.getImageData(0, 0, 400, 300).data; let n = 0; for (let i = 3; i < px.length; i += 4) n += px[i] > 0; out.push(n); } return out; });
+    const marks = await E(async () => { const m = await import('./js/practice.js'); const out = []; for (const d of [0, 45, 90, 135, 180, 195, 240, 300, 345]) { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.scale(.25, .25); m.drawGuide(g, m.templateById('cube'), 'a' + d, { k: .25 }); const px = g.getImageData(0, 0, 400, 300).data; let n = 0; for (let i = 3; i < px.length; i += 4) n += px[i] > 0; out.push(n); } return out; });
     assert(marks.every(n => n > 3000), 'any angle draws a guide ' + marks);
-    const ids = await E(async () => { const m = await import('./js/practice.js'); return [m.idForDeg(270), m.idForDeg(222), m.lightById('a999').deg, m.lightById('a10').deg, m.degOf('tl')]; });
-    assert(ids[0] === 't' && ids[1] === 'a222' && ids[2] === 360 && ids[3] === 180 && ids[4] > 220 && ids[4] < 228, JSON.stringify(ids));
+    const ids = await E(async () => { const m = await import('./js/practice.js'); return [m.idForDeg(270), m.idForDeg(222), m.lightById('a999').deg, m.lightById('a10').deg, m.degOf('tl'), m.idForDeg(-90), m.lightWords(90), m.lightById('a360').deg, m.degOf('r')]; });
+    assert(ids[0] === 't' && ids[1] === 'a222' && ids[2] === 279 && ids[3] === 10 && ids[4] > 220 && ids[4] < 228 && ids[5] === 't' && ids[6] === 'Below' && ids[7] === 0 && ids[8] > 340, JSON.stringify(ids));
+    const below = await E(async () => { const m = await import('./js/practice.js'); const L = m.lightById('a90'), sun = L.sun; const c = document.createElement('canvas'); c.width = 1600; c.height = 1200; const g = c.getContext('2d'); m.drawGuide(g, m.templateById('sphere'), 'a90', { key: false }); const d = g.getImageData(1150, 960, 1, 1).data; return { sun, castThere: d[3] }; });
+    assert(below.sun[1] > 1000 && below.castThere === 0, 'light from below: sun at the bottom, no ground shadow ' + JSON.stringify(below));
   });
 
-  await step('pixel outlines: every template at 16 and 32 is sealed, so a 4-way bucket never leaks between parts', async () => {
+  await step('pixel outlines: every template at 16, 32, 64 and 128 is sealed, so a 4-way bucket never leaks between parts', async () => {
     const bad = await E(async () => {
       const m = await import('./js/practice.js'), out = [];
-      for (const t of m.TEMPLATES) for (const n of [16, 32]) {
+      for (const t of m.TEMPLATES) for (const n of [16, 32, 64, 128]) {
         if ((t.minPx || 0) > n) continue;
-        for (const dir of ['tl', 'a300']) {
+        for (const dir of n >= 64 ? ['a120'] : ['tl', 'a300']) {
           const px = m.pixelTemplate(t, dir, n), ink = p => px.sprite[p * 4 + 3] > 0;
           const fill = start => { const seen = new Uint8Array(n * n), st = [start]; seen[start] = 1; while (st.length) { const p = st.pop(), x = p % n, y = (p / n) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const q = Y * n + X; if (!seen[q] && !ink(q)) { seen[q] = 1; st.push(q); } } } return seen; };
           let inkCount = 0; for (let p = 0; p < n * n; p++) inkCount += ink(p);
@@ -277,16 +290,22 @@ const SHOTS = process.env.SHOTS;
     assert(!bad.length, bad.join('\n'));
   });
 
-  await step('pixel style: library shows pixel cards (no sword or crystal at 16), and a sheet with preview and save', async () => {
+  await step('pixel style: library shows pixel cards (five start at 32), 16 to 128, and a sheet with preview and save', async () => {
     await closeSheets();
     await E(() => saEditor.save());
     await page.goto(base + '/studio-art/'); await page.waitForSelector('.home-head');
     await page.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
-    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '16' }).click();
-    assert(await sheetEl().locator('.practice-card').count() === 15, '15 at 16 × 16');
-    assert(await sheetEl().getByText('only come in 32 × 32').isVisible(), 'says why');
-    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '32' }).click();
-    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === 17, '17 at 32 × 32');
+    const at16 = await E(async () => (await import('./js/practice.js')).TEMPLATES.filter(t => (t.minPx || 0) <= 16).length);
+    assert(at16 === 16, 'five start at 32: ' + at16);
+    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '16 × 16' }).click();
+    assert(await sheetEl().locator('.practice-card').count() === at16, at16 + ' at 16 × 16');
+    assert(await sheetEl().getByText('start at 32 × 32').isVisible(), 'says why');
+    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '128' }).click();
+    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === TOTAL, 'all at 128');
+    assert(await sheetEl().getByText('faces and other details are drawn in').isVisible(), 'detail note');
+    await shot('practice-pixel-128-library');
+    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '32 × 32' }).click();
+    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === TOTAL, 'all at 32 × 32');
     assert(await E(() => KDL.store('studio-art').get('practiceStyle')) === 'px32', 'style remembered');
     await shot('practice-pixel-library');
     await sheetEl().locator('.practice-card', { hasText: 'Apple' }).click();
@@ -327,6 +346,7 @@ const SHOTS = process.env.SHOTS;
     p.on('pageerror', e => errors.push('phone pageerror: ' + e.message));
     await p.goto(base + '/studio-art/'); await p.waitForSelector('.home-head');
     await p.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
+    await p.waitForFunction(() => document.querySelectorAll('.practice-card canvas').length > 10);
     const cards = p.locator('.practice-card');
     const a = await cards.nth(0).boundingBox(), b = await cards.nth(1).boundingBox();
     assert(Math.abs(a.y - b.y) < 2 && b.x > a.x, 'two columns');

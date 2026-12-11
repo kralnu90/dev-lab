@@ -29,21 +29,22 @@ export const LIGHTS = [
   { id: 'r', label: 'Right', arrow: '→', x: 0.97, y: -0.24, sun: [1495, 470] },
 ];
 const DEG = Math.PI / 180;
-/** Words for a light angle (180° = from the left, 270° = from the top, 360° = from the right). */
-export function lightWords(deg) {
-  return deg < 203 ? 'Left' : deg < 248 ? 'Upper left' : deg <= 292 ? 'Top' : deg <= 337 ? 'Upper right' : 'Right';
-}
-const clampDeg = d => Math.max(180, Math.min(360, Math.round(d)));
-/** The angle a light comes from, in degrees (180–360). */
+/** Words for a light angle, all the way round: 0° = from the right, 90° = from below, 180° = left, 270° = top. */
+const WORDS = ['Right', 'Lower right', 'Below', 'Lower left', 'Left', 'Upper left', 'Top', 'Upper right'];
+export function lightWords(deg) { return WORDS[Math.round(clampDeg(deg) / 45) % 8]; }
+const clampDeg = d => ((Math.round(d) % 360) + 360) % 360;
+/** Light from under the ground (a campfire, a torch held low): no shadow falls on the ground. */
+export const fromBelow = L => L.y > 0.05;
+/** The angle a light comes from, in degrees (0–359). */
 export function degOf(id) {
   const m = /^a(\d{1,3})$/.exec(id || '');
   if (m) return clampDeg(+m[1]);
   const L = LIGHTS.find(l => l.id === id) || LIGHTS[0];
-  return clampDeg((Math.atan2(L.y, L.x) / DEG + 360) % 360 || 360);
+  return clampDeg(Math.atan2(L.y, L.x) / DEG);
 }
 /** Where the sun goes for a custom angle: out from the middle until it meets the edge of the page. */
 function sunFor(x, y) {
-  const cx = 800, cy = 640, xs = x ? (x < 0 ? (110 - cx) / x : (1490 - cx) / x) : Infinity, ys = y ? (90 - cy) / y : Infinity, t = Math.min(xs, ys);
+  const cx = 800, cy = 640, xs = x ? (x < 0 ? (110 - cx) / x : (1490 - cx) / x) : Infinity, ys = y ? (y < 0 ? (90 - cy) / y : (1110 - cy) / y) : Infinity, t = Math.min(xs, ys);
   return [Math.round(cx + x * t), Math.round(cy + y * t)];
 }
 /** A preset light ('tl', 't', …) or any angle ('a225'). */
@@ -258,6 +259,75 @@ export const TEMPLATES = [
         forms: [{ p: body, kind: 'round', c: [800, 680], r: 280, s: 150, hl: 'spot' }, { p: wing, kind: 'round', c: [650, 760], r: 90, s: 30, hl: 'none', rim: false }, { p: beak, kind: 'face', n: [0.75, -0.1, 0.65] }],
         cast: { pts: ellPts(800, 972, 220, 40), h: 560 } };
     } },
+  { id: 'cat', cat: 'characters', title: 'Cat', icon: '🐱', palette: [pal('Fur', '#f2a65a', '#a0522d', '#ffd9a0'), pal('Ears & nose', '#f7a1b5', '#b5577a', '#ffd0dc')],
+    tip: 'Two balls: a big head on a body. The head throws a shadow onto the top of the body, right under the chin.',
+    build() {
+      const head = ell(800, 470, 215, 178);
+      const body = P(p => { p.moveTo(600, 960); p.bezierCurveTo(560, 760, 640, 600, 800, 600); p.bezierCurveTo(960, 600, 1040, 760, 1000, 960); p.quadraticCurveTo(800, 990, 600, 960); p.closePath(); });
+      const earL = poly([[610, 420], [632, 238], [748, 318]]), earR = poly([[852, 318], [968, 238], [990, 420]]);
+      const inner = P(q => { q.moveTo(648, 370); q.lineTo(660, 285); q.lineTo(720, 330); q.moveTo(880, 330); q.lineTo(940, 285); q.lineTo(952, 370); });
+      const tail = P(p => { p.moveTo(985, 900); p.bezierCurveTo(1160, 905, 1190, 720, 1095, 670); p.bezierCurveTo(1140, 745, 1115, 855, 985, 848); p.closePath(); });
+      const pawL = ell(728, 952, 62, 32), pawR = ell(872, 952, 62, 32), heads = P(q => { q.addPath(head); });
+      const nose = poly([[785, 500], [815, 500], [800, 518]]);
+      const mouth = P(q => { q.moveTo(800, 518); q.quadraticCurveTo(790, 545, 765, 540); q.moveTo(800, 518); q.quadraticCurveTo(810, 545, 835, 540); });
+      const whisk = P(q => { for (const [x0, x1, d] of [[700, 590, -1], [900, 1010, 1]]) for (const dy of [-12, 12]) { q.moveTo(x0, 515 + dy); q.lineTo(x1, 505 + dy * 2.2); } });
+      const eyes = [{ p: P(q => q.ellipse(725, 455, 26, 38, 0, 0, TAU)), fill: INK, w: 4 }, { p: circ(733, 441, 9), fill: '#ffffff', stroke: false }, { p: P(q => q.ellipse(875, 455, 26, 38, 0, 0, TAU)), fill: INK, w: 4 }, { p: circ(883, 441, 9), fill: '#ffffff', stroke: false }];
+      return { lines: [{ p: tail, out: body }, { p: body, out: heads }, { p: earL, out: heads }, { p: earR, out: heads }, { p: inner, w: 5 }, { p: head }, { p: pawL }, { p: pawR }, { p: nose, w: 5 }, { p: mouth, w: 5 }, { p: whisk, w: 4 }, ...eyes],
+        forms: [{ p: tail, kind: 'round', c: [1080, 790], r: 60, s: 22, hl: 'none', rim: false, out: body }, { p: body, kind: 'round', c: [800, 800], r: 220, s: 110, hl: 'none', out: heads, capShadow: true },
+          { p: earL, kind: 'face', n: [-0.45, -0.35, 0.8], out: heads }, { p: earR, kind: 'face', n: [0.45, -0.35, 0.8], out: heads },
+          { p: head, kind: 'round', c: [800, 470], r: 200, s: 105, hl: 'spot' }, { p: pawL, kind: 'round', c: [728, 952], r: 55, s: 18, hl: 'none', rim: false }, { p: pawR, kind: 'round', c: [872, 952], r: 55, s: 18, hl: 'none', rim: false }],
+        cast: { pts: ellPts(810, 968, 250, 40), h: 740 } };
+    } },
+  { id: 'frog', cat: 'characters', title: 'Frog', icon: '🐸', minPx: 32, palette: [pal('Frog', '#6cc24a', '#2f6b3a', '#c8f08a'), pal('Belly', '#f2e9a8', '#a8a060', '#ffffe0')],
+    tip: 'A squashed ball with two little balls on top for eyes. Each eye bump gets its own highlight.',
+    build() {
+      const body = P(p => { p.moveTo(520, 950); p.bezierCurveTo(480, 700, 620, 560, 800, 560); p.bezierCurveTo(980, 560, 1120, 700, 1080, 950); p.quadraticCurveTo(800, 990, 520, 950); p.closePath(); });
+      const eL = circ(655, 525, 88), eR = circ(945, 525, 88), eyesBoth = P(q => { q.addPath(eL); q.addPath(eR); });
+      const belly = ell(800, 865, 190, 92), footL = ell(625, 955, 85, 30), footR = ell(975, 955, 85, 30);
+      const mouth = P(q => { q.moveTo(635, 715); q.quadraticCurveTo(800, 800, 965, 715); });
+      const pupils = [655, 945].flatMap(x => [{ p: P(q => q.ellipse(x, 525, 34, 44, 0, 0, TAU)), fill: INK, w: 4 }, { p: circ(x + 11, 507, 11), fill: '#ffffff', stroke: false }]);
+      return { lines: [{ p: body, out: eyesBoth }, { p: eL }, { p: eR }, { p: belly, w: 7 }, { p: footL }, { p: footR }, { p: mouth, w: 8 }, ...pupils],
+        forms: [{ p: body, kind: 'round', c: [800, 760], r: 300, s: 150, hl: 'none', out: eyesBoth }, { p: eL, kind: 'round', c: [655, 525], r: 88, s: 40, hl: 'spot' }, { p: eR, kind: 'round', c: [945, 525], r: 88, s: 40, hl: 'spot' },
+          { p: belly, kind: 'round', c: [800, 865], r: 190, s: 60, hl: 'none', rim: false }, { p: footL, kind: 'round', c: [625, 955], r: 70, s: 18, hl: 'none', rim: false }, { p: footR, kind: 'round', c: [975, 955], r: 70, s: 18, hl: 'none', rim: false }],
+        cast: { pts: ellPts(800, 965, 320, 45), h: 500 } };
+    } },
+  { id: 'bat', cat: 'characters', title: 'Bat', icon: '🦇', minPx: 32, palette: [pal('Body', '#7a5aa8', '#3a2560', '#b89ae0'), pal('Wings', '#5a4580', '#2a1a45', '#8f78b8')],
+    tip: 'The wings are thin and flat: shade them as flat panels, darker on the side turned away from the light.',
+    build() {
+      const body = circ(800, 610, 150);
+      const wingPts = [[670, 560], [300, 440], [330, 560], [385, 625], [455, 605], [485, 665], [560, 650], [605, 700], [660, 660]];
+      const wingL = P(p => { p.moveTo(...wingPts[0]); p.lineTo(...wingPts[1]); p.quadraticCurveTo(300, 520, 385, 625); p.quadraticCurveTo(420, 590, 485, 665); p.quadraticCurveTo(530, 625, 605, 700); p.quadraticCurveTo(630, 670, 660, 660); p.closePath(); });
+      const wingR = P(p => { p.moveTo(930, 560); p.lineTo(1300, 440); p.quadraticCurveTo(1300, 520, 1215, 625); p.quadraticCurveTo(1180, 590, 1115, 665); p.quadraticCurveTo(1070, 625, 995, 700); p.quadraticCurveTo(970, 670, 940, 660); p.closePath(); });
+      const earL = poly([[690, 520], [680, 380], [770, 470]]), earR = poly([[830, 470], [920, 380], [910, 520]]);
+      const fangs = P(q => { q.moveTo(770, 668); q.lineTo(780, 692); q.lineTo(790, 670); q.moveTo(810, 670); q.lineTo(820, 692); q.lineTo(830, 668); });
+      const smile = P(q => q.arc(800, 630, 42, 0.2 * Math.PI, 0.8 * Math.PI));
+      const ribs = P(q => { for (const [x, y] of [[385, 625], [485, 665], [605, 700]]) { q.moveTo(670, 590); q.lineTo(x, y); } for (const [x, y] of [[1215, 625], [1115, 665], [995, 700]]) { q.moveTo(930, 590); q.lineTo(x, y); } });
+      const eyes = [740, 860].flatMap(x => [{ p: P(q => q.ellipse(x, 585, 22, 30, 0, 0, TAU)), fill: INK, w: 4 }, { p: circ(x + 7, 575, 7), fill: '#ffffff', stroke: false }]);
+      return { lines: [{ p: wingL, out: body }, { p: wingR, out: body }, { p: ribs, w: 4, out: body }, { p: earL, out: body }, { p: earR, out: body }, { p: body }, { p: smile, w: 6 }, { p: fangs, w: 5 }, ...eyes],
+        forms: [{ p: wingL, kind: 'face', n: [-0.5, -0.3, 0.8], out: body }, { p: wingR, kind: 'face', n: [0.5, -0.3, 0.8], out: body },
+          { p: earL, kind: 'face', n: [-0.4, -0.4, 0.8], out: body }, { p: earR, kind: 'face', n: [0.4, -0.4, 0.8], out: body }, { p: body, kind: 'round', c: [800, 610], r: 150, s: 80, hl: 'spot' }],
+        cast: { pts: ellPts(800, 1090, 240, 28), h: 0, float: true } };
+    } },
+  { id: 'knight', cat: 'characters', title: 'Little knight', icon: '🛡️', minPx: 32, palette: [pal('Armour', '#b8c4d0', '#5b6b7e', '#ffffff'), pal('Plume', '#d93b3b', '#7a1f45', '#ff9a8a'), pal('Shield', '#3f7fd9', '#1f3b7a', '#8fc0ff')],
+    tip: 'Shiny metal: very dark darks right next to very bright highlights. The big helmet is a ball; the shield is a curved panel.',
+    build() {
+      const helm = P(p => { p.moveTo(590, 560); p.bezierCurveTo(590, 240, 1010, 240, 1010, 560); p.lineTo(1010, 600); p.quadraticCurveTo(800, 650, 590, 600); p.closePath(); });
+      const plume = P(p => { p.moveTo(790, 285); p.bezierCurveTo(800, 170, 930, 140, 990, 185); p.bezierCurveTo(905, 200, 865, 240, 850, 290); p.closePath(); });
+      const torso = P(p => { p.moveTo(650, 600); p.lineTo(950, 600); p.lineTo(990, 880); p.quadraticCurveTo(800, 910, 610, 880); p.closePath(); });
+      const legL = poly([[660, 870], [770, 870], [770, 970], [660, 970]]), legR = poly([[830, 870], [940, 870], [940, 970], [830, 970]]);
+      const shield = P(p => { p.moveTo(470, 640); p.lineTo(650, 640); p.lineTo(650, 780); p.quadraticCurveTo(650, 875, 560, 915); p.quadraticCurveTo(470, 875, 470, 780); p.closePath(); });
+      const blade = poly([[1010, 470], [1040, 440], [1070, 470], [1070, 780], [1010, 780]]), guard = capsule(975, 1105, 795, 16), grip = poly([[1028, 811], [1052, 811], [1052, 880], [1028, 880]]);
+      const visor = P(q => { q.moveTo(670, 470); q.lineTo(930, 470); q.lineTo(920, 515); q.lineTo(680, 515); q.closePath(); });
+      const front = P(q => { q.addPath(shield); q.addPath(helm); }), upper = P(q => { q.addPath(torso); q.addPath(shield); });
+      const emblem = P(q => { q.moveTo(560, 690); q.lineTo(560, 840); q.moveTo(510, 745); q.lineTo(610, 745); });
+      return { lines: [{ p: legL, out: upper }, { p: legR, out: upper }, { p: torso, out: front }, { p: plume, out: helm }, { p: helm }, { p: visor, fill: INK, w: 5 }, { p: shield }, { p: emblem, w: 7 }, { p: blade, w: 7, out: guard }, { p: grip, w: 6 }, { p: guard, w: 7 },
+        { p: P(q => { q.moveTo(800, 300); q.lineTo(800, 455); }), w: 5 }, { p: P(q => { q.moveTo(800, 620); q.lineTo(800, 885); }), w: 5, out: front }],
+        forms: [{ p: legL, kind: 'round', axis: 'x', c: [715, 920], r: 55, s: 22, hl: 'none', rim: false, out: upper }, { p: legR, kind: 'round', axis: 'x', c: [885, 920], r: 55, s: 22, hl: 'none', rim: false, out: upper },
+          { p: torso, kind: 'round', axis: 'x', c: [800, 750], r: 180, s: 90, hl: 'stripe', out: front }, { p: plume, kind: 'round', c: [900, 220], r: 70, s: 25, hl: 'none', rim: false, out: helm },
+          { p: helm, kind: 'round', c: [800, 450], r: 210, s: 110, hl: 'spot' }, { p: shield, kind: 'round', axis: 'x', c: [560, 770], r: 90, s: 40, hl: 'stripe' },
+          { p: blade, kind: 'face', n: [0.3, 0, 0.95], out: guard }, { p: grip, kind: 'round', axis: 'x', c: [1040, 845], r: 12, s: 6, hl: 'none', rim: false }, { p: guard, kind: 'round', axis: 'y', c: [1040, 795], r: 16, s: 8, hl: 'none', rim: false }],
+        cast: { pts: ellPts(800, 972, 300, 42), h: 720 } };
+    } },
 ];
 /** Eyes, glints and a smile. */
 function face(lx, rx, y, my, oh = false) {
@@ -374,7 +444,7 @@ function shadeFace(g, f, L) {
 }
 
 function castShadow(g, sh, L, S) {
-  const c = sh.cast; if (!c) return;
+  const c = sh.cast; if (!c || fromBelow(L)) return;
   const sg = S.g; S.clear();
   const dx = c.float ? -L.x * 70 : -L.x * c.h * 0.6, dy = c.float ? 0 : c.h * 0.05 + Math.abs(L.x) * c.h * 0.04;
   const shape = hull([...c.pts, ...c.pts.map(([x, y]) => [x + dx, y + dy])]);
@@ -465,25 +535,28 @@ export function relight(ed, settings, t, dir) {
   return true;
 }
 
-/** Choose where the light comes from: drag the sun round the dial (any angle from left, over the top, to right). */
+/** Choose where the light comes from: drag the sun round the dial, any angle all the way round. */
 export function pickLight(t, current, onPick, title = 'Where does the light come from?') {
   let deg = degOf(current), raf = 0;
   const s = sheet({ title });
-  const CW = 320, CH = 210, cx = CW / 2, cy = 186, R = 146, dpr = Math.min(2, window.devicePixelRatio || 1);
-  const cv = h('canvas', { class: 'light-dial', width: CW * dpr, height: CH * dpr, style: { width: CW + 'px', height: CH + 'px' }, role: 'slider', tabindex: '0', 'aria-label': 'Light direction', 'aria-valuemin': '180', 'aria-valuemax': '360' });
+  const CW = 320, CH = 320, cx = CW / 2, cy = CH / 2, R = 136, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cv = h('canvas', { class: 'light-dial', width: CW * dpr, height: CH * dpr, style: { width: CW + 'px', height: CH + 'px' }, role: 'slider', tabindex: '0', 'aria-label': 'Light direction', 'aria-valuemin': '0', 'aria-valuemax': '359' });
+  const note = h('p', { class: 'hint light-note' });
   const words = h('p', { class: 'light-words' });
   let thumb = thumbCanvas(t, 'a' + deg, 200);
   const draw = () => {
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, CW, CH);
-    g.drawImage(thumb, cx - 100, cy - 150, 200, 150);
+    g.drawImage(thumb, cx - 100, cy - 75, 200, 150);
     g.strokeStyle = 'rgba(240,160,32,.55)'; g.lineWidth = 3; g.setLineDash([6, 7]);
-    g.beginPath(); g.arc(cx, cy, R, Math.PI, TAU); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = 'rgba(138,143,156,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - R - 8, cy); g.lineTo(cx - R + 10, cy); g.moveTo(cx + R - 10, cy); g.lineTo(cx + R + 8, cy); g.stroke();
     for (const L of LIGHTS) { const a = degOf(L.id) * DEG; g.fillStyle = 'rgba(240,160,32,.6)'; g.beginPath(); g.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 3.5, 0, TAU); g.fill(); }
     const a = deg * DEG, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
     g.fillStyle = '#ffd646'; g.strokeStyle = '#f0a020'; g.lineWidth = 3;
     g.beginPath(); g.arc(x, y, 15, 0, TAU); g.fill(); g.stroke();
     for (let i = 0; i < 8; i++) { const b = i * TAU / 8; g.beginPath(); g.moveTo(x + Math.cos(b) * 19, y + Math.sin(b) * 19); g.lineTo(x + Math.cos(b) * 26, y + Math.sin(b) * 26); g.stroke(); }
     words.textContent = `Light from: ${lightWords(deg).toLowerCase()}`;
+    note.textContent = fromBelow(lightById('a' + deg)) ? 'Light from below the ground (like a campfire or a torch held low): no shadow falls on the ground, and the lit side is underneath. Spooky!' : '';
     cv.setAttribute('aria-valuenow', String(deg)); cv.setAttribute('aria-valuetext', words.textContent);
   };
   const set = d => {
@@ -493,14 +566,13 @@ export function pickLight(t, current, onPick, title = 'Where does the light come
   };
   const angleAt = e => {
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left - cx, y = e.clientY - r.top - cy;
-    if (y > 0) return x < 0 ? 180 : 360;  // below the middle: the nearest end
-    return (Math.atan2(y, x) / DEG + 360) % 360 || 360;
+    return Math.atan2(y, x) / DEG;
   };
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); set(Math.round(angleAt(e) / 5) * 5); e.preventDefault(); });
   cv.addEventListener('pointermove', e => { if (cv.hasPointerCapture(e.pointerId)) set(Math.round(angleAt(e) / 5) * 5); });
   cv.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { set(deg - 5); e.preventDefault(); } if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { set(deg + 5); e.preventDefault(); } });
   s.body.append(h('p', { class: 'hint' }, 'Drag the ☀️ round the dial. The guide and the sun on the page change to match; your painting stays as it is.'),
-    h('div', { class: 'dial-wrap' }, cv), words,
+    h('div', { class: 'dial-wrap' }, cv), words, note,
     h('div', { class: 'chip-row light-row' }, ...LIGHTS.map(L => h('button', { class: 'chip', onclick: () => set(degOf(L.id)) }, `${L.arrow} ${L.label}`))),
     h('button', { class: 'btn wide', onclick: () => { s.close(); onPick(idForDeg(deg)); } }, '☀️ Use this light'));
   draw();
@@ -529,8 +601,16 @@ function objectBox(t, dir) {
  * Each part becomes a region; the outline is one pixel wide where a part meets the paper or the part under it,
  * so Pixel Art's bucket fills each part without leaking. The guide is the shading guide, one colour per pixel.
  */
+const pxCache = new Map();
 export function pixelTemplate(t, dir, n = 32) {
-  const sh = shapesOf(t), ss = 8, N = n * ss;
+  const key = `${t.id}|${lightById(dir).id}|${n}`;
+  if (pxCache.has(key)) { const v = pxCache.get(key); pxCache.delete(key); pxCache.set(key, v); return v; }
+  const v = makePixelTemplate(t, dir, n);
+  pxCache.set(key, v); if (pxCache.size > 60) pxCache.delete(pxCache.keys().next().value);
+  return v;
+}
+function makePixelTemplate(t, dir, n) {
+  const sh = shapesOf(t), ss = n <= 32 ? 8 : n <= 64 ? 4 : 3, N = n * ss;
   const b = objectBox(t, dir), side = Math.max(b.x1 - b.x0, b.y1 - b.y0) * n / (n - 2);
   const ox = (b.x0 + b.x1) / 2 - side / 2, oy = (b.y0 + b.y1) / 2 - side / 2, k = N / side;
   const big = () => { const c = document.createElement('canvas'); c.width = N; c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(k, 0, 0, k, -ox * k, -oy * k); return { c, g }; };
@@ -578,6 +658,15 @@ export function pixelTemplate(t, dir, n = 32) {
   for (let p = 0; p < n * n; p++) if (line[p]) put(sprite, p, ink);
   // Filled details (eyes) where they are big enough to show.
   for (const l of sh.lines.filter(l => l.fill === INK)) { const m = cover(g => g.fill(l.p), 0.4); for (let p = 0; p < m.length; p++) if (m[p] && reg[p]) put(sprite, p, ink); }
+  // From 64 × 64 up there's room for the details too (mouths, whiskers, straps, spots): one-pixel lines.
+  if (n >= 64) {
+    const parts = new Set(sh.forms.map(f => f.p));
+    for (const l of sh.lines) {
+      if (parts.has(l.p) || l.px || l.fill || l.stroke === false) continue;
+      const m = cover(g => { if (l.out) clipOut(g, l.out); g.strokeStyle = '#fff'; g.lineWidth = 1.15 / (k / ss); g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(l.p); }, 0.3);
+      for (let p = 0; p < m.length; p++) if (m[p]) put(sprite, p, ink);
+    }
+  }
   // The guide: the most common zone colour in each pixel; cast shadow where it covers the paper.
   const { g: gg } = big(); drawGuide(gg, t, dir, { k: k, key: false });
   const d = gg.getImageData(0, 0, N, N).data, guide = new Uint8ClampedArray(n * n * 4), cast = hexRgb(PX_CAST);
@@ -673,7 +762,7 @@ export function practiceLesson(link, settings, pid) {
     { t: 'Highlights', say: 'Add the lightest colour where the light hits most directly: a small spot on round shapes, a stripe down cylinders, the face or edge turned to the light on boxes. Small and bright works better than big and pale.',
       do: [['🖌️ Paint (small)', brush('paint', 18)], ['🔆 Soft glow', brush('glow', 70)], ...chips('light')] },
     { t: 'Cast shadow', say: 'Switch to the Cast shadow layer. It\'s set to Multiply, so it darkens whatever is under it. Paint the shadow on the ground on the side away from the light: darkest right where the object touches the ground, softer and lighter as it stretches away.',
-      tip: 'One mid purple-grey works for any colour of ground with Multiply.',
+      tip: 'One mid purple-grey works for any colour of ground with Multiply. Light from below (a campfire or a torch held low)? Then no shadow falls on the ground: skip this step.',
       do: [['📄 Cast shadow layer', useLayer(LAYER.cast)], ['💨 Airbrush', brush('airbrush', 140)], ['🎨 Shadow grey', colour('#6e6787')]] },
     { t: 'Check it', say: 'Turn on the greyscale check: can you see clear lights, mid-tones and darks without the colour? Then peek at the shading guide to compare. Next time, try the same shape with the light from another side.',
       do: [['⚫ Greyscale check', ed => ed.setChecks(!ed.checks.grey, false)], guideBtn, lightBtn], done: true },
@@ -700,6 +789,8 @@ export const STYLES = [
   { id: 'smooth', label: '🖌️ Smooth', hint: 'Paint it here in Studio Art with brushes' },
   { id: 'px16', label: '👾 Pixel 16 × 16', n: 16, hint: 'Opens in Pixel Art' },
   { id: 'px32', label: '👾 Pixel 32 × 32', n: 32, hint: 'Opens in Pixel Art' },
+  { id: 'px64', label: '👾 Pixel 64 × 64', n: 64, hint: 'Opens in Pixel Art, with details like faces drawn in' },
+  { id: 'px128', label: '👾 Pixel 128 × 128', n: 128, hint: 'Opens in Pixel Art, big enough for lots of shading' },
 ];
 
 export function openPractice({ settings, open }) {
@@ -708,7 +799,9 @@ export function openPractice({ settings, open }) {
   let style = settings.get('practiceStyle', 'smooth');
   if (!STYLES.some(x => x.id === style)) style = 'smooth';
   const s = sheet({ title: '🖍️ Practice library', wide: true, className: 'practice-sheet' });
+  let gen = 0;
   const render = () => {
+    const my = ++gen, queue = [];
     const custom = !LIGHTS.some(L => L.id === dir);
     const setDir = d => { dir = d; settings.set('practiceLight', dir); render(); };
     const lightRow = h('div', { class: 'chip-row light-row', role: 'radiogroup', 'aria-label': 'Light from' },
@@ -726,16 +819,20 @@ export function openPractice({ settings, open }) {
     s.body.replaceChildren(...[
       h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light and the style, then a shape.'),
       lightRow, styleRow,
-      st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.`) : null,
-      st.n && st.n < 32 ? h('p', { class: 'hint' }, 'The sword and the crystal are too thin to read at 16 × 16, so they only come in 32 × 32.') : null,
+      st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.${st.n >= 64 ? ' At this size faces and other details are drawn in too.' : ''}`) : null,
+      st.n && st.n < 32 ? h('p', { class: 'hint' }, `${TEMPLATES.filter(t => (t.minPx || 0) > st.n).map(t => t.title).join(', ')}: too small to read at 16 × 16, so they start at 32 × 32.`) : null,
       h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
       ...CATS.map(c => h('section', { class: 'unit' },
         h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
         h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n)).map(t => {
           const b = h('button', { class: 'practice-card', 'aria-label': `Practise: ${t.title}`, onclick: () => start(t) }, h('span', { class: 'pc-name' }, `${t.icon} ${t.title}`));
-          try { b.prepend(st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); }
+          const ph = h('span', { class: 'pc-ph', 'aria-hidden': 'true' }, t.icon); b.prepend(ph);
+          queue.push(() => { try { ph.replaceWith(st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); } });
           return b;
         }))))].filter(Boolean));
+    // Pictures are drawn one at a time after the screen is up (big pixel sizes take a moment each).
+    const next = () => { if (my !== gen || !s.body.isConnected) return; const job = queue.shift(); if (!job) return; job(); setTimeout(next, 0); };
+    setTimeout(next, 0);
   };
   render();
   return s;
