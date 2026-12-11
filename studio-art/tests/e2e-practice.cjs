@@ -32,7 +32,7 @@ async function step(name, fn) {
 }
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
 const SHOTS = process.env.SHOTS;
-let TOTAL = 47;
+let TOTAL = 61;
 
 (async () => {
   const srv = await serve();
@@ -55,15 +55,15 @@ let TOTAL = 47;
   const layerHash = name => E(name => { const l = saEditor.doc.layers.find(x => x.name === name); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 1200).data; let s = 0; for (let i = 0; i < d.length; i += 37) s = (s * 31 + d[i]) >>> 0; return s; }, name);
   const chip = text => coach().locator('.chip', { hasText: text }).first();
 
-  await step('home has a Practice tile; the library shows 7 groups, 47 templates and 8 sheets and the light picker', async () => {
+  await step('home has a Practice tile; the library shows 7 groups, 61 templates and 8 sheets and the light picker', async () => {
     await page.goto(base + '/studio-art/');
     await page.waitForSelector('.home-head');
     await page.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
     const s = sheetEl();
     TOTAL = await E(async () => (await import('./js/practice.js')).TEMPLATES.length);
-    assert(TOTAL === 47, 'templates: ' + TOTAL);
+    assert(TOTAL === 61, 'templates: ' + TOTAL);
     assert(await s.locator('.unit').count() === 7, 'groups');
-    for (const [g, n] of [['Materials', 8], ['Pose mannequins', 9], ['Chibi poses', 9], ['Sprite sheets', 8]]) assert(await s.locator('.unit', { hasText: g }).locator('.practice-card').count() === n, g);
+    for (const [g, n] of [['Materials', 8], ['Pose mannequins', 16], ['Chibi poses', 16], ['Sprite sheets', 8]]) assert(await s.locator('.unit', { hasText: g }).locator('.practice-card').count() === n, g);
     assert(await s.locator('.practice-card').count() === TOTAL + 8, 'cards: ' + await s.locator('.practice-card').count());
     await page.waitForFunction(n => document.querySelectorAll('.practice-card canvas').length === n, TOTAL + 8);
     assert(!(await s.locator('.pc-ph').count()), 'every card has its picture');
@@ -478,7 +478,7 @@ let TOTAL = 47;
     assert(await sheetEl().getByText('faces and other details are drawn in').isVisible(), 'detail note');
     await shot('practice-pixel-128-library');
     await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '32 × 32' }).click();
-    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === TOTAL - 9 + 6, 'all but the full-size poses at 32 × 32, plus the sheets');
+    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === TOTAL - 16 + 6, 'all but the full-size poses at 32 × 32, plus the sheets');
     assert(await E(() => KDL.store('studio-art').get('practiceStyle')) === 'px32', 'style remembered');
     await shot('practice-pixel-library');
     await sheetEl().locator('.practice-card', { hasText: 'Apple' }).click();
