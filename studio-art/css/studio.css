@@ -217,3 +217,27 @@
 .pal-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
 .pal-row .chip{cursor:pointer;color:var(--text)}
 .pal-note{margin:2px 0 8px}
+/* Daily challenge */
+.daily-tile{border-color:var(--ok);position:relative}
+.daily-tile.due::after{content:'';position:absolute;top:8px;right:8px;width:10px;height:10px;border-radius:50%;background:var(--warn)}
+.daily-card{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--panel2);margin-bottom:12px}
+.daily-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:.85rem;color:var(--dim)}
+.daily-top b{color:var(--text);font-size:1rem}
+.daily-left{margin-left:auto;color:var(--warn)}
+.daily-streak{color:var(--ok)}
+.daily-card h3{margin:8px 0 4px;font-size:1.2rem}
+.daily-facts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.85rem;color:var(--dim);margin:6px 0}
+.daily-focus{margin:6px 0}
+.daily-pal{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.daily-pal .cp-sw{width:32px;height:32px;border-radius:8px;display:inline-block}
+.daily-prev{display:flex;justify-content:center}
+.daily-outline{width:128px;height:128px;image-rendering:pixelated;background:#fff;border-radius:8px;margin-top:6px}
+.daily-actions{margin-bottom:10px}
+.daily-done p{margin:4px 0 8px}
+.daily-sub{max-width:100%;border-radius:10px;display:block;margin:0 auto 8px}
+.daily-paste{width:100%;font-family:inherit;resize:vertical}
+.daily-parsed{margin:8px 0}
+.daily-stats{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;font-weight:600}
+.daily-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.daily-bonus{margin:8px 0;border:1px dashed var(--line);border-radius:12px;padding:8px 12px}
+.hint.warn{color:var(--warn)}

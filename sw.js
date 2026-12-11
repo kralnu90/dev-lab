@@ -181,6 +181,7 @@ const STUDIO_ART = [
   './studio-art/js/practice.js',
   './studio-art/js/practice-extra.js',
   './studio-art/js/practice-sheets.js',
+  './studio-art/js/daily.js',
   './studio-art/js/palettes.js',
   './studio-art/js/editor.js',
   './studio-art/js/export.js',
