@@ -11,7 +11,7 @@ import { openPaletteLab } from './paletteLab';
 import { openSettingsPanel, openMorePanel } from './menus';
 import { makeThumb } from './editorScreen';
 import { VERSION, RELEASES_URL } from '../app/version';
-import { openExternal, pickFile, isNative } from '../app/platform';
+import { openExternal, pickFile } from '../app/platform';
 import { readAseprite, AseError } from '../core/aseprite';
 import { blip } from '../app/sound';
 import { tokenDaysLeft, githubConfig } from '../app/githubConfig';
@@ -56,8 +56,8 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void, 
   root.replaceChildren(h('div', { class: 'home' },
     banner,
     tokenBanner,
-    // Inside the Kralnu Dev Lab (web) there's a way back to the launcher; the APK has none.
-    isNative() ? null : h('a', { class: 'lab-back', href: '../', 'aria-label': 'Back to the Dev Lab' }, '← Dev Lab'),
+    // Back to the Kralnu Dev Lab launcher (web, and the Dev Lab Android/Linux apps, where every tool shares one origin).
+    h('a', { class: 'lab-back', href: '../', 'aria-label': 'Back to the Dev Lab' }, '← Dev Lab'),
     h('header', { class: 'home-head', html: `${markSvg(56)}<div><h1>Kralnu Pixel Labs</h1><small>Pixel art studio · Kralnu Dev Lab</small></div>` }),
     syncLine(() => renderHome(root, open, updateVersion)),
     primary,

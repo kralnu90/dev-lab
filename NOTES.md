@@ -1,5 +1,8 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 23 – 11 Dec 2026 (v0.23.1) – Pixel Art back button
+Kris said Pixel Art had no button back to the Dev Lab menu. Its home screen already had "← Dev Lab" (`.lab-back`), but hidden when `isNative()` (left over from the separate pixel-editor APK), so it never showed in the Dev Lab Android app. Guard removed in `pixel-art/source/src/ui/home.ts` (and the now-unused `isNative` import), and the same change made by hand in the built `assets/index-wBn23S6j.js` (`en()?null:R(...)` → `R(...)`; no rebuild possible here, file names unchanged). Next real `npm run build` reproduces it. Hub What's New, sw.js cache `kdl-v0.23.1`, versions 0.23.1.
+
 ## Session 22 – 11 Dec 2026 (v0.23.0) – Studio Art: Practice library
 Kris asked for preset shapes, forms and line art (outlines) in Studio Art to practise shading, shadows and colouring (part 2 below: pixel versions and any-angle light).
 **Done**

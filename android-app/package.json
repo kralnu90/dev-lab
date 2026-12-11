@@ -1,7 +1,7 @@
 {
   "name": "kralnu-dev-lab-android",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Android (Capacitor) wrapper for Kralnu Dev Lab. The web app is bundled inside the APK so it works offline.",
   "scripts": {
     "stage": "node scripts/stage-web.mjs",
