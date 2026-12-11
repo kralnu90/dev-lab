@@ -73,16 +73,70 @@ function joints(pose, S) {
   return { td, right, hip, neck, head, base, limbs, keys };
 }
 
+/**
+ * Draw a mannequin for a pose with a given placement: k = pixels per head, (ox, oy) = where the hip goes,
+ * face = 1 (facing right) or -1 (mirrored, facing left). Returns { lines, forms, feet, J }.
+ * opts.guides: also draw the line of action (pose pages) — sprite frames leave it out.
+ */
+export function mannequin(pose, S, k, ox, oy, face = 1, { guides = true, ground = null, chibi = false } = {}) {
+  const J = joints(pose, S);
+  const m = ([x, y]) => [ox + face * x * k, oy + y * k], r = v => v * k;
+  const parts = [];
+  const tube = (a, b, w, name) => parts.push({ p: seg(m(a), m(b), r(w)), c: m([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), r: r(w), name, axis: 'x' });
+  const blob = (c, rx, ry, rot, name) => parts.push({ p: ell(...m(c), r(rx), r(ry), face * rot), c: m(c), r: r(Math.max(rx, ry)), name });
+  const side = pose.view === 'side';
+  const limb = key => {
+    const L = J.limbs[key];
+    tube(L.hp, L.kn, S.w.th, 'thigh'); tube(L.kn, L.an, S.w.sh, 'shin');
+    blob(L.foot, side ? S.foot * 0.5 : S.foot * 0.28, S.foot * 0.2, 0, 'foot');
+  };
+  const arm = key => { const L = J.limbs[key]; tube(L.sh, L.el, S.w.ua, 'upper arm'); tube(L.el, L.wr, S.w.fa, 'forearm'); blob(L.hand, S.hand * 0.32, S.hand * 0.42, Math.atan2(L.hand[1] - L.wr[1], L.hand[0] - L.wr[0]) - Math.PI / 2, 'hand'); };
+  const ang = Math.atan2(J.td[1], J.td[0]) + Math.PI / 2;
+  const body = () => {
+    blob(add(J.hip, J.td, 0.22), side ? S.pelvis[2] : S.pelvis[0], S.pelvis[1], ang, 'pelvis');
+    tube(add(J.hip, J.td, 0.3), add(J.hip, J.td, S.torso * 0.62), side ? S.chest[2] * 0.55 : S.chest[0] * 0.45, 'waist');
+    blob(add(J.hip, J.td, S.torso * 0.66), side ? S.chest[2] : S.chest[0], S.chest[1], ang, 'chest');
+    tube(J.neck, add(J.neck, dir(pose.head), S.neck + 0.12), S.w.neck, 'neck');
+    blob(J.head, side ? S.hw * 1.08 : S.hw, S.head / 2, ang, 'head');
+  };
+  if (side) { arm('f'); limb('f'); body(); limb('n'); arm('n'); }
+  else { limb('l'); limb('r'); body(); arm('l'); arm('r'); }
+  const lines = parts.map(pt => ({ p: pt.p, w: Math.max(2.5, Math.min(6.5, k * 0.055)), c: BLUE }));
+  const thin = Math.max(1.5, Math.min(3.5, k * 0.028));
+  const jr = r(S.w.fa * 0.55);
+  for (const key of J.keys) { const L = J.limbs[key]; for (const q of [L.sh, L.el, L.kn, L.hp]) lines.push({ p: circ(...m(q), jr), w: thin, c: BLUE }); }
+  const [hx, hy] = m(J.head), hr = r(S.head / 2), hwp = r(S.hw) * face;
+  if (pose.view === 'front') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.quadraticCurveTo(hx + hwp * 0.1, hy, hx, hy + hr); q.moveTo(hx - hwp, hy + hr * 0.05); q.quadraticCurveTo(hx, hy + hr * 0.3, hx + hwp, hy + hr * 0.05); }), w: thin, c: BLUE });
+  else if (pose.view === 'back') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.lineTo(hx, hy + hr); const [a, b] = [m(J.neck), m(J.hip)]; q.moveTo(...a); q.lineTo(...b); }), w: thin, c: BLUE });
+  else lines.push({ p: P(q => { q.moveTo(hx - hwp * 0.2, hy + hr * 0.05); q.quadraticCurveTo(hx + hwp * 0.5, hy + hr * 0.25, hx + hwp * 1.08, hy + hr * 0.05); q.moveTo(hx + hwp * 0.25, hy - hr); q.quadraticCurveTo(hx + hwp * 0.6, hy, hx + hwp * 0.25, hy + hr); }), w: thin, c: BLUE });
+  if (guides) {
+    const support = J.keys.map(k2 => J.limbs[k2].an).sort((a, b) => b[1] - a[1])[0];
+    const [ax, ay] = m(J.head), [bx, by] = m(J.hip), [fx, fy] = m(support);
+    lines.push({ p: P(q => { q.moveTo(ax, ay - hr * 0.6); q.quadraticCurveTo(bx * 2 - (ax + fx) / 2, by * 2 - (ay + fy) / 2, fx, fy); }), w: 4, c: ORANGE, dash: [18, 14], guide: true });
+  }
+  if (pose.seat && ground != null) { const [sx, sy] = m(J.hip), top = sy + r(S.pelvis[1] * 0.9), x0 = face > 0 ? sx - r(1.1) : sx - r(0.5); lines.push({ p: P(q => q.rect(x0, top, r(1.6), ground - top)), w: 4, c: GREY, dash: [14, 12], guide: true }); }
+  if (pose.sword != null) {
+    const L = J.limbs.n, d0 = dir(pose.sword), d = [face * d0[0], d0[1]], pr = [d[1], -d[0]], h0 = m(L.hand), bl = r(chibi ? 1.6 : 3.2), bw = r(chibi ? 0.12 : 0.14);
+    const tipP = add(h0, d, bl), g0 = add(h0, d, r(0.25));
+    const blade = poly([add(g0, pr, bw), add(add(tipP, d, -bw * 2), pr, bw), tipP, add(add(tipP, d, -bw * 2), pr, -bw), add(g0, pr, -bw)]);
+    parts.push({ p: blade, kind: 'face', n: [0.3, -0.2, 0.9], name: 'sword' });
+    lines.push({ p: blade, w: Math.max(3, k * 0.045), c: BLUE }, { p: P(q => { const a = add(g0, pr, bw * 3), b = add(g0, pr, -bw * 3); q.moveTo(...a); q.lineTo(...b); }), w: Math.max(3, k * 0.06), c: BLUE });
+  }
+  const forms = parts.map(pt => pt.kind === 'face' ? pt : { p: pt.p, kind: 'round', c: pt.c, r: pt.r, s: pt.r * 0.45, hl: pt.name === 'head' ? 'spot' : 'none', rim: false, axis: pt.axis });
+  const feet = J.keys.map(k2 => m(J.limbs[k2].foot));
+  return { lines, forms, feet, J };
+}
+
 function poseTemplate(pose, kind) {
   const S = PROPS[kind];
   const chibi = kind === 'chibi';
   return {
     id: (chibi ? 'chibi-' : 'pose-') + pose.id, cat: chibi ? 'chibi' : 'poses', kind: 'pose', title: pose.title, icon: pose.icon, minPx: chibi ? (pose.view === 'side' ? 32 : 16) : 64,
-    palette: [pal('Skin', '#f2c6a0', '#b97a5e', '#ffe6cf'), pal('Clothes', '#3f7fd9', '#1f3b7a', '#8fc0ff'), pal('Hair', '#5b3a29', '#2a1a12', '#8a5a3a')],
+    palette: MAN_PALETTE,
     tip: pose.tip + (chibi ? ' Chibi: a big head (about a third of the height), short limbs: perfect for game sprites.' : ' Normal proportions: about 7 heads tall.'),
     build() {
       const J = joints(pose, S);
-      // Fit the page: feet on the ground at y = 1000 (raised for a jump), centred.
+      // Fit the page: feet on the ground at y = 1010 (raised for a jump), centred.
       const pts = [J.head, J.neck, J.hip, ...J.keys.flatMap(k => Object.values(J.limbs[k]))];
       if (pose.sword) pts.push(add(J.limbs.n.hand, dir(pose.sword), chibi ? 1.85 : 3.45));
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
@@ -90,54 +144,15 @@ function poseTemplate(pose, kind) {
       const lift = pose.lift ? S.lift : 0, ground = 1010;
       let k = S.scale; if (wU * k > 1320) k = 1320 / wU; if ((bottom - top + lift) * k > 960) k = 960 / (bottom - top + lift);
       const cxU = (Math.max(...xs) + Math.min(...xs)) / 2, ox = 800 - cxU * k, oy = ground - (bottom + lift) * k;
-      const m = ([x, y]) => [ox + x * k, oy + y * k], r = v => v * k;
-      const parts = [];   // { p, c, r, name }
-      const tube = (a, b, w, name) => parts.push({ p: seg(m(a), m(b), r(w)), c: m([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), r: r(w), name, axis: 'x' });
-      const blob = (c, rx, ry, rot, name) => parts.push({ p: ell(...m(c), r(rx), r(ry), rot), c: m(c), r: r(Math.max(rx, ry)), name });
-      const side = pose.view === 'side', facing = 1;
-      const limb = key => {
-        const L = J.limbs[key];
-        tube(L.hp, L.kn, S.w.th, 'thigh'); tube(L.kn, L.an, S.w.sh, 'shin');
-        blob(L.foot, side ? S.foot * 0.5 : S.foot * 0.28, S.foot * 0.2, 0, 'foot');
-      };
-      const arm = key => { const L = J.limbs[key]; tube(L.sh, L.el, S.w.ua, 'upper arm'); tube(L.el, L.wr, S.w.fa, 'forearm'); blob(L.hand, S.hand * 0.32, S.hand * 0.42, Math.atan2(L.hand[1] - L.wr[1], L.hand[0] - L.wr[0]) - Math.PI / 2, 'hand'); };
-      const ang = Math.atan2(J.td[1], J.td[0]) + Math.PI / 2;
-      const body = () => {
-        blob(add(J.hip, J.td, 0.22), side ? S.pelvis[2] : S.pelvis[0], S.pelvis[1], ang, 'pelvis');
-        tube(add(J.hip, J.td, 0.3), add(J.hip, J.td, S.torso * 0.62), side ? S.chest[2] * 0.55 : S.chest[0] * 0.45, 'waist');
-        blob(add(J.hip, J.td, S.torso * 0.66), side ? S.chest[2] : S.chest[0], S.chest[1], ang, 'chest');
-        tube(J.neck, add(J.neck, dir(pose.head), S.neck + 0.12), S.w.neck, 'neck');
-        blob(J.head, side ? S.hw * 1.08 : S.hw, S.head / 2, ang, 'head');
-      };
-      if (side) { arm('f'); limb('f'); body(); limb('n'); arm('n'); }
-      else { limb('l'); limb('r'); body(); arm('l'); arm('r'); }
-      const lines = parts.map(pt => ({ p: pt.p, w: 6, c: BLUE }));
-      // Joints as little balls, face guide lines, the line of action, the ground, a seat and a sword.
-      const jr = r(S.w.fa * 0.55);
-      for (const key of J.keys) { const L = J.limbs[key]; for (const q of [L.sh, L.el, L.kn, L.hp]) lines.push({ p: circ(...m(q), jr), w: 3, c: BLUE }); }
-      const [hx, hy] = m(J.head), hr = r(S.head / 2), hwp = r(S.hw);
-      if (pose.view === 'front') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.quadraticCurveTo(hx + hwp * 0.1, hy, hx, hy + hr); q.moveTo(hx - hwp, hy + hr * 0.05); q.quadraticCurveTo(hx, hy + hr * 0.3, hx + hwp, hy + hr * 0.05); }), w: 3, c: BLUE });
-      else if (pose.view === 'back') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.lineTo(hx, hy + hr); const [a, b] = [m(J.neck), m(J.hip)]; q.moveTo(...a); q.lineTo(...b); }), w: 3, c: BLUE });
-      else lines.push({ p: P(q => { q.moveTo(hx - hwp * 0.2, hy + hr * 0.05); q.quadraticCurveTo(hx + hwp * 0.5, hy + hr * 0.25, hx + hwp * 1.08, hy + hr * 0.05); q.moveTo(hx + hwp * 0.25, hy - hr); q.quadraticCurveTo(hx + hwp * 0.6, hy, hx + hwp * 0.25, hy + hr); }), w: 3, c: BLUE });
-      const support = J.keys.map(k2 => J.limbs[k2].an).sort((a, b) => b[1] - a[1])[0];
-      const [ax, ay] = m(J.head), [bx, by] = m(J.hip), [fx, fy] = m(support);
-      lines.push({ p: P(q => { q.moveTo(ax, ay - hr * 0.6); q.quadraticCurveTo(bx * 2 - (ax + fx) / 2, by * 2 - (ay + fy) / 2, fx, fy); }), w: 4, c: ORANGE, dash: [18, 14], guide: true });
-      lines.push({ p: P(q => { q.moveTo(350, ground); q.lineTo(1250, ground); }), w: 3, c: GREY, dash: [14, 12], guide: true });
-      if (pose.seat) { const [sx, sy] = m(J.hip), top = sy + r(S.pelvis[1] * 0.9); lines.push({ p: P(q => q.rect(sx - r(1.1), top, r(1.6), ground - top)), w: 4, c: GREY, dash: [14, 12], guide: true }); }
-      if (pose.sword) {
-        const L = J.limbs.n, d = dir(pose.sword), pr = [d[1], -d[0]], h0 = m(L.hand), bl = r(chibi ? 1.6 : 3.2), bw = r(chibi ? 0.12 : 0.14);
-        const tipP = add(h0, d, bl), g0 = add(h0, d, r(0.25));
-        const blade = poly([add(g0, pr, bw), add(add(tipP, d, -bw * 2), pr, bw), tipP, add(add(tipP, d, -bw * 2), pr, -bw), add(g0, pr, -bw)]);
-        parts.push({ p: blade, kind: 'face', n: [0.3, -0.2, 0.9], name: 'sword' });
-        lines.push({ p: blade, w: 5, c: BLUE }, { p: P(q => { const a = add(g0, pr, bw * 3), b = add(g0, pr, -bw * 3); q.moveTo(...a); q.lineTo(...b); }), w: 7, c: BLUE });
-      }
-      const forms = parts.map(pt => pt.kind === 'face' ? pt : { p: pt.p, kind: 'round', c: pt.c, r: pt.r, s: pt.r * 0.45, hl: pt.name === 'head' ? 'spot' : 'none', rim: false, axis: pt.axis });
-      const feet = J.keys.map(k2 => m(J.limbs[k2].foot));
-      const fx0 = Math.min(...feet.map(f => f[0])) - r(0.5), fx1 = Math.max(...feet.map(f => f[0])) + r(0.5);
-      return { lines, forms, cast: { pts: ellPts((fx0 + fx1) / 2, ground, (fx1 - fx0) / 2, r(0.22)), h: pose.lift ? 0 : (bottom - top) * k * 0.5, float: !!pose.lift } };
+      const man = mannequin(pose, S, k, ox, oy, 1, { ground, chibi });
+      man.lines.push({ p: P(q => { q.moveTo(350, ground); q.lineTo(1250, ground); }), w: 3, c: GREY, dash: [14, 12], guide: true });
+      const fx0 = Math.min(...man.feet.map(f => f[0])) - k * 0.5, fx1 = Math.max(...man.feet.map(f => f[0])) + k * 0.5;
+      return { lines: man.lines, forms: man.forms, cast: { pts: ellPts((fx0 + fx1) / 2, ground, (fx1 - fx0) / 2, k * 0.22), h: pose.lift ? 0 : (bottom - top) * k * 0.5, float: !!pose.lift } };
     },
   };
 }
+const MAN_PALETTE = [pal('Skin', '#f2c6a0', '#b97a5e', '#ffe6cf'), pal('Clothes', '#3f7fd9', '#1f3b7a', '#8fc0ff'), pal('Hair', '#5b3a29', '#2a1a12', '#8a5a3a')];
+export { PROPS, MAN_PALETTE, ellPts, P, poly, circ, ell };
 
 export const POSE_TEMPLATES = [...POSES.map(p => poseTemplate(p, 'normal')), ...POSES.map(p => poseTemplate(p, 'chibi'))];
 
