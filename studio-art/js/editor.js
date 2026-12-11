@@ -139,7 +139,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   selectTool.onclick = () => setTool('select');
   shapeTool.onclick = () => setTool('shape');
   colorTool.onclick = () => {
-    const s = openColor(color, { recent, onChange: c => setColor(c, false) });
+    const s = openColor(color, { recent, settings, onChange: c => setColor(c, false) });
     s.body.prepend(h('button', { class: 'btn ghost wide pick-btn', onclick: () => { s.close(); prevTool = tool === 'pick' ? prevTool : tool; setTool('pick'); toast('Tap the painting to pick a colour', { ms: 2500 }); } }, '💧 Pick a colour from the painting'));
   };
   layersTool.onclick = () => {

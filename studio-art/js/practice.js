@@ -11,6 +11,8 @@ import { newPainting, newLayer } from './model.js';
 import { savePainting } from './storage.js';
 import { canvasToBlob } from './export.js';
 import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
+import { medianCut, quantize, hardAlpha } from './formats.js';
+import { POSE_TEMPLATES, MATERIAL_TEMPLATES, EXTRA_CATS } from './practice-extra.js';
 
 const W = 1600, H = 1200, TAU = Math.PI * 2;
 const INK = '#24252d';
@@ -335,7 +337,11 @@ function face(lx, rx, y, my, oh = false) {
   const mouth = oh ? { p: ell((lx + rx) / 2, my + 20, 26, 34), fill: INK, w: 4 } : { p: P(q => q.arc((lx + rx) / 2, my - 40, 60, 0.2 * Math.PI, 0.8 * Math.PI)), w: 8 };
   return [...eye(lx), ...eye(rx), mouth];
 }
+TEMPLATES.push(...MATERIAL_TEMPLATES, ...POSE_TEMPLATES);
+CATS.push(...EXTRA_CATS);
 export const templateById = id => TEMPLATES.find(t => t.id === id) || null;
+/** The light a template uses: material studies are painted for the top-left. */
+export const lightFor = (t, dir) => (t.fixedLight ? 'tl' : dir);
 const built = new Map();
 export function shapesOf(t) { if (!built.has(t.id)) built.set(t.id, t.build()); return built.get(t.id); }
 
@@ -352,7 +358,7 @@ export function drawLines(g, t, { title = true } = {}) {
     g.save();
     if (ln.out) clipOut(g, ln.out);
     if (ln.fill) { g.fillStyle = ln.fill; g.fill(ln.p, ln.rule || 'nonzero'); }
-    if (ln.stroke !== false) { g.strokeStyle = ln.c || INK; g.lineWidth = ln.w || 9; g.stroke(ln.p); }
+    if (ln.stroke !== false) { g.strokeStyle = ln.c || INK; g.lineWidth = ln.w || 9; g.setLineDash(ln.dash || []); g.stroke(ln.p); }
     g.restore();
   }
   if (title) { g.fillStyle = '#8a8f9c'; g.font = '600 30px system-ui, -apple-system, "Segoe UI", sans-serif'; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillText(`Practice · ${t.title}`, W - 28, H - 26); }
@@ -489,17 +495,35 @@ export function thumbCanvas(t, dir, w = 240) {
   c.width = w; c.height = Math.round(H * k);
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
-  g.scale(k, k); drawGuide(g, t, dir, { k, key: false }); drawLines(g, t, { title: false });
+  g.scale(k, k);
+  if (t.example) t.example(g); else if (t.kind !== 'pose') drawGuide(g, t, lightFor(t, dir), { k, key: false });
+  drawLines(g, t, { title: false });
   return c;
 }
 
 /* ------------------------------------------------------------------ the painting */
 
-const LAYER = { guide: 'Shading guide', light: 'Light', lines: 'Line art', colours: 'Colours', cast: 'Cast shadow' };
+const LAYER = { guide: 'Shading guide', light: 'Light', lines: 'Line art', colours: 'Colours', cast: 'Cast shadow', example: 'Example (peek)', mannequin: 'Mannequin', sketch: 'Sketch', ink: 'Ink' };
 
 export async function buildPracticePainting(t, dir) {
   const draw = async fn => { const c = document.createElement('canvas'); c.width = W; c.height = H; fn(c.getContext('2d')); return canvasToBlob(c); };
-  const p = newPainting({ name: `Practice · ${t.title}`, w: W, h: H, paper: '#ffffff' });
+  dir = lightFor(t, dir);
+  const p = newPainting({ name: `${t.kind === 'pose' ? 'Pose' : 'Practice'} · ${t.title}${t.cat === 'chibi' ? ' (chibi)' : ''}`, w: W, h: H, paper: '#ffffff' });
+  if (t.kind === 'pose') {
+    // Draw over a faint mannequin: sketch, then ink, colour underneath.
+    const man = newLayer(LAYER.mannequin, { locked: true, opacity: 0.45, data: await draw(g => drawLines(g, t)) });
+    const colours = newLayer(LAYER.colours), sketch = newLayer(LAYER.sketch), inkL = newLayer(LAYER.ink);
+    p.layers = [man, colours, sketch, inkL]; p.active = sketch.id;
+    return p;
+  }
+  if (t.example) {
+    const cast = newLayer(LAYER.cast, { blend: 'multiply' }), colours = newLayer(LAYER.colours);
+    const ex = newLayer(LAYER.example, { locked: true, visible: false, data: await draw(g => t.example(g)) });
+    const lightL = newLayer(LAYER.light, { locked: true, data: await draw(g => drawLight(g, 'tl')) });
+    const lines = newLayer(LAYER.lines, { locked: true, data: await draw(g => drawLines(g, t)) });
+    p.layers = [cast, colours, ex, lightL, lines]; p.active = colours.id;
+    return p;
+  }
   const cast = newLayer(LAYER.cast, { blend: 'multiply' });
   const colours = newLayer(LAYER.colours);
   const guide = newLayer(LAYER.guide, { locked: true, visible: false, opacity: 0.75, data: await draw(g => drawGuide(g, t, dir)) });
@@ -516,8 +540,8 @@ function setLink(settings, pid, patch) { const all = links(settings); all[pid] =
 export async function startPractice(t, dir, { settings, open }) {
   const p = await buildPracticePainting(t, dir);
   await savePainting(p, null);
-  setLink(settings, p.id, { id: 'practice', tpl: t.id, light: dir, step: 0, small: false });
-  settings.set('practiceLight', dir);
+  setLink(settings, p.id, { id: 'practice', tpl: t.id, light: lightFor(t, dir), step: 0, small: false });
+  if (!t.fixedLight && t.kind !== 'pose') settings.set('practiceLight', dir);
   return open(p.id);
 }
 
@@ -662,10 +686,25 @@ function makePixelTemplate(t, dir, n) {
   if (n >= 64) {
     const parts = new Set(sh.forms.map(f => f.p));
     for (const l of sh.lines) {
-      if (parts.has(l.p) || l.px || l.fill || l.stroke === false) continue;
+      if (parts.has(l.p) || l.px || l.fill || l.stroke === false || l.guide || l.dash) continue;
       const m = cover(g => { if (l.out) clipOut(g, l.out); g.strokeStyle = '#fff'; g.lineWidth = 1.15 / (k / ss); g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(l.p); }, 0.3);
       for (let p = 0; p < m.length; p++) if (m[p]) put(sprite, p, ink);
     }
+  }
+  const palette = [ink, ...t.palette.flatMap(c => [c.base, c.shadow, c.light].map(hexRgb)), hexRgb(PX_CAST), [255, 255, 255]];
+  if (t.example) {
+    // Material studies: the finished example, shrunk (box average) and simplified to 12 colours.
+    const { g: eg } = big(); t.example(eg);
+    const d = eg.getImageData(0, 0, N, N).data, guide = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let r = 0, g2 = 0, b2 = 0, a = 0;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = (((y * ss + j) * N) + x * ss + i) * 4, al = d[o + 3]; r += d[o] * al; g2 += d[o + 1] * al; b2 += d[o + 2] * al; a += al; }
+      const p = (y * n + x) * 4; if (!a) continue;
+      guide[p] = r / a; guide[p + 1] = g2 / a; guide[p + 2] = b2 / a; guide[p + 3] = reg[y * n + x] ? 255 : a / (ss * ss) > 60 ? 255 : 0;
+    }
+    hardAlpha(guide);
+    const gp = medianCut([guide], 12); quantize(guide, gp);
+    return { w: n, h: n, sprite, guide, regions: reg, palette: [...palette, ...gp] };
   }
   // The guide: the most common zone colour in each pixel; cast shadow where it covers the paper.
   const { g: gg } = big(); drawGuide(gg, t, dir, { k: k, key: false });
@@ -681,13 +720,26 @@ function makePixelTemplate(t, dir, n) {
     if (reg[p]) put(guide, p, ZONES[votes.indexOf(Math.max(...votes))]);
     else if (castA / (ss * ss) > 40) put(guide, p, cast);
   }
-  const palette = [ink, ...t.palette.flatMap(c => [c.base, c.shadow, c.light].map(hexRgb)), cast, [255, 255, 255]];
   return { w: n, h: n, sprite, guide, regions: reg, palette };
 }
 
 /** The pixel version as a layered .aseprite: hidden shading guide under the sprite layer (outline to colour in). */
 export async function pixelAseprite(t, dir, n) {
-  const px = pixelTemplate(t, dir, n);
+  const px = pixelTemplate(t, lightFor(t, dir), n);
+  if (t.kind === 'pose') {
+    // Draw your sprite on top of a faint mannequin.
+    return asepriteBytes({ w: n, h: n, palette: px.palette, layers: [
+      { name: 'Mannequin', visible: true, opacity: 90, rgba: px.sprite },
+      { name: 'Sprite', visible: true, opacity: 255, rgba: new Uint8ClampedArray(n * n * 4) },
+    ] });
+  }
+  if (t.example) {
+    return asepriteBytes({ w: n, h: n, palette: px.palette, layers: [
+      { name: 'Finished example', visible: false, opacity: 255, rgba: px.guide },
+      { name: 'Spare outline', visible: false, opacity: 255, rgba: new Uint8ClampedArray(px.sprite) },
+      { name: 'Sprite', visible: true, opacity: 255, rgba: px.sprite },
+    ] });
+  }
   return asepriteBytes({ w: n, h: n, palette: px.palette, layers: [
     { name: 'Shading guide', visible: false, opacity: 200, rgba: px.guide },
     { name: 'Spare outline', visible: false, opacity: 255, rgba: new Uint8ClampedArray(px.sprite) },
@@ -697,8 +749,9 @@ export async function pixelAseprite(t, dir, n) {
 
 /** A crisp, scaled-up picture of the pixel version (outline over the guide when `guide`). */
 export function pixelPreview(t, dir, n, size = 240, { guide = true } = {}) {
-  const px = pixelTemplate(t, dir, n), c = document.createElement('canvas'); c.width = size; c.height = size;
+  const px = pixelTemplate(t, lightFor(t, dir), n), c = document.createElement('canvas'); c.width = size; c.height = size;
   const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, size, size);
+  if (t.kind === 'pose') guide = false;
   const tmp = document.createElement('canvas'); tmp.width = n; tmp.height = n; const tg = tmp.getContext('2d');
   if (guide) { tg.putImageData(new ImageData(px.guide, n, n), 0, 0); g.globalAlpha = 0.8; g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, size, size); g.globalAlpha = 1; }
   tg.clearRect(0, 0, n, n); tg.putImageData(new ImageData(px.sprite, n, n), 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, size, size);
@@ -708,20 +761,23 @@ export function pixelPreview(t, dir, n, size = 240, { guide = true } = {}) {
 /** Pixel version: preview, then send it to Pixel Art (it asks to open it) or save the .aseprite file. */
 export function openPixelSheet(t, dir, n, { go = url => { location.href = url; } } = {}) {
   const s = sheet({ title: `👾 ${t.title} · ${n} × ${n}` });
-  const name = `Practice ${t.title} ${n}px`;
+  const name = `${t.kind === 'pose' ? 'Pose' : 'Practice'} ${t.title}${t.cat === 'chibi' ? ' chibi' : ''} ${n}px`;
   let showGuide = true;
   const wrap = h('div', { class: 'px-wrap' });
   const draw = () => wrap.replaceChildren(pixelPreview(t, dir, n, 256, { guide: showGuide }));
-  const gBtn = h('button', { class: 'btn ghost', onclick: () => { showGuide = !showGuide; gBtn.textContent = showGuide ? '👻 Hide the guide' : '👻 Show the guide'; draw(); } }, '👻 Hide the guide');
+  if (t.kind === 'pose') showGuide = false;
+  const gBtn = t.kind === 'pose' ? null : h('button', { class: 'btn ghost', onclick: () => { showGuide = !showGuide; gBtn.textContent = showGuide ? '👻 Hide the guide' : '👻 Show the guide'; draw(); } }, '👻 Hide the guide');
   const send = h('button', { class: 'btn wide', onclick: async () => {
     send.disabled = true;
     try { handOffToPixelArt(name, await pixelAseprite(t, dir, n)); s.close(); toast('Opening Pixel Art…', { ms: 1500 }); go('../pixel-art/'); }
     catch (e) { toast(e.message || String(e), { type: 'error', ms: 6000 }); send.disabled = false; }
   } }, '🎨 Open in Pixel Art');
   const file = h('button', { class: 'btn ghost', onclick: async () => { downloadBlob(new Blob([await pixelAseprite(t, dir, n)], { type: 'application/octet-stream' }), `${name.replace(/\s+/g, '-')}.aseprite`); toast('Saved: Pixel Art, your pixel editor and Aseprite can open it', { type: 'ok', ms: 4000 }); } }, '💾 Save .aseprite');
-  s.body.append(wrap, h('div', { class: 'btn-row left' }, gBtn),
-    h('p', { class: 'hint' }, `Light from: ${lightById(dir).label.toLowerCase()}. In Pixel Art the outline is on the "Sprite" layer, so the bucket fills each part without leaking (Pixel Art's bucket only looks at the layer you're on). The shading guide is on a hidden layer underneath: show it to check where the light, shadow and highlight pixels go. "Spare outline" is a hidden copy in case you paint over a line.`),
-    send, file);
+  s.body.append(...[wrap, gBtn ? h('div', { class: 'btn-row left' }, gBtn) : null,
+    h('p', { class: 'hint' }, t.kind === 'pose'
+      ? 'In Pixel Art the mannequin is on its own faint layer at the bottom and the "Sprite" layer on top is empty: draw your character over the mannequin, then hide or delete the mannequin layer.'
+      : `${t.example ? 'Light from the top-left (material studies are painted that way). The finished example is on a hidden layer underneath.' : `Light from: ${lightById(dir).label.toLowerCase()}. The shading guide is on a hidden layer underneath: show it to check where the light, shadow and highlight pixels go.`} In Pixel Art the outline is on the "Sprite" layer, so the bucket fills each part without leaking (Pixel Art's bucket only looks at the layer you're on). "Spare outline" is a hidden copy in case you paint over a line.`),
+    send, file].filter(Boolean));
   draw();
   return s;
 }
@@ -743,6 +799,8 @@ const colour = c => ed => ed.setColor(c);
 /** The lesson-like object the coach card shows inside a practice painting. */
 export function practiceLesson(link, settings, pid) {
   const t = templateById(link.tpl); if (!t) return null;
+  if (t.kind === 'pose') return poseLesson(t, settings);
+  if (t.example) return materialLesson(t, settings);
   const many = t.palette.length > 1;
   const word = { base: 'colour', shadow: 'shadow', light: 'light' }, solo = { base: 'Base colour', shadow: 'Shadow colour', light: 'Light colour' };
   const chips = role => t.palette.map(p => [`🎨 ${many ? `${p.part} ${word[role]}` : solo[role]}`, colour(p[role])]);
@@ -783,6 +841,60 @@ export function practiceLesson(link, settings, pid) {
   };
 }
 
+function otherFinish(t, settings, { title, cheer, hint }) {
+  return ({ ed, open, collapse, onPractice }) => {
+    const s = sheet({ title });
+    s.body.append(h('p', { class: 'coach-cheer' }, cheer), h('p', { class: 'hint' }, hint),
+      h('div', { class: 'grid two' },
+        tileBtn('🔁', 'Fresh page, same one', async () => { s.close(); await ed.save(); startPractice(t, 'tl', { settings, open }); }),
+        tileBtn('🖍️', 'Practice library', async () => { s.close(); await ed.save(); onPractice && onPractice(); }),
+        tileBtn('🖌️', 'Keep going here', () => { s.close(); collapse(); })));
+  };
+}
+
+/** Coach for a pose mannequin: draw a character over it. */
+function poseLesson(t, settings) {
+  const chibi = t.cat === 'chibi';
+  const chips = role => t.palette.map(p => [`🎨 ${p.part}${role === 'base' ? '' : ' ' + role}`, colour(p[role])]);
+  const manBtn = ['🧍 Mannequin on/off', toggleLayer(LAYER.mannequin)];
+  const steps = [
+    { t: 'Read the pose', say: `The blue mannequin shows the pose: balls are joints, tubes are limbs. The dashed orange curve is the line of action, the flow of the whole pose. Keep your character following it.`, tip: t.tip },
+    { t: 'Block in your character', say: `On the Sketch layer, draw over the mannequin with simple shapes: hair as a big shape on the head, a jacket as boxes over the chest and arms, boots over the feet. Don't worry about neat lines yet.${chibi ? ' Chibi characters are mostly head: give them big eyes and hair.' : ''}`,
+      do: [['📄 Sketch layer', useLayer(LAYER.sketch)], ['✏️ Pencil', ed => { ed.setBrush('pencil', { size: 6, opacity: 0.9 }); ed.setColor('#2b2b33'); }]] },
+    { t: 'Clothes and details', say: 'Add the things that make it YOUR character: belt, armour plates, a scarf, a hat, a weapon. Let clothes fold where the body bends (elbows, knees, waist).',
+      tip: 'Stuck for ideas? Draw one of your game characters, or a D&D character, over the mannequin.' },
+    { t: 'Clean lines', say: 'Turn the Sketch layer down (Layers → opacity), switch to the Ink layer and trace your best lines in one confident stroke each. Thicker lines on the outside, thinner inside.',
+      do: [['📄 Ink layer', useLayer(LAYER.ink)], ['🖊️ Fineliner', ed => { ed.setBrush('fineliner', { size: 5 }); ed.setColor('#24252d'); }], ['📚 Layers', ed => ed.openLayers()]] },
+    { t: 'Colour', say: 'On the Colours layer (under the ink) paint flat colours with a marker or paint brush. Starting colours below; then you can shade it like the other practice pages.',
+      do: [['📄 Colours layer', useLayer(LAYER.colours)], ['🖍️ Marker', brush('marker', 28)], ...chips('base')] },
+    { t: 'Hide the mannequin', say: 'Hide the mannequin and the sketch and look at your character on its own. Flip the view to check it doesn\'t lean oddly.',
+      do: [manBtn, ['🪞 Flip view', ed => ed.flipView()]], done: true },
+  ];
+  return { id: 'practice', practice: true, title: t.title, label: `${chibi ? '🎮' : '🧍'} Pose · ${t.title}`, steps,
+    finish: otherFinish(t, settings, { title: 'Character drawn! 🎉', cheer: 'Nice one. Every character you draw over a mannequin trains your eye for proportions.', hint: 'Try the same pose again with a different character, or the matching chibi pose for a game sprite.' }) };
+}
+
+/** Coach for a material study: steps from the template, then compare with the example. */
+function materialLesson(t, settings) {
+  const peekBtn = ['👀 Finished example on/off', toggleLayer(LAYER.example)];
+  const pick = (part, which = 'base') => { const p = t.palette.find(x => x.part === part) || t.palette[0]; return colour(p[which]); };
+  const brushOf = b => b ? ed => ed.setBrush(b[0], { size: b[1], opacity: b[2] }) : null;
+  const steps = [
+    { t: 'Look first', say: 'Peek at the finished example to see what you\'re aiming for, then hide it again. The ☀️ shows the light comes from the top-left.', tip: t.tip,
+      do: [peekBtn, ['📄 Colours layer', useLayer(LAYER.colours)]] },
+    ...t.steps.map(st => ({ t: st.t, say: st.say, do: [
+      ...(st.bucket ? [['🪣 Bucket', ed => ed.setShapeMode('bucket')]] : []),
+      ...(st.brush ? [[`🖌️ ${st.brush[0] === 'ink' ? 'Ink pen' : st.brush[0][0].toUpperCase() + st.brush[0].slice(1)}`, brushOf(st.brush)]] : []),
+      ...(st.chips ? [[`🎨 ${st.chips}${st.which && st.which !== 'base' ? ' ' + st.which : ''}`, pick(st.chips, st.which || 'base')]] : []),
+      ...(st.white ? [['🎨 White', colour('#ffffff')]] : []),
+      ['◩ Alpha lock on', alphaOn]] })),
+    { t: 'Compare', say: 'Show the finished example and compare. Then the greyscale check: does your version have the same big jumps between light and dark?',
+      do: [peekBtn, ['⚫ Greyscale check', ed => ed.setChecks(!ed.checks.grey, false)], ['📄 Cast shadow layer', useLayer(LAYER.cast)]], done: true },
+  ];
+  return { id: 'practice', practice: true, title: t.title, label: `✨ Material · ${t.title}`, steps,
+    finish: otherFinish(t, settings, { title: 'Material done! ✨', cheer: `That's ${t.title.toLowerCase()} in the bag.`, hint: 'Try it again tomorrow without peeking at the example first: that\'s when it really sticks.' }) };
+}
+
 /* ------------------------------------------------------------------ the library screen */
 
 export const STYLES = [
@@ -820,7 +932,7 @@ export function openPractice({ settings, open }) {
       h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light and the style, then a shape.'),
       lightRow, styleRow,
       st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.${st.n >= 64 ? ' At this size faces and other details are drawn in too.' : ''}`) : null,
-      st.n && st.n < 32 ? h('p', { class: 'hint' }, `${TEMPLATES.filter(t => (t.minPx || 0) > st.n).map(t => t.title).join(', ')}: too small to read at 16 × 16, so they start at 32 × 32.`) : null,
+      st.n && TEMPLATES.some(t => (t.minPx || 0) > st.n) ? h('p', { class: 'hint' }, st.n < 32 ? 'Some shapes, the material studies and the full-size poses are too small to read at 16 × 16, so they start at 32 or 64. Front-facing chibi poses work even at 16.' : 'Full-size poses are too small to read at 32 × 32, so they start at 64 × 64. Chibi poses are made for small sprites.') : null,
       h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
       ...CATS.map(c => h('section', { class: 'unit' },
         h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
