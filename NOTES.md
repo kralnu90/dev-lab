@@ -2,6 +2,7 @@
 
 ## Session 25 – 11 Dec 2026 – Android smoke test fixed (test only, no app change)
 The Android 15 (API 35) smoke job failed on and off all day (7273d43, e789d89, 7efcdcf, 1d4cc99) while API 36 passed and the same code passed on rerun. Cause, from the job log: `smoke-test.sh` took the FIRST `webview_devtools_remote_*` socket in `/proc/net/unix` (`head -n 1`). On the API 35 image the Google app often starts its own WebView at the same moment, so the test sometimes attached to the Google app ("app pid 2022, devtools socket webview_devtools_remote_1598" → "No debuggable page []" → "launcher did not render properly"). Fix: use `webview_devtools_remote_$PID` (our process), wait up to 30 s for it, fail clearly if the app isn't running, and log the other sockets it skipped. Kris's phone is a Pixel 10 on Android 16/17; there's no Android 17 emulator image on GitHub yet.
+- Then on main the API 36 job failed for a second, unrelated reason: every tool page's update check (`api.github.com/repos/kralnu90/dev-lab/releases/latest`) got **403** (GitHub's anonymous rate limit on the shared runners) and `smoke-cdp.mjs` counted any ≥ 400 resource as broken. Now only same-origin (the app's own) files count; failed online requests are logged under `online` but don't fail the check.
 
 ## Session 24 – 11 Dec 2026 (v0.24.0) – Practice library: sprite sheets
 Kris picked sprite sheets from the list (still to do: face/expression sheets, perspective scenes, 3/4-view mannequins, hand-tidied 16 px, materials at any light, daily challenge in Studio, own templates).

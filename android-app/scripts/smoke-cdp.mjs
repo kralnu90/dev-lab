@@ -65,7 +65,10 @@ const TOOLS = ['pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio
 const pageExpr = `JSON.stringify({
   url: location.href, title: document.title, launcher: !!document.getElementById('toolGrid'),
   sheets: [...document.styleSheets].map(s => { try { return s.cssRules.length; } catch (e) { return -1; } }),
-  bad: performance.getEntriesByType('resource').filter(e => e.responseStatus >= 400).map(e => e.name + ' ' + e.responseStatus),
+  // Only the app's own files count: online extras (the "new version?" check on api.github.com) may fail on the
+  // shared test machines (GitHub answers 403 when anonymous requests hit its rate limit) without anything being broken.
+  bad: performance.getEntriesByType('resource').filter(e => e.responseStatus >= 400 && new URL(e.name).origin === location.origin).map(e => e.name + ' ' + e.responseStatus),
+  online: performance.getEntriesByType('resource').filter(e => e.responseStatus >= 400 && new URL(e.name).origin !== location.origin).map(e => e.name + ' ' + e.responseStatus),
   errors: (window.__smokeErrors || []),
 })`;
 let toolsOk = true;
