@@ -3,7 +3,8 @@
 // drawn at the current brightness) beside Brightness, Hue and Saturation sliders; then recent colours and swatches.
 // Recent colours also show as dots on the wheel: tap one to start from it.
 import { h, sheet } from '../../tileset-creator/js/ui.js';
-import { hexToHsv, hsvToHex, hsvToRgb, cleanColor, SWATCHES } from './model.js';
+import { hexToHsv, hsvToHex, hsvToRgb, cleanColor } from './model.js';
+import { PALETTES, paletteById } from './palettes.js';
 
 const DISC = 200; // the disc is rendered small and scaled up (it's a smooth gradient)
 
@@ -84,7 +85,7 @@ export function colorWheel({ onPick, onMarker } = {}) {
   return { el, draw, canvas };
 }
 
-export function openColor(current, { onChange, recent = [] } = {}) {
+export function openColor(current, { onChange, recent = [], settings = null } = {}) {
   let [hue, sat, val] = hexToHsv(current);
   const s = sheet({ title: 'Colour', className: 'color-sheet', wide: true });
   const now = h('span', { class: 'cp-now', title: 'New' });
@@ -121,14 +122,25 @@ export function openColor(current, { onChange, recent = [] } = {}) {
   was.onclick = () => { [hue, sat, val] = hexToHsv(current); update(); };
   const set = c => { [hue, sat, val] = hexToHsv(c); update(); };
   const sw = c => h('button', { class: 'cp-sw', style: { background: c }, 'aria-label': 'Colour ' + c, title: c, onclick: () => set(c) });
+  // Palette presets: chips to choose one, its colours below (remembered).
+  let palId = settings ? settings.get('palette', 'basic') : 'basic';
+  const palRow = h('div', { class: 'chip-row pal-row', role: 'radiogroup', 'aria-label': 'Palette' });
+  const palNote = h('p', { class: 'hint pal-note' }), palGrid = h('div', { class: 'cp-grid pal-grid' });
+  const showPalette = () => {
+    const P = paletteById(palId);
+    palRow.replaceChildren(...PALETTES.map(x => h('button', { class: 'chip' + (x.id === P.id ? ' on' : ''), role: 'radio', 'aria-checked': String(x.id === P.id), onclick: () => { palId = x.id; settings && settings.set('palette', palId); showPalette(); } }, x.label)));
+    palNote.textContent = P.note;
+    palGrid.style.gridTemplateColumns = P.cols ? `repeat(${P.cols}, minmax(0, 44px))` : '';
+    palGrid.replaceChildren(...P.colors.map(sw));
+  };
   s.body.append(...[
     h('div', { class: 'cp-head' }, h('div', { class: 'cp-compare' }, was, now), hex),
     h('div', { class: 'cp-body' }, wheel.el, h('div', { class: 'cp-sliders' }, B.row, H.row, S.row,
       recent.length ? h('p', { class: 'hint' }, 'Dots on the wheel are your recent colours: tap one to start from it.') : null)),
     recent.length ? h('h3', {}, 'Recent') : null,
     recent.length ? h('div', { class: 'cp-grid' }, ...recent.map(sw)) : null,
-    h('h3', {}, 'Swatches'),
-    h('div', { class: 'cp-grid' }, ...SWATCHES.map(sw))].filter(Boolean)); // (append would write "null" for the missing recent row)
+    h('h3', {}, 'Palettes'), palRow, palNote, palGrid].filter(Boolean)); // (append would write "null" for the missing recent row)
+  showPalette();
   update();
   return s;
 }

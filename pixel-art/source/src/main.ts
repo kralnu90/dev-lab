@@ -34,10 +34,11 @@ async function openProject(id: string) {
   editor = openEditor(root, rec.meta, rec.sprite, goHome, openProject);
 }
 
-/** A picture sent from another lab tool (Studio Art): offer to open it as a new sprite. */
+/** A picture sent from another lab tool (Studio Art): offer to open it as a new sprite (web and the Dev Lab app). */
 let askingHandoff = false;
 async function checkHandoff() {
-  if (askingHandoff || isNative()) return;
+  // Also in the Kralnu Dev Lab Android app: every tool shares one origin there, so Studio Art's handoff arrives.
+  if (askingHandoff) return;
   const got = takeHandoff();
   if (!got) return;
   askingHandoff = true;

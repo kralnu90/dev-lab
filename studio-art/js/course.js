@@ -8,6 +8,7 @@ import { newPainting, newLayer } from './model.js';
 import { savePainting, listPaintings } from './storage.js';
 import { canvasToBlob } from './export.js';
 import { defaultPersp } from './assist.js';
+import { practiceLesson } from './practice.js';
 
 const BLUE = '#2a62c9', INK = '#24252d';
 // The painter's colour wheel, clockwise from yellow at the top.
@@ -759,6 +760,7 @@ const links = settings => settings.get('lessons', {});
 export function lessonLink(settings, pid) {
   const l = links(settings)[pid];
   if (!l) return null;
+  if (l.id === 'practice') { const pl = practiceLesson(l, settings, pid); return pl ? { lesson: pl, step: Math.min(l.step || 0, pl.steps.length - 1), small: !!l.small } : null; }
   const lesson = l.id === 'warmup' ? warmupLesson(l.seed) : lessonById(l.id);
   return lesson ? { lesson, step: Math.min(l.step || 0, lesson.steps.length - 1), small: !!l.small } : null;
 }
@@ -799,12 +801,13 @@ export function pruneLinks(settings, existingIds) {
 
 /* ------------------------------------------------------------------ the coach card inside the painting */
 
-export function mountCoach(ed, { lesson, step = 0, small = false }, { settings, open, onSchool }) {
+export function mountCoach(ed, { lesson, step = 0, small = false }, opts) {
+  const { settings, open, onSchool } = opts;
   const pid = ed.doc.id, total = lesson.steps.length;
   let i = step, collapsed = small, glowTimer = 0;
   const el = h('section', { class: 'coach', 'aria-label': 'Lesson guide' });
-  const isLesson = lesson.id !== 'warmup';
-  const label = isLesson ? `Lesson ${lessonNumber(lesson)} · ${lesson.title}` : '🔥 Warm-up';
+  const isLesson = lesson.id !== 'warmup' && !lesson.practice;
+  const label = lesson.label ? lesson.label : isLesson ? `Lesson ${lessonNumber(lesson)} · ${lesson.title}` : '🔥 Warm-up';
 
   function glow(sel) {
     document.querySelectorAll('.coach-glow').forEach(x => x.classList.remove('coach-glow'));
@@ -815,6 +818,7 @@ export function mountCoach(ed, { lesson, step = 0, small = false }, { settings, 
     glowTimer = setTimeout(() => t.classList.remove('coach-glow'), 4200);
   }
   function finish() {
+    if (lesson.finish) return lesson.finish({ ...opts, ed, collapse: () => { collapsed = true; render(); } });
     if (isLesson) setDone(settings, lesson.id, true);
     const pr = progress(settings);
     const nextL = isLesson ? LESSONS[lessonNumber(lesson)] : null;
@@ -833,7 +837,7 @@ export function mountCoach(ed, { lesson, step = 0, small = false }, { settings, 
     saveLink(settings, pid, { step: i, small: collapsed });
     el.classList.toggle('small', collapsed);
     const head = h('button', { class: 'coach-head', 'aria-expanded': String(!collapsed), onclick: () => { collapsed = !collapsed; render(); } },
-      h('span', { class: 'coach-title' }, '🎓 ', collapsed ? `Step ${i + 1} of ${total}` : label),
+      h('span', { class: 'coach-title' }, lesson.practice ? '' : '🎓 ', collapsed ? `Step ${i + 1} of ${total}` : label),
       h('span', { class: 'coach-count' }, collapsed ? st.t : `${i + 1} / ${total}`), h('span', { class: 'caret' }, collapsed ? '▴' : '▾'));
     if (collapsed) { el.replaceChildren(head); return; }
     const dots = h('div', { class: 'coach-dots', 'aria-hidden': 'true' }, ...lesson.steps.map((_, k) => h('span', { class: k === i ? 'on' : k < i ? 'past' : '' })));
