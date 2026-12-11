@@ -942,7 +942,7 @@ export function openPractice({ settings, open }) {
       h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
       ...CATS.map(c => h('section', { class: 'unit' },
         h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
-        h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...(c.id === 'sheets' ? SHEETS.filter(() => !st.n || st.n <= 64) : TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n))).map(t => {
+        h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...(c.id === 'sheets' ? SHEETS.filter(x => !st.n || (st.n <= 64 && (x.minPx || 0) <= st.n)) : TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n))).map(t => {
           const b = h('button', { class: 'practice-card', 'aria-label': `Practise: ${t.title}`, onclick: () => start(t) }, h('span', { class: 'pc-name' }, `${t.icon} ${t.title}`));
           const ph = h('span', { class: 'pc-ph', 'aria-hidden': 'true' }, t.icon); b.prepend(ph);
           queue.push(() => { try { ph.replaceWith(t.kind === 'sheet' ? (st.n ? pixelSheetPreview(t, st.n, 240) : sheetThumb(t)) : st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); } });

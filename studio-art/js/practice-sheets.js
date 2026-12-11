@@ -64,6 +64,10 @@ export const SHEETS = [
   { id: 'sheet-idle', kind: 'sheet', type: 'anim', title: 'Idle bob', icon: '🧍', cat: 'sheets', k: 230,
     blurb: 'A gentle 2-frame breathing bob in all 4 directions: the easiest animation to start with.',
     rows: [row('Down', '↓', IDLE, front), row('Left', '←', IDLE, sideIdle, -1), row('Right', '→', IDLE, sideIdle), row('Up', '↑', IDLE, back)] },
+  { id: 'sheet-faces', kind: 'sheet', type: 'faces', title: 'Expressions', icon: '😃', cat: 'sheets', minPx: 64,
+    blurb: '8 heads with guide lines (eye line, centre line, nose and mouth lines) for 8 expressions of the same character.' },
+  { id: 'sheet-faces-chibi', kind: 'sheet', type: 'faces', chibi: true, title: 'Chibi expressions', icon: '🥹', cat: 'sheets', minPx: 64,
+    blurb: 'The same 8 expressions on big chibi heads: low eye line, big eyes, tiny mouth. Matches the chibi sprites.' },
   { id: 'sheet-icons', kind: 'sheet', type: 'icons', title: 'Item icons', icon: '🎒', cat: 'sheets',
     blurb: '16 inventory icons with safe areas. Six have ghost outlines from the library to start from.',
     items: [['Potion', 'potion'], ['Sword', 'sword'], ['Shield'], ['Key'], ['Coin'], ['Gem', 'crystal'], ['Scroll'], ['Bow'], ['Bomb'], ['Apple', 'apple'], ['Mushroom', 'mushroom'], ['Ring'], ['Helmet'], ['Boots'], ['Book'], ['Chest', 'chest']] },
@@ -72,8 +76,94 @@ export const SHEETS = [
     palette: [['Grass', '#5aa84a'], ['Grass dark', '#2f6b3a'], ['Grass light', '#a8d86a'], ['Dirt', '#a8784a'], ['Dirt dark', '#6a4428'], ['Dirt light', '#d4a874']] },
 ];
 export const sheetById = id => SHEETS.find(s => s.id === id) || null;
-export const SHEET_CAT = { id: 'sheets', title: 'Sprite sheets', icon: '🎞️', blurb: 'Grids for game assets: animation cycles with a mannequin in every frame, item icons and seamless terrain tiles.' };
-const dims = t => t.type === 'anim' ? { cols: t.rows[0].frames.length, rows: t.rows.length } : { cols: 4, rows: 4 };
+export const SHEET_CAT = { id: 'sheets', title: 'Sprite sheets', icon: '🎞️', blurb: 'Grids for game assets: animation cycles with a mannequin in every frame, expression sheets, item icons and seamless terrain tiles.' };
+export const dims = t => t.type === 'anim' ? { cols: t.rows[0].frames.length, rows: t.rows.length } : t.type === 'faces' ? { cols: 4, rows: 2 } : { cols: 4, rows: 4 };
+
+/* ------------------------------------------------------------------ faces */
+
+// brow: [inner end up (+) / down (−), whole brow up (−) / down (+)] in head heights; browR: the right brow alone.
+export const EXPRESSIONS = [
+  ['Neutral', { brow: [0, 0], eye: 'open', mouth: 'flat' }, 'The baseline: relaxed brows, eyes open, mouth closed.'],
+  ['Happy', { brow: [0.02, -0.04], eye: 'happy', mouth: 'smile' }, 'Cheeks push the eyes into upside-down Us; the mouth curves up.'],
+  ['Sad', { brow: [0.09, 0], eye: 'half', mouth: 'frown' }, 'Inner ends of the brows go UP. That one change reads as sad or worried.'],
+  ['Angry', { brow: [-0.08, 0.02], eye: 'narrow', mouth: 'grit' }, 'Inner ends of the brows go DOWN into a V; eyes narrow.'],
+  ['Surprised', { brow: [0, -0.07], eye: 'wide', mouth: 'o' }, 'Brows shoot up, eyes go wide with small pupils, mouth an O.'],
+  ['Smug', { brow: [0, 0], browR: -0.06, eye: 'half', mouth: 'smirk' }, 'One brow up, heavy lids, one side of the mouth up.'],
+  ['Determined', { brow: [-0.04, 0.01], eye: 'narrow', mouth: 'firm' }, 'A little bit angry, a lot focused: brows down slightly, mouth set.'],
+  ['Sleepy', { brow: [0.03, 0.02], eye: 'closed', mouth: 'small' }, 'Closed eyes curve down; everything droops a little.'],
+];
+const HINT = '#e0607a';
+/** Head measurements in a cell at (x, y) of size c. */
+function headOf(x, y, c, chibi) {
+  const cx = x + c / 2;
+  if (chibi) { const cy = y + c * 0.47, rx = c * 0.34, ry = c * 0.31; return { cx, cy, rx, ry, eyeY: cy + ry * 0.2, mouthY: cy + ry * 0.58, noseY: null, ex: rx * 0.44, eh: ry * 0.24, mw: rx * 0.22, chibi }; }
+  const cy = y + c * 0.45, rx = c * 0.25, ry = c * 0.33;
+  return { cx, cy, rx, ry, eyeY: cy, mouthY: cy + ry * 0.62, noseY: cy + ry * 0.38, ex: rx * 0.42, eh: ry * 0.075, mw: rx * 0.34, chibi };
+}
+function headPath(H) {
+  const p = new Path2D(), { cx, cy, rx, ry } = H;
+  p.moveTo(cx - rx, cy);
+  p.bezierCurveTo(cx - rx, cy - ry * 1.33, cx + rx, cy - ry * 1.33, cx + rx, cy);
+  if (H.chibi) p.bezierCurveTo(cx + rx, cy + ry * 1.25, cx - rx, cy + ry * 1.25, cx - rx, cy);
+  else p.bezierCurveTo(cx + rx, cy + ry * 0.75, cx + rx * 0.35, cy + ry, cx, cy + ry), p.bezierCurveTo(cx - rx * 0.35, cy + ry, cx - rx, cy + ry * 0.75, cx - rx, cy);
+  p.closePath();
+  return p;
+}
+/** The head with its guide lines. */
+function drawHead(g, H, lw, { pixel = false } = {}) {
+  const { cx, cy, rx, ry } = H;
+  g.save(); g.lineCap = 'round'; g.strokeStyle = '#2a62c9'; g.lineWidth = lw;
+  g.stroke(headPath(H));
+  if (pixel) {
+    // Tiny sprites: no dashed lines (they turn into blobs), just ticks inside the outline where each line goes.
+    const t = rx * 0.16; g.lineCap = 'butt';
+    for (const y of [H.eyeY, H.mouthY, H.noseY].filter(v => v != null)) { g.beginPath(); g.moveTo(cx - rx * (y === H.eyeY ? 0.98 : 0.62), y); g.lineTo(cx - rx * (y === H.eyeY ? 0.98 : 0.62) + t, y); g.moveTo(cx + rx * (y === H.eyeY ? 0.98 : 0.62), y); g.lineTo(cx + rx * (y === H.eyeY ? 0.98 : 0.62) - t, y); g.stroke(); }
+    g.beginPath(); g.moveTo(cx, cy - ry * (H.chibi ? 0.98 : 1.0) + lw * 0.5); g.lineTo(cx, cy - ry * (H.chibi ? 0.98 : 1.0) + lw * 0.5 + t); g.stroke();
+    g.restore(); return;
+  }
+  g.lineWidth = lw * 0.6; g.setLineDash([lw * 3, lw * 2.5]);
+  g.beginPath(); g.moveTo(cx, cy - ry * 1.05); g.lineTo(cx, cy + ry * (H.chibi ? 0.95 : 1)); g.stroke();
+  g.beginPath(); g.moveTo(cx - rx, H.eyeY); g.lineTo(cx + rx, H.eyeY); g.stroke();
+  if (H.noseY) { g.beginPath(); g.moveTo(cx - rx * 0.4, H.noseY); g.lineTo(cx + rx * 0.4, H.noseY); g.stroke(); }
+  g.beginPath(); g.moveTo(cx - rx * 0.5, H.mouthY); g.lineTo(cx + rx * 0.5, H.mouthY); g.stroke();
+  g.setLineDash([]); g.lineWidth = lw * 0.8;
+  if (!H.chibi) for (const sg of [-1, 1]) { g.beginPath(); g.ellipse(cx + sg * rx * 1.04, (H.eyeY + H.noseY) / 2, rx * 0.1, ry * 0.18, 0, 0, Math.PI * 2); g.stroke(); }
+  const ny = cy + ry * (H.chibi ? 0.92 : 0.97), nw = rx * (H.chibi ? 0.3 : 0.38);
+  g.beginPath(); g.moveTo(cx - nw, ny); g.lineTo(cx - nw * 0.9, ny + ry * 0.32); g.moveTo(cx + nw, ny); g.lineTo(cx + nw * 0.9, ny + ry * 0.32); g.stroke();
+  g.restore();
+}
+/** The expression's brows, eyes and mouth (the hint to peek at). */
+function drawExpression(g, H, ex, lw) {
+  const [, e] = ex, { cx, ry } = H;
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = HINT; g.fillStyle = HINT; g.lineWidth = lw;
+  const browY = H.eyeY - (H.chibi ? H.eh * 1.35 : ry * 0.2), bw = H.ex * (H.chibi ? 0.5 : 0.55);
+  for (const sg of [-1, 1]) {
+    const ox = cx + sg * H.ex, raise = (sg > 0 && e.browR != null ? e.browR : e.brow[1]) * ry * 2.2, tilt = e.brow[0] * ry * 2.2;
+    g.beginPath(); g.moveTo(ox + sg * bw, browY + raise + tilt * 0.3); g.quadraticCurveTo(ox, browY + raise - ry * 0.02, ox - sg * bw, browY + raise - tilt); g.stroke();
+    const w = H.ex * (H.chibi ? 0.4 : 0.36), hh = H.eh;
+    g.beginPath();
+    if (e.eye === 'happy') { g.moveTo(ox - w, H.eyeY + hh * 0.3); g.quadraticCurveTo(ox, H.eyeY - hh * 1.4, ox + w, H.eyeY + hh * 0.3); g.stroke(); }
+    else if (e.eye === 'closed') { g.moveTo(ox - w, H.eyeY - hh * 0.2); g.quadraticCurveTo(ox, H.eyeY + hh * 1.1, ox + w, H.eyeY - hh * 0.2); g.stroke(); }
+    else {
+      const k = e.eye === 'wide' ? 1.35 : e.eye === 'narrow' ? 0.55 : 1;
+      g.ellipse(ox, H.eyeY, w, hh * k, 0, 0, Math.PI * 2); g.stroke();
+      const pr = Math.min(w, hh * k) * (e.eye === 'wide' ? 0.45 : 0.7);
+      g.beginPath(); g.arc(ox, H.eyeY + (e.eye === 'half' ? hh * 0.2 : 0), pr, 0, Math.PI * 2); g.fill();
+      if (e.eye === 'half') { g.beginPath(); g.moveTo(ox - w * 1.05, H.eyeY - hh * 0.1); g.lineTo(ox + w * 1.05, H.eyeY - hh * 0.1); g.stroke(); }
+    }
+  }
+  const m = H.mw, y = H.mouthY;
+  g.beginPath();
+  if (e.mouth === 'flat') { g.moveTo(cx - m, y); g.lineTo(cx + m, y); g.stroke(); }
+  else if (e.mouth === 'smile') { g.moveTo(cx - m * 1.3, y - ry * 0.05); g.quadraticCurveTo(cx, y + ry * 0.2, cx + m * 1.3, y - ry * 0.05); g.stroke(); }
+  else if (e.mouth === 'frown') { g.moveTo(cx - m, y + ry * 0.05); g.quadraticCurveTo(cx, y - ry * 0.1, cx + m, y + ry * 0.05); g.stroke(); }
+  else if (e.mouth === 'o') { g.ellipse(cx, y + ry * 0.02, m * 0.45, ry * 0.09, 0, 0, Math.PI * 2); g.stroke(); }
+  else if (e.mouth === 'grit') { g.rect(cx - m, y - ry * 0.04, m * 2, ry * 0.08); g.stroke(); g.beginPath(); g.moveTo(cx - m, y); g.lineTo(cx + m, y); g.stroke(); }
+  else if (e.mouth === 'smirk') { g.moveTo(cx - m, y + ry * 0.02); g.quadraticCurveTo(cx + m * 0.3, y + ry * 0.04, cx + m * 1.1, y - ry * 0.08); g.stroke(); }
+  else if (e.mouth === 'firm') { g.moveTo(cx - m * 0.8, y + ry * 0.02); g.lineTo(cx + m * 0.8, y + ry * 0.02); g.stroke(); }
+  else { g.ellipse(cx, y, m * 0.3, ry * 0.045, 0, 0, Math.PI * 2); g.stroke(); }
+  g.restore();
+}
 
 /** One frame as a template on the page space, always at the same size and ground line. */
 function frameTemplate(t, r, c) {
@@ -112,6 +202,8 @@ function drawGrid(g, t) {
       g.strokeStyle = 'rgba(154,163,181,.45)'; g.beginPath(); g.moveTo(x + C / 2, y + 30); g.lineTo(x + C / 2, gy); g.stroke();
       g.setLineDash([]); g.fillStyle = GRID;
       g.fillText(c === 0 ? `${t.rows[r].arrow} ${t.rows[r].label} · 1` : String(c + 1), x + 10, y + 8);
+    } else if (t.type === 'faces') {
+      g.fillStyle = GRID; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText(EXPRESSIONS[r * cols + c][0], x + C / 2, y + C - 6); g.textAlign = 'left'; g.textBaseline = 'top';
     } else if (t.type === 'icons') {
       const m = C * 0.1;
       g.strokeStyle = 'rgba(154,163,181,.7)'; g.lineWidth = 2; g.setLineDash([10, 8]); g.strokeRect(x + m, y + m, C - 2 * m, C - 2 * m); g.setLineDash([]);
@@ -141,6 +233,8 @@ function drawGuides(g, t) {
       g.translate(c * C, r * C); g.scale(s, s); g.translate(-BOX.x0, -BOX.y0);
       drawLines(g, frameTemplate(t, r, c), { title: false }); g.restore();
     }
+  } else if (t.type === 'faces') {
+    for (let i = 0; i < 8; i++) drawHead(g, headOf((i % cols) * C, Math.floor(i / cols) * C, C, t.chibi), 5);
   } else if (t.type === 'icons') {
     t.items.forEach(([, id], i) => {
       const tpl = id && templateById(id); if (!tpl) return;
@@ -179,6 +273,13 @@ export async function buildSheetPainting(t) {
   const grid = newLayer('Grid', { locked: true, data: await draw(g => drawGrid(g, t)) });
   const guides = newLayer(t.type === 'anim' ? 'Mannequins' : t.type === 'icons' ? 'Ghosts' : 'Zones', { locked: true, opacity: t.type === 'tiles' ? 0.5 : 0.45, data: await draw(g => drawGuides(g, t)) });
   if (t.type === 'tiles') { const tiles = newLayer('Tiles'); p.layers = [guides, tiles, grid]; p.active = tiles.id; return p; }
+  if (t.type === 'faces') {
+    guides.name = 'Heads';
+    const hints = newLayer('Expression hints', { locked: true, visible: false, opacity: 0.8, data: await draw(g => EXPRESSIONS.forEach((ex, i) => drawExpression(g, headOf((i % cols) * C, Math.floor(i / cols) * C, C, t.chibi), ex, 5))) });
+    const colours = newLayer('Colours'), sketch = newLayer('Sketch'), ink = newLayer('Ink');
+    p.layers = [grid, guides, hints, colours, sketch, ink]; p.active = sketch.id;
+    return p;
+  }
   const colours = newLayer('Colours'), sketch = newLayer('Sketch'), ink = newLayer('Ink');
   p.layers = [grid, guides, colours, sketch, ink]; p.active = sketch.id;
   return p;
@@ -196,13 +297,23 @@ export function sheetLesson(t, settings) {
   const H = coachHelpers;
   const anim = t.type === 'anim', icons = t.type === 'icons';
   const guideName = anim ? 'Mannequins' : icons ? 'Ghosts' : 'Zones';
-  const steps = anim ? [
+  const faces = t.type === 'faces';
+  const hintBtn = ['💡 Expression hints on/off', H.toggleLayer('Expression hints')];
+  const steps = faces ? [
+    { t: 'Head guides', say: t.chibi
+      ? 'Chibi heads are big and round. The eye line sits BELOW the middle of the head, and the eyes are big; the mouth is tiny and close under them.'
+      : 'The dashed lines are your map: the eye line is halfway down the head (lower than most people think), the nose sits on the next line and the mouth on the one below. Ears go between the eye and nose lines.' },
+    { t: 'Draw your character', say: 'On the Sketch layer, draw the same character in every head: same hair, same eyes, same nose. Only the brows, eyelids and mouth will change.', do: [['📄 Sketch layer', H.useLayer('Sketch')], ['✏️ Pencil', ed => { ed.setBrush('pencil', { size: 4, opacity: 0.9 }); ed.setColor('#2b2b33'); }]] },
+    { t: 'Eyebrows do the talking', say: 'Most of an expression is the eyebrows. Inner ends UP = sad or worried. Inner ends DOWN into a V = angry. Both brows high = surprised. One up = smug. Peek at the hints to see each one.', do: [hintBtn] },
+    { t: 'Eyes and mouth', say: 'Then the eyes (wide, narrowed, squeezed into happy arcs, closed) and the mouth. A smile lifts the cheeks, which pushes the eyes up and narrower: that\'s why a real smile shows in the eyes.', tip: EXPRESSIONS.map(e => `${e[0]}: ${e[2]}`).join(' ') },
+    { t: 'Ink and colour', say: 'Ink each face on the Ink layer, colour underneath, then hide the heads and hints. Same colours in every face, so they read as one character.', do: [['📄 Ink layer', H.useLayer('Ink')], ['🖊️ Fineliner', H.brush('fineliner', 4)], ['🧠 Heads on/off', H.toggleLayer('Heads')], ['▦ Grid on/off', H.toggleLayer('Grid')]], done: true },
+  ] : anim ? [
     { t: 'How a sprite sheet works', say: `Each row is a direction, each column a frame. ${t.blurb} Every frame has the same ground line and centre line, so when the game plays them in order the character moves without jumping about.` },
     { t: 'Design frame 1', say: 'Draw your character over the first mannequin on the Sketch layer: hair, clothes, any gear. This frame is the model sheet the others copy.', do: [['📄 Sketch layer', H.useLayer('Sketch')], ['✏️ Pencil', ed => { ed.setBrush('pencil', { size: 4, opacity: 0.9 }); ed.setColor('#2b2b33'); }]] },
-    { t: 'Copy it across', say: 'Select frame 1 with the rectangle select, copy, paste and drag it into the next frame. Then move just the arms and legs to match that frame\'s mannequin. Keep the head and body the same height as the mannequin bobs.', do: [['⬚ Rectangle select', ed => ed.setSelMode('rect')]],
+    { t: 'Copy it across', say: 'Select frame 1 with the rectangle select, copy, paste and drag it into the next frame. Then move just the arms and legs to match that frame\'s mannequin. Keep the head and body the same height as the mannequin bobs. Tap ▶️ Play to watch it move.', do: [['⬚ Rectangle select', ed => ed.setSelMode('rect')], ['▶️ Play', ed => openSheetPreview(ed, t)]],
       tip: 'Left and right rows are mirror images: finish the right row, then copy it, flip it (Select → flip) and fix anything that should stay on one side, like a sword hand.' },
-    { t: 'Ink and colour', say: 'Turn the sketch down, ink on the Ink layer, then flat colours on the Colours layer underneath. Use the same few colours in every frame.', do: [['📄 Ink layer', H.useLayer('Ink')], ['🖊️ Fineliner', H.brush('fineliner', 4)], ['📄 Colours layer', H.useLayer('Colours')], ['🎨 Palettes', ed => ed.openColour()]] },
-    { t: 'Hide the guides and export', say: 'Hide the mannequins and the grid, then export: a PNG for your game, or Export → Send to Pixel Art to turn it into pixel art (pick a size where each frame is 16, 32 or 64 pixels).', do: [['🧍 Mannequins on/off', H.toggleLayer('Mannequins')], ['▦ Grid on/off', H.toggleLayer('Grid')]], done: true },
+    { t: 'Ink and colour', say: 'Turn the sketch down, ink on the Ink layer, then flat colours on the Colours layer underneath. Use the same few colours in every frame.', do: [['📄 Ink layer', H.useLayer('Ink')], ['🖊️ Fineliner', H.brush('fineliner', 4)], ['📄 Colours layer', H.useLayer('Colours')], ['🎨 Palettes', ed => ed.openColour()], ['▶️ Play', ed => openSheetPreview(ed, t)]] },
+    { t: 'Hide the guides and export', say: 'Hide the mannequins and the grid, then export: a PNG for your game, or Export → Send to Pixel Art to turn it into pixel art (pick a size where each frame is 16, 32 or 64 pixels).', do: [['🧍 Mannequins on/off', H.toggleLayer('Mannequins')], ['▦ Grid on/off', H.toggleLayer('Grid')], ['▶️ Play', ed => openSheetPreview(ed, t)]], done: true },
   ] : icons ? [
     { t: 'Inventory icons', say: 'Draw one item per box. Keep inside the dashed safe area so icons don\'t touch each other in the game\'s menus. Six boxes have a faint ghost outline from the library to trace or redesign.' },
     { t: 'Read at a glance', say: 'An icon has to read tiny: one clear silhouette, a strong outline, a few colours. Draw on the Sketch layer first.', do: [['📄 Sketch layer', H.useLayer('Sketch')], ['✏️ Pencil', H.brush('pencil', 5)]] },
@@ -218,7 +329,7 @@ export function sheetLesson(t, settings) {
     finish({ ed, open, collapse, onPractice }) {
       const s = sheet({ title: 'Sheet done! 🎞️' });
       s.body.append(h('p', { class: 'coach-cheer' }, `Your ${t.title.toLowerCase()} is saved in your paintings.`),
-        h('p', { class: 'hint' }, anim ? 'Next: drop it into your game, or try the same sheet with a different character.' : 'Next: try the pixel version in Pixel Art at 16 or 32 per cell.'),
+        h('p', { class: 'hint' }, anim ? 'Next: drop it into your game, or try the same sheet with a different character.' : faces ? 'Next: try the chibi (or the normal) version, or the pixel one in Pixel Art.' : 'Next: try the pixel version in Pixel Art at 16 or 32 per cell.'),
         h('div', { class: 'grid two' },
           tileBtn('🔁', 'Fresh sheet', async () => { s.close(); await ed.save(); startSheet(t, { settings, open }); }),
           tileBtn('🖍️', 'Practice library', async () => { s.close(); await ed.save(); onPractice && onPractice(); }),
@@ -243,6 +354,15 @@ export function pixelSheet(t, n) {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) blit(man, pixelTemplate(frameTemplate(t, r, c), 'tl', n).sprite, c, r);
     return { w: W, h: Hh, palette: [hexRgb(INK), ...MAN_PALETTE.flatMap(p => [p.base, p.shadow, p.light].map(hexRgb)), g, [255, 255, 255]],
       layers: [{ name: 'Grid', visible: true, opacity: 140, rgba: grid }, { name: 'Mannequins', visible: true, opacity: 90, rgba: man }, { name: 'Sprites', visible: true, opacity: 255, rgba: blank() }] };
+  }
+  if (t.type === 'faces') {
+    // Draw the heads and hints at 4× and keep pixels the lines cover well: one-pixel guide lines.
+    const ss = 4, raster = fn => { const c = document.createElement('canvas'); c.width = W * ss; c.height = Hh * ss; const g2 = c.getContext('2d'); g2.scale(ss * n / C, ss * n / C); fn(g2); const d = g2.getImageData(0, 0, c.width, c.height).data, out = blank(); for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { let a = 0, r = 0, gg = 0, b = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = (((y * ss + j) * W * ss) + x * ss + i) * 4; a += d[o + 3]; r += d[o] * d[o + 3]; gg += d[o + 1] * d[o + 3]; b += d[o + 2] * d[o + 3]; } if (a / (ss * ss) > 70) out.set([r / a, gg / a, b / a, 255], (y * W + x) * 4); } return out; };
+    const lw = C / n * 1.1;
+    const heads = raster(g2 => { for (let i = 0; i < 8; i++) drawHead(g2, headOf((i % cols) * C, Math.floor(i / cols) * C, C, t.chibi), lw, { pixel: true }); });
+    const hints = raster(g2 => EXPRESSIONS.forEach((ex, i) => drawExpression(g2, headOf((i % cols) * C, Math.floor(i / cols) * C, C, t.chibi), ex, lw)));
+    return { w: W, h: Hh, palette: [hexRgb(INK), ...MAN_PALETTE.flatMap(p => [p.base, p.shadow, p.light].map(hexRgb)), hexRgb('#2a62c9'), hexRgb(HINT), g, [255, 255, 255]],
+      layers: [{ name: 'Grid', visible: true, opacity: 140, rgba: grid }, { name: 'Heads', visible: true, opacity: 110, rgba: heads }, { name: 'Expression hints', visible: false, opacity: 200, rgba: hints }, { name: 'Faces', visible: true, opacity: 255, rgba: blank() }] };
   }
   if (t.type === 'icons') {
     const ghosts = blank();
@@ -279,9 +399,51 @@ export function openSheetPixel(t, n, { go = url => { location.href = url; } } = 
     catch (e) { toast(e.message || String(e), { type: 'error', ms: 6000 }); send.disabled = false; }
   } }, '🎨 Open in Pixel Art');
   const file = h('button', { class: 'btn ghost', onclick: async () => { downloadBlob(new Blob([await bytes()], { type: 'application/octet-stream' }), `${name.replace(/\s+/g, '-')}.aseprite`); toast('Saved: Pixel Art, your pixel editor and Aseprite can open it', { type: 'ok', ms: 4000 }); } }, '💾 Save .aseprite');
-  const what = t.type === 'anim' ? 'faint mannequins in every frame on their own layer, an empty "Sprites" layer to draw on' : t.type === 'icons' ? 'faint ghost outlines for six items, an empty "Icons" layer to draw on' : 'the grass and dirt zones on their own layer, an empty "Tiles" layer to draw on';
+  const what = t.type === 'faces' ? 'the heads with their guide lines on their own faint layer, the expression hints on a hidden layer to peek at, and an empty "Faces" layer to draw on' : t.type === 'anim' ? 'faint mannequins in every frame on their own layer, an empty "Sprites" layer to draw on' : t.type === 'icons' ? 'faint ghost outlines for six items, an empty "Icons" layer to draw on' : 'the grass and dirt zones on their own layer, an empty "Tiles" layer to draw on';
   s.body.append(h('div', { class: 'px-wrap' }, pixelSheetPreview(t, n, 300)),
     h('p', { class: 'hint' }, `${cols * n} × ${rows * n} pixels: ${cols} × ${rows} cells of ${n} × ${n}. In Pixel Art you get ${what}, and little grey corner marks showing where each cell starts. Hide the guide layers before exporting.`),
     send, file);
+  return s;
+}
+
+/* ------------------------------------------------------------------ preview: play a row of an animation sheet */
+
+/** Plays one row of an animation sheet as a loop: your drawing (and the mannequins if you want), frame by frame. */
+export function openSheetPreview(ed, t) {
+  const { cols, rows } = dims(t), k = 0.6, cell = Math.round(C * k);
+  let row = 0, fps = 6, withMan = false, frame = 0, raf = 0, last = 0, sheetC = null;
+  const s = sheet({ title: `▶️ ${t.title}` });
+  const view = h('canvas', { class: 'sheet-play', width: cell, height: cell, 'aria-label': 'Animation preview' });
+  const frameLbl = h('span', { class: 'hint' });
+  const compose = () => {
+    const P = ed.painter, c = document.createElement('canvas'); c.width = cols * cell; c.height = rows * cell;
+    const g = c.getContext('2d'); g.fillStyle = ed.doc.paper || '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.scale(k, k);
+    for (const l of ed.doc.layers) {
+      if (l.name === 'Grid') continue;
+      const show = l.name === 'Mannequins' ? withMan : l.visible;
+      P._drawLayer(g, { ...l, visible: show }, P.canvasOf(l.id));
+    }
+    sheetC = c;
+  };
+  const draw = () => {
+    const g = view.getContext('2d'); g.clearRect(0, 0, cell, cell);
+    g.drawImage(sheetC, frame * cell, row * cell, cell, cell, 0, 0, cell, cell);
+    frameLbl.textContent = `${t.rows[row].arrow} ${t.rows[row].label} · frame ${frame + 1} of ${cols}`;
+  };
+  const tick = now => {
+    if (!view.isConnected) return;
+    raf = requestAnimationFrame(tick);
+    if (now - last < 1000 / fps) return;
+    last = now; frame = (frame + 1) % cols; draw();
+  };
+  const rowsEl = h('div', { class: 'chip-row light-row', role: 'radiogroup', 'aria-label': 'Row' }, ...t.rows.map((r, i) => h('button', { class: 'chip' + (i === row ? ' on' : ''), role: 'radio', 'aria-checked': String(i === row), onclick: e => { row = i; frame = 0; [...rowsEl.children].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-checked', String(j === i)); }); draw(); } }, `${r.arrow} ${r.label}`)));
+  const speed = h('input', { type: 'range', min: 2, max: 14, value: fps, 'aria-label': 'Frames per second', oninput: e => { fps = +e.target.value; speedLbl.textContent = `${fps} frames a second`; } });
+  const speedLbl = h('span', { class: 'hint' }, `${fps} frames a second`);
+  const manBox = h('input', { type: 'checkbox', onchange: e => { withMan = e.target.checked; compose(); draw(); } });
+  s.body.append(h('div', { class: 'dial-wrap' }, view), h('p', { style: { textAlign: 'center', margin: '4px 0' } }, frameLbl), rowsEl,
+    h('label', { class: 'sheet-play-row' }, '🐢 ', speed, ' 🐇 ', speedLbl),
+    h('label', { class: 'sheet-play-row' }, manBox, ' Show the mannequins'),
+    h('p', { class: 'hint' }, 'Game walk cycles usually run at 6 to 10 frames a second. If a frame jumps, compare it with the one before it: the head should stay at the same height except for the bob.'));
+  compose(); draw(); raf = requestAnimationFrame(tick);
   return s;
 }

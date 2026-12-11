@@ -241,3 +241,6 @@
 .daily-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
 .daily-bonus{margin:8px 0;border:1px dashed var(--line);border-radius:12px;padding:8px 12px}
 .hint.warn{color:var(--warn)}
+.sheet-play{width:min(240px,70vw);height:auto;aspect-ratio:1/1;border-radius:12px;background:#fff;border:1px solid var(--line);image-rendering:auto}
+.sheet-play-row{display:flex;align-items:center;gap:6px;margin:6px 0}
+.sheet-play-row input[type=range]{flex:1}

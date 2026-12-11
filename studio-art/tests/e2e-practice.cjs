@@ -55,7 +55,7 @@ let TOTAL = 47;
   const layerHash = name => E(name => { const l = saEditor.doc.layers.find(x => x.name === name); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 1200).data; let s = 0; for (let i = 0; i < d.length; i += 37) s = (s * 31 + d[i]) >>> 0; return s; }, name);
   const chip = text => coach().locator('.chip', { hasText: text }).first();
 
-  await step('home has a Practice tile; the library shows 7 groups, 47 templates and 6 sheets and the light picker', async () => {
+  await step('home has a Practice tile; the library shows 7 groups, 47 templates and 8 sheets and the light picker', async () => {
     await page.goto(base + '/studio-art/');
     await page.waitForSelector('.home-head');
     await page.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
@@ -63,9 +63,9 @@ let TOTAL = 47;
     TOTAL = await E(async () => (await import('./js/practice.js')).TEMPLATES.length);
     assert(TOTAL === 47, 'templates: ' + TOTAL);
     assert(await s.locator('.unit').count() === 7, 'groups');
-    for (const [g, n] of [['Materials', 8], ['Pose mannequins', 9], ['Chibi poses', 9], ['Sprite sheets', 6]]) assert(await s.locator('.unit', { hasText: g }).locator('.practice-card').count() === n, g);
-    assert(await s.locator('.practice-card').count() === TOTAL + 6, 'cards: ' + await s.locator('.practice-card').count());
-    await page.waitForFunction(n => document.querySelectorAll('.practice-card canvas').length === n, TOTAL + 6);
+    for (const [g, n] of [['Materials', 8], ['Pose mannequins', 9], ['Chibi poses', 9], ['Sprite sheets', 8]]) assert(await s.locator('.unit', { hasText: g }).locator('.practice-card').count() === n, g);
+    assert(await s.locator('.practice-card').count() === TOTAL + 8, 'cards: ' + await s.locator('.practice-card').count());
+    await page.waitForFunction(n => document.querySelectorAll('.practice-card canvas').length === n, TOTAL + 8);
     assert(!(await s.locator('.pc-ph').count()), 'every card has its picture');
     assert(await s.locator('.unit', { hasText: 'Characters' }).locator('.practice-card').count() === 7, 'seven characters');
     assert(await s.locator('[aria-label="Light from"] .chip').count() === 6, 'five lights and any angle');
@@ -347,11 +347,48 @@ let TOTAL = 47;
     assert(cells.every(c => c.top > 2), 'heads inside their frames');
     assert(await coach().getByText('Sheet · Walk cycle').isVisible() && await coach().locator('h3', { hasText: 'How a sprite sheet works' }).isVisible(), 'coach');
     await shot('practice-sheet-walk');
+    // ▶️ Play: the preview loops through a row's frames.
+    await E(() => saCoach.go(2));
+    await chip('▶️ Play').click();
+    const pv = sheetEl();
+    assert(await pv.locator('.sheet-play').isVisible() && await pv.locator('[aria-label=Row] .chip').count() === 4, 'preview with 4 rows');
+    const hash = () => pv.locator('.sheet-play').evaluate(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 31) h = (h * 31 + d[i]) >>> 0; return h; });
+    const blank = await hash();
+    await pv.locator('input[type=checkbox]').check();
+    await pv.locator('input[type=range]').fill('14');
+    const seen = new Set(); for (let i = 0; i < 8; i++) { seen.add(await hash()); await page.waitForTimeout(90); }
+    assert(seen.size >= 3 && !seen.has(blank), 'frames change and show the mannequins: ' + seen.size);
+    assert(await pv.getByText(/frame \d of 4/).isVisible(), 'frame label');
+    await pv.locator('[aria-label=Row] .chip', { hasText: 'Right' }).click();
+    assert(await pv.getByText(/→ Right · frame/).isVisible(), 'row switch');
+    await shot('practice-sheet-play');
+    await closeSheets();
     for (let k = 0; k < 5; k++) { await E(k => saCoach.go(k), k); for (const lbl of await coach().locator('.coach-do .chip').allTextContents()) { await coach().locator('.coach-do .chip', { hasText: lbl }).first().click(); await closeSheets(); } }
     await E(() => saEditor.save());
     await page.reload(); await page.waitForSelector('.home-head'); await page.locator('.primary-btn').click();
     await waitPractice('sheet-walk');
     assert(await coach().getByText('Sheet · Walk cycle').isVisible(), 'coach comes back after a reload');
+  });
+
+  await step('expression sheets: 8 heads with guides, hints hidden to peek at, face coach; pixel version from 64', async () => {
+    await closeSheets();
+    for (const id of ['sheet-faces', 'sheet-faces-chibi']) {
+      await E(async id => { const m = await import('./js/practice-sheets.js'); window.saCoach = null; await m.startSheet(m.sheetById(id), { settings: KDL.store('studio-art'), open: window.saOpen }); }, id);
+      await waitPractice(id);
+      const info = await E(() => ({ w: saEditor.doc.w, h: saEditor.doc.h, layers: saEditor.doc.layers.map(l => [l.name, l.locked, l.visible]), active: saEditor.doc.layers.find(l => l.id === saEditor.doc.active).name }));
+      assert(info.w === 1600 && info.h === 800, JSON.stringify(info));
+      assert(JSON.stringify(info.layers.map(l => l[0])) === JSON.stringify(['Grid', 'Heads', 'Expression hints', 'Colours', 'Sketch', 'Ink']) && info.layers[2][1] && !info.layers[2][2] && info.active === 'Sketch', JSON.stringify(info.layers));
+      const cells = await E(() => { const l = saEditor.doc.layers.find(x => x.name === 'Expression hints'); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 800).data; const out = []; for (let i = 0; i < 8; i++) { let n = 0; const x0 = (i % 4) * 400, y0 = Math.floor(i / 4) * 400; for (let y = y0; y < y0 + 400; y += 2) for (let x = x0; x < x0 + 400; x += 2) n += d[(y * 1600 + x) * 4 + 3] > 0; out.push(n); } return out; });
+      assert(cells.every(n => n > 150), 'a hint in every head ' + cells);
+      assert(new Set(cells).size >= 6, 'different expressions ' + cells);
+    }
+    assert(await coach().getByText('Sheet · Chibi expressions').isVisible() && await coach().locator('h3', { hasText: 'Head guides' }).isVisible(), 'face coach');
+    await E(() => saCoach.go(2)); await chip('Expression hints').click();
+    assert(await E(() => saEditor.doc.layers.find(l => l.name === 'Expression hints').visible), 'peek at the hints');
+    await shot('practice-sheet-faces');
+    const r = await E(async () => { const m = await import('./js/practice-sheets.js'); const a = m.pixelSheet(m.sheetById('sheet-faces'), 64); return { w: a.w, h: a.h, layers: a.layers.map(l => { let k = 0; for (let i = 3; i < l.rgba.length; i += 4) k += l.rgba[i] > 0; return [l.name, l.visible, k]; }) }; });
+    assert(r.w === 256 && r.h === 128 && r.layers.map(l => l[0]).join() === 'Grid,Heads,Expression hints,Faces', JSON.stringify(r));
+    assert(r.layers[1][2] > 8 * 80 && r.layers[2][2] > 8 * 20 && !r.layers[2][1] && r.layers[3][2] === 0, JSON.stringify(r.layers));
   });
 
   await step('terrain tiles: zones under a Tiles layer, and every pair of tiles that share corners meet seamlessly', async () => {
