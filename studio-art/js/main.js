@@ -4,6 +4,7 @@ import { renderHome } from './home.js';
 import { openEditor } from './editor.js';
 import { loadPainting, requestPersistence } from './storage.js';
 import { lessonLink, mountCoach, openSchool } from './course.js';
+import { openPractice } from './practice.js';
 
 const settings = KDL.store('studio-art');
 const root = document.getElementById('app');
@@ -29,10 +30,10 @@ async function openById(id) {
   try { editor = await openEditor(root, b, { onHome: goHome, onOpen: openById, settings }); }
   catch (e) { console.error(e); toast('Could not open that painting: ' + (e.message || e), { type: 'error', ms: 7000 }); return goHome(); }
   window.saEditor = editor; // for debugging and the e2e test
-  // An Art School lesson painting: show the lesson's coach card over the canvas.
+  // An Art School lesson or Practice library painting: show its coach card over the canvas.
   const link = lessonLink(settings, id);
   if (link) {
-    try { window.saCoach = mountCoach(editor, link, { settings, open: openById, onSchool: async () => { await goHome(); openSchool({ settings, open: openById }); } }); }
+    try { window.saCoach = mountCoach(editor, link, { settings, open: openById, onSchool: async () => { await goHome(); openSchool({ settings, open: openById }); }, onPractice: async () => { await goHome(); openPractice({ settings, open: openById }); } }); }
     catch (e) { console.error(e); toast('Could not show the lesson guide: ' + (e.message || e), { type: 'error' }); }
   } else window.saCoach = null;
 }

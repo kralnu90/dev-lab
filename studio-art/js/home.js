@@ -6,6 +6,7 @@ import { openSettings, openMore } from './menus.js';
 import { openBackgroundSheet, bgById } from './backgrounds.js';
 import { paintingFile, importPaintingFile, canvasToBlob } from './export.js';
 import { openSchool, progress, pruneLinks } from './course.js';
+import { openPractice } from './practice.js';
 
 export async function renderHome(root, { open, settings }) {
   const list = await listPaintings();
@@ -70,6 +71,7 @@ export async function renderHome(root, { open, settings }) {
     h('div', { class: 'grid home-tiles' },
       tileBtn('＋', 'New', chooseNew),
       tileBtn('🎓', 'Art School', () => openSchool({ settings, open }), { class: 'tile school-tile', title: progress(settings).n ? `${progress(settings).n} of ${progress(settings).total} lessons done` : 'A drawing course for complete beginners' }),
+      tileBtn('🖍️', 'Practice', () => openPractice({ settings, open }), { class: 'tile practice-tile', title: 'Ready-made line art to practise shading, shadows and colouring' }),
       tileBtn('📂', 'Import', () => importFiles(open, refresh)),
       tileBtn('⚙️', 'Settings', () => openSettings(settings)),
       tileBtn('☰', 'More', () => openMore()),

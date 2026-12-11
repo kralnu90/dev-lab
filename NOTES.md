@@ -1,5 +1,23 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 22 – 11 Dec 2026 (v0.23.0) – Studio Art: Practice library
+Kris asked for preset shapes, forms and line art (outlines) in Studio Art to practise shading, shadows and colouring.
+**Done**
+- `studio-art/js/practice.js` (new): 17 templates in 3 groups, all drawn in code as Path2D (original line art, no assets): Basic forms (sphere, cube, cylinder, cone, pyramid, ring/torus, egg), Objects (apple, potion bottle, mug, mushroom, treasure chest, sword, crystal), Characters (slime, ghost, chick). Each template's `build()` gives `lines` (the outline; `out` hides a line behind another shape), `forms` (parts to shade: `round` soft forms with optional `axis` x/y for cylinders/lying shapes, flat `face`s with a facing direction `n`, `cavity` for hollows) and `cast` (ground footprint + height, or `float`).
+- **Shading guide worked out from the light**: 5 lights (top-left, top, top-right, left, right). Round forms: the shadow is the part of the shape that a copy shifted towards the light doesn't cover (halftone the same with a bigger shift), a reflected-light rim inside the shadow, core shadow along the shifted outline, highlight spot / stripe / horizontal stripe. Faces: value from the facing direction and the light (light ≥ 0.7, halftone ≥ 0.35, else shadow). Cavities shade the light side. Cast shadow: hull of the footprint and a copy pushed away from the light (length from height), blurred, darker contact patch, cut out where the object stands. Legend box bottom-left. Solid pastel zone colours (see-through ones mixed into mud).
+- **Practice painting** (1600 × 1200, bottom → top): Cast shadow (Multiply), Colours (active), Shading guide (locked, hidden, 75%), Light (locked: sun + dashed arrow), Line art (locked, title bottom-right). The bucket already samples every layer, so it fills inside the locked outline.
+- **Library screen** (Home → 🖍️ Practice tile): light picker chips (remembered as `practiceLight`), 🎲 Surprise me, cards with thumbnails (guide + lines drawn at the card's size).
+- **Coach**: reuses Art School's `mountCoach` with a lesson-like object (`practice: true`, `label`, `finish`): Flat colours → Find the light (template tip) → Shadows (alpha lock, paint/airbrush, shadow colours) → Soft or hard edges (blender) → Highlights → Cast shadow (Multiply layer, grey) → Check it (greyscale). Buttons: 👻 Shading guide on/off, ☀️ Move the light (`relight`: redraws guide + sun with `painter.paintLayer`, one undo step via `structural`, saved in the link). Each template has a palette (base / shadow / light per part). Finish → Same shape, new light (fresh page) / Practice library / Keep painting.
+- Links share `settings.lessons[pid]` with Art School: `{ id: 'practice', tpl, light, step, small }`; `course.js lessonLink` hands these to `practiceLesson`. `mountCoach` changes: `lesson.label`, `lesson.finish(opts)`, no 🎓 for practice. `main.js` passes `onPractice`.
+- Home tile, How to use, What's New (tool + hub), README, sw.js (`practice.js`, cache `kdl-v0.23.0`), versions 0.23.0 (lab.js, version.json, android/linux package.json).
+- Tests: new `studio-art/tests/e2e-practice.cjs` 11/11 (library groups/cards/lights, layer stack, bucket fills to the line and not the paper, every kind of coach button, move the light + undo/redo + remembered, step remembered after reload, finish → new light → fresh page, **every template × every light draws a guide with marks**, every template's coach buttons run, Art School unaffected, phone layout, no console errors). Studio Art e2e 19/16/15/19, course 13/13, unit 35/35; other tools' unit tests unchanged. Looked at all 17 guides for top-left and 8 for top and right in screenshots.
+
+**Known limits (be honest)**
+- No pixel-art (16×16 / 32×32) versions yet: these are smooth outlines for brush painting. Pixel outlines would suit the Pixel Art tool better.
+- The guide is a teaching simplification (a shifted-shape trick, not a 3D render): good on round and boxy forms, rougher on complicated ones (torus hole, mushroom stem, the chest lid). Light comes from 5 fixed directions, not anywhere you drag.
+- The coach can't see your painting. With the guide showing, the bucket stops at the guide's zones (the coach says to keep it off while filling).
+- No "draw your own template" or importing outlines into the library (Import already turns any picture into a painting).
+
 ## Session 21 – 10 Dec 2026 (v0.22.0) – Studio Art: Art School
 Kris asked for an art course inside Studio Art that teaches the fundamentals using the app's own tools, clear and easy, for someone who has never drawn (stick men don't count), plus anything else useful to a new artist.
 **Done**
