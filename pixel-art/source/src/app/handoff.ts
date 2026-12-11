@@ -7,7 +7,8 @@ import { Sprite } from '../core/sprite';
 
 export const HANDOFF_KEY = 'kdl:handoff:pixel-art';
 
-export interface Handoff { name: string; from: string; sprite: Sprite; warnings: string[]; }
+/** auto: open it straight away without asking (the daily challenge: you asked for it a moment ago in Studio Art). */
+export interface Handoff { name: string; from: string; sprite: Sprite; warnings: string[]; auto: boolean; }
 
 const FROM: Record<string, string> = { 'studio-art': 'Studio Art' };
 
@@ -25,7 +26,7 @@ export function takeHandoff(storage: Storage = localStorage): Handoff | null {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const name = String(msg.name || 'Picture').slice(0, 60);
     const { sprite, warnings } = readAseprite(bytes, name);
-    return { name, from: FROM[msg.from] ?? 'another lab tool', sprite, warnings };
+    return { name, from: FROM[msg.from] ?? 'another lab tool', sprite, warnings, auto: msg.auto === true };
   } catch {
     return null;
   }

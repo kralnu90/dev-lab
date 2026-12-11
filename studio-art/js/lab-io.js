@@ -125,8 +125,8 @@ export async function asepriteBytes(art) {
 }
 
 /** Leave the sprite for Pixel Art to pick up the next time it opens (or straight away if it is open in another tab). */
-export function handOffToPixelArt(name, bytes, storage = localStorage) {
-  const msg = { kind: 'kdl-handoff', format: 'aseprite', from: 'studio-art', name: String(name).slice(0, 60), sent: Date.now(), data: b64(bytes) };
+export function handOffToPixelArt(name, bytes, storage = localStorage, { auto = false } = {}) {
+  const msg = { kind: 'kdl-handoff', format: 'aseprite', from: 'studio-art', name: String(name).slice(0, 60), sent: Date.now(), data: b64(bytes), ...(auto ? { auto: true } : {}) };
   try { storage.setItem(PIXEL_HANDOFF, JSON.stringify(msg)); }
   catch (e) { throw new Error('Not enough room to send it: try a smaller size, or save the .aseprite file instead'); }
 }

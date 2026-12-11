@@ -5,6 +5,7 @@ import { openEditor } from './editor.js';
 import { loadPainting, requestPersistence } from './storage.js';
 import { lessonLink, mountCoach, openSchool } from './course.js';
 import { openPractice } from './practice.js';
+import { openDaily } from './daily.js';
 
 const settings = KDL.store('studio-art');
 const root = document.getElementById('app');
@@ -53,7 +54,11 @@ async function boot() {
   const splash = h('div', { class: 'splash' }, h('div', { class: 'splash-ico' }, '🖌️'), h('h1', {}, 'Studio Art'), h('small', {}, 'Kralnu Games · built with Claude'));
   document.body.append(splash);
   const minSplash = new Promise(r => setTimeout(r, 600));
-  try { await goHome(); }
+  try {
+    await goHome();
+    // Pixel Art's daily card links back here to submit.
+    if (new URLSearchParams(location.search).has('daily')) { history.replaceState(null, '', location.pathname); openDaily({ settings }); }
+  }
   catch (e) { console.error(e); root.replaceChildren(h('p', { class: 'fatal' }, 'Studio Art could not start: ' + (e.message || e) + '. Storage may be blocked (private browsing?).')); }
   await minSplash;
   splash.classList.add('fade'); setTimeout(() => splash.remove(), 250);

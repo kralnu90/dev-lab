@@ -149,6 +149,12 @@ export async function submissionImage(b, spriteBlob, { w = 16, h = 16 } = {}) {
 }
 export const fileNameFor = b => `Day ${b.day} - ${b.title}`.replace(/[^\p{L}\p{N} ._-]+/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60) + '.png';
 
+/** The brief for Pixel Art's daily card (pixel-art/daily-card.js shows it over the sprite with this name). */
+export const CARD_KEY = 'kdl:daily:card';
+export function setCard(b) {
+  try { localStorage.setItem(CARD_KEY, JSON.stringify({ day: b.day, title: b.title, spriteName: spriteName(b), subject: b.subject || '', w: b.w || b.size, h: b.h || b.size, palette: b.palette || [], focus: b.focus || '', light: b.light || '', outline: !!b.outline })); } catch (e) { /* storage full: the card is a nice-to-have */ }
+}
+
 /* ------------------------------------------------------------------ screens */
 
 export function openDaily({ settings, go = url => { location.href = url; }, onChange } = {}) {
@@ -181,7 +187,7 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
           b.source === 'pasted' ? tileBtn('↩️', 'Use the built-in one', () => { const dd = load(settings); delete dd.briefs[day]; save(settings, dd); render(); }) : tileBtn('🗓️', 'History', () => openHistory()));
     s.body.replaceChildren(...[card, actions,
       b.source === 'pasted' ? h('details', { class: 'daily-bonus' }, h('summary', {}, '🎲 Bonus: today\'s built-in challenge'), (() => { const x = builtIn(day); return h('div', {}, h('p', {}, h('b', {}, x.title), ` · ${x.size} × ${x.size} · ${x.subject}`), h('p', { class: 'hint' }, `Focus: ${x.focus}. Just for practice: it doesn't count as your daily.`), h('button', { class: 'btn ghost', onclick: () => start({ ...x, title: x.title + ' (bonus)' }) }, '🎨 Start the bonus in Pixel Art')); })()) : null,
-      h('p', { class: 'hint' }, 'How it works: start it in Pixel Art (the sprite is named after the day, with the palette ready), draw it, then come back here and Submit before midnight. You get a big, clear image named for the day to upload to Claude for your critique. One go per day.'),
+      h('p', { class: 'hint' }, 'How it works: start it in Pixel Art (the sprite is named after the day, with the palette ready, and the brief in a card you can tuck away), draw it, then tap 📤 Submit on the card (or here) before midnight. You get a big, clear image named for the day to upload to Claude for your critique. One go per day.'),
       entry && entry.submitted ? h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => openHistory() }, '🗓️ History')) : null].filter(Boolean));
     onChange && onChange();
   };
@@ -189,8 +195,9 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
   async function start(b) {
     try {
       const existing = await findSprite(b);
+      setCard(b);
       if (existing && !(b.title || '').endsWith('(bonus)')) { toast(`"${existing.name}" is already in Pixel Art: opening it`, { ms: 2500 }); go('../pixel-art/'); return; }
-      handOffToPixelArt(spriteName(b), await briefAseprite(b)); s.close(); toast('Opening Pixel Art…', { ms: 1500 }); go('../pixel-art/');
+      handOffToPixelArt(spriteName(b), await briefAseprite(b), localStorage, { auto: true }); s.close(); toast('Opening Pixel Art…', { ms: 1500 }); go('../pixel-art/');
     } catch (e) { toast(e.message || String(e), { type: 'error', ms: 6000 }); }
   }
   async function picture(b) {
@@ -237,12 +244,15 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
     };
     ta.addEventListener('input', show);
     const pick = h('select', { class: 'field', 'aria-label': 'Outline' }, h('option', { value: '' }, 'No outline'), ...TEMPLATES.filter(x => !x.kind).map(x => h('option', { value: x.id }, `Outline: ${x.title}`)));
+    const use = () => {
+      if (!parsed) { toast('Paste the brief first'); return null; }
+      const d = load(settings); d.briefs[day] = { ...parsed, day, outline: pick.value || parsed.outline }; save(settings, d);
+      ps.close(); return d.briefs[day];
+    };
     ps.body.append(ta, out, h('label', { class: 'hint' }, 'Outline from the Practice library (optional): ', pick),
-      h('button', { class: 'btn wide', onclick: () => {
-        if (!parsed) { toast('Paste the brief first'); return; }
-        const d = load(settings); d.briefs[day] = { ...parsed, day, outline: pick.value || parsed.outline }; save(settings, d);
-        ps.close(); toast('Today\'s brief is set', { type: 'ok' }); render();
-      } }, '✅ Use this for today'));
+      h('button', { class: 'btn wide', onclick: () => { const b = use(); if (b) start(b); } }, '🚀 Paste and start in Pixel Art'),
+      h('button', { class: 'btn ghost wide', onclick: () => { if (use()) { toast('Today\'s brief is set', { type: 'ok' }); render(); } } }, '✅ Just set it for today'),
+      h('p', { class: 'hint' }, 'Paste and start makes the canvas at the right size with the palette ready, opens it in Pixel Art, and shows the brief in a little card you can tuck away.'));
     setTimeout(() => ta.focus(), 50);
   }
   function logScore(day) {

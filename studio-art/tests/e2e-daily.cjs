@@ -86,24 +86,46 @@ Light comes from the left.`;
     await sheetEl().locator('.daily-paste').fill(BRIEF);
     const s = sheetEl();
     assert(await s.getByText('Tea Break').isVisible() && await s.locator('.daily-pal .cp-sw').count() === 6 && !(await s.getByText('null', { exact: true }).count()), 'preview');
-    await s.locator('.btn', { hasText: 'Use this for today' }).click();
+    assert(await s.locator('.btn', { hasText: 'Paste and start in Pixel Art' }).isVisible(), 'paste and start offered');
+    await s.locator('.btn', { hasText: 'Just set it for today' }).click();
     const d = sheetEl();
     assert(await d.locator('h3', { hasText: 'Tea Break' }).isVisible() && await d.getByText('From your chat brief').isVisible() && await d.locator('.daily-bonus summary').isVisible(), 'today is the pasted one');
     assert(await d.getByText('Draw a mug of tea').isVisible(), 'subject');
     await shot('daily-pasted');
   });
 
-  await step('Start in Pixel Art: Pixel Art opens "Day N · Tea Break", 16 × 16, with the brief\'s palette', async () => {
+  await step('Start in Pixel Art: opens straight into "Day N · Tea Break" (no question), 16 × 16, the palette, and the brief card', async () => {
     const day = await E(async () => (await import('./js/daily.js')).dayNumber());
     await Promise.all([page.waitForURL(/pixel-art/), sheetEl().locator('.tile', { hasText: 'Start in Pixel Art' }).click()]);
-    await page.getByText('Open the picture?').waitFor();
-    assert(await page.getByText(new RegExp(`Studio Art sent "Day ${day} · Tea Break" \\(16 × 16, 6 colours`)).isVisible(), 'asks');
-    await page.getByRole('button', { name: 'Open it' }).click();
-    await page.waitForTimeout(800);
+    await page.locator('.editor .doc-name', { hasText: `Day ${day} · Tea Break` }).waitFor();
+    assert(!(await page.getByText('Open the picture?').count()), 'no question for the daily');
+    assert(await page.locator('.palbar .swatch').count() === 6, 'palette of 6: ' + await page.locator('.palbar .swatch').count());
+    const card = page.locator('.kdl-daily');
+    await card.waitFor();
+    assert(await card.getByText('Tea Break').first().isVisible() && await card.getByText('Draw a mug of tea').isVisible() && await card.getByText('Focus: cylinder shading').isVisible() && await card.locator('.kdl-daily-pal span').count() === 6, 'card shows the brief');
+    assert(await card.locator('.kdl-daily-left').isVisible(), 'time left');
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'daily-card.png') });
+    await card.locator('.kdl-daily-head').click();
+    assert(await page.locator('.kdl-daily.small').isVisible() && !(await card.locator('.kdl-daily-body').count()), 'folds to a pill');
     const cv = page.locator('canvas').first(), bb = await cv.boundingBox();
     for (let i = 0; i < 6; i++) await page.mouse.click(bb.x + bb.width / 2 + (i - 3) * 12, bb.y + bb.height / 2);
     await page.waitForTimeout(1200);
     await page.goto(base + '/studio-art/'); await page.waitForSelector('.home-head');
+  });
+
+  await step('the card stays folded when you come back, unfolds again, and its Submit opens Studio Art\'s daily screen', async () => {
+    const day = await E(async () => (await import('./js/daily.js')).dayNumber());
+    await page.locator('.daily-tile').click();
+    await Promise.all([page.waitForURL(/pixel-art/), sheetEl().locator('.tile', { hasText: 'Start in Pixel Art' }).click()]);
+    await page.waitForTimeout(800);
+    if (!(await page.locator('.editor .doc-name').count())) { await page.getByText(`Day ${day} · Tea Break`).first().click(); }
+    await page.locator('.kdl-daily.small').waitFor();
+    await page.locator('.kdl-daily-head').click();
+    assert(await page.locator('.kdl-daily-body').isVisible(), 'unfolds');
+    await Promise.all([page.waitForURL(/studio-art/), page.locator('.kdl-daily a', { hasText: 'Submit in Studio Art' }).click()]);
+    await page.locator('.daily-card').waitFor();
+    assert(!/daily=1/.test(page.url()), 'tidy address');
+    await page.locator('.ts-overlay').evaluateAll(els => els.forEach(e => e.remove()));
   });
 
   await step('Start again does not make a second copy; it just opens Pixel Art', async () => {
@@ -158,6 +180,27 @@ Light comes from the left.`;
   await step('a brief with an outline puts it on the Sprite layer in Pixel Art (with a spare copy)', async () => {
     const r = await E(async () => { const d = await import('./js/daily.js'); const b = await d.briefAseprite({ day: 99, title: 'Frog', size: 16, palette: ['#142414', '#6cc24a'], outline: 'frog', light: 'top-left' }); const txt = new TextDecoder().decode(b); return [b[8] | (b[9] << 8), txt.includes('Spare outline'), txt.includes('Sprite')]; });
     assert(r[0] === 16 && r[1] && r[2], JSON.stringify(r));
+  });
+
+  await step('phone: paste and start goes straight into Pixel Art; the card tucks away when you draw', async () => {
+    const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
+    const p = await m.newPage();
+    p.on('pageerror', e => errors.push('phone pageerror: ' + e.message));
+    await p.goto(base + '/studio-art/'); await p.waitForSelector('.home-head');
+    await p.locator('.daily-tile').tap();
+    await p.locator('.tile', { hasText: "Paste today's brief" }).tap();
+    await p.locator('.daily-paste').fill(BRIEF);
+    await Promise.all([p.waitForURL(/pixel-art/), p.locator('.btn', { hasText: 'Paste and start in Pixel Art' }).tap()]);
+    await p.locator('.kdl-daily').waitFor();
+    const host = await p.locator('.editor .stage').boundingBox(), c = await p.locator('.kdl-daily').boundingBox();
+    assert(c.x >= host.x && c.x + c.width <= host.x + host.width + 1, 'card inside the drawing area');
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'daily-card-phone.png') });
+    const cv = await p.locator('.editor .stage canvas').boundingBox();
+    await p.touchscreen.tap(cv.x + cv.width / 2, cv.y + cv.height - 40);
+    await p.locator('.kdl-daily.small').waitFor({ timeout: 3000 });
+    assert((await p.locator('.kdl-daily').boundingBox()).height < 50, 'tucked into a pill');
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'daily-card-phone-small.png') });
+    await m.close();
   });
 
   await step('phone: the daily screen fits', async () => {

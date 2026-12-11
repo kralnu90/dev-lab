@@ -29,7 +29,10 @@ describe('handoff from other lab tools', () => {
     expect(got.sprite.palette.length).toBe(2);
     const cel = got.sprite.cels.get(`${got.sprite.layers[0].id}:${got.sprite.frames[0].id}`)!;
     expect(cel[5]).toBe(rgba(255, 0, 0));
+    expect(got.auto).toBe(false);
     expect(st.getItem(HANDOFF_KEY)).toBeNull();
+    st.setItem(HANDOFF_KEY, JSON.stringify({ kind: 'kdl-handoff', format: 'aseprite', from: 'studio-art', name: 'Day 12 · Tea Break', auto: true, data: b64(writeAseprite(sp)) }));
+    expect(takeHandoff(st as unknown as Storage)!.auto).toBe(true);
   });
   it('ignores nothing, junk and other formats (and clears junk)', () => {
     const st = new MemStorage();
