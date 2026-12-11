@@ -6,10 +6,11 @@
 // The guide is worked out from the shapes and the light direction, so every light direction gets its own guide.
 // The coach card (course.js mountCoach) walks through flat colour → shadow → blend → highlight → cast shadow → check.
 // Links live with the Art School ones in settings.lessons[paintingId] = { id: 'practice', tpl, light, step, small }.
-import { h, toast, sheet, tileBtn } from '../../tileset-creator/js/ui.js';
+import { h, toast, sheet, tileBtn, downloadBlob } from '../../tileset-creator/js/ui.js';
 import { newPainting, newLayer } from './model.js';
 import { savePainting } from './storage.js';
 import { canvasToBlob } from './export.js';
+import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
 
 const W = 1600, H = 1200, TAU = Math.PI * 2;
 const INK = '#24252d';
@@ -27,7 +28,34 @@ export const LIGHTS = [
   { id: 'l', label: 'Left', arrow: '←', x: -0.97, y: -0.24, sun: [105, 470] },
   { id: 'r', label: 'Right', arrow: '→', x: 0.97, y: -0.24, sun: [1495, 470] },
 ];
-export const lightById = id => LIGHTS.find(l => l.id === id) || LIGHTS[0];
+const DEG = Math.PI / 180;
+/** Words for a light angle (180° = from the left, 270° = from the top, 360° = from the right). */
+export function lightWords(deg) {
+  return deg < 203 ? 'Left' : deg < 248 ? 'Upper left' : deg <= 292 ? 'Top' : deg <= 337 ? 'Upper right' : 'Right';
+}
+const clampDeg = d => Math.max(180, Math.min(360, Math.round(d)));
+/** The angle a light comes from, in degrees (180–360). */
+export function degOf(id) {
+  const m = /^a(\d{1,3})$/.exec(id || '');
+  if (m) return clampDeg(+m[1]);
+  const L = LIGHTS.find(l => l.id === id) || LIGHTS[0];
+  return clampDeg((Math.atan2(L.y, L.x) / DEG + 360) % 360 || 360);
+}
+/** Where the sun goes for a custom angle: out from the middle until it meets the edge of the page. */
+function sunFor(x, y) {
+  const cx = 800, cy = 640, xs = x ? (x < 0 ? (110 - cx) / x : (1490 - cx) / x) : Infinity, ys = y ? (90 - cy) / y : Infinity, t = Math.min(xs, ys);
+  return [Math.round(cx + x * t), Math.round(cy + y * t)];
+}
+/** A preset light ('tl', 't', …) or any angle ('a225'). */
+export function lightById(id) {
+  const p = LIGHTS.find(l => l.id === id); if (p) return p;
+  const m = /^a(\d{1,3})$/.exec(id || '');
+  if (!m) return LIGHTS[0];
+  const deg = clampDeg(+m[1]), x = Math.cos(deg * DEG), y = Math.sin(deg * DEG);
+  return { id: 'a' + deg, label: lightWords(deg), arrow: '☀️', x, y, deg, sun: sunFor(x, y) };
+}
+/** The id to keep for an angle: a preset's id when it is one of them, else 'a<deg>'. */
+export function idForDeg(deg) { const d = clampDeg(deg), p = LIGHTS.find(l => degOf(l.id) === d); return p ? p.id : 'a' + d; }
 const light3 = L => { const z = 0.55, n = Math.hypot(L.x, L.y, z); return [L.x / n, L.y / n, z / n]; };
 
 /* ------------------------------------------------------------------ geometry helpers */
@@ -163,7 +191,7 @@ export const TEMPLATES = [
     build() {
       const cap = P(p => { p.moveTo(470, 600); p.bezierCurveTo(470, 230, 1130, 230, 1130, 600); p.quadraticCurveTo(800, 690, 470, 600); p.closePath(); });
       const stem = P(p => { p.moveTo(660, 600); p.quadraticCurveTo(610, 800, 635, 940); p.lineTo(965, 940); p.quadraticCurveTo(990, 800, 940, 600); p.closePath(); });
-      const spots = [[640, 400, 46], [840, 360, 50], [985, 440, 40], [740, 510, 30], [1065, 540, 24]].map(([x, y, r]) => ({ p: circ(x, y, r), w: 6 }));
+      const spots = [[640, 400, 46], [840, 360, 50], [985, 440, 40], [740, 510, 30], [1065, 540, 24]].map(([x, y, r]) => ({ p: circ(x, y, r), w: 6, px: true }));
       return { lines: [{ p: stem, out: cap }, { p: cap }, ...spots],
         forms: [{ p: cap, kind: 'round', c: [800, 470], r: 330, s: 150, hl: 'spot' }, { p: stem, kind: 'round', axis: 'x', c: [800, 780], r: 160, s: 90, hl: 'none', out: cap, capShadow: true }],
         cast: { pts: ellPts(800, 940, 180, 38), h: 700 } };
@@ -182,7 +210,7 @@ export const TEMPLATES = [
           { p: lidFront, kind: 'round', axis: 'y', c: [800, 530], r: 90, s: 45, hl: 'hstripe' }],
         cast: { pts: [[520, 900], [1000, 900], [1180, 800], [700, 800]], h: 420 } };
     } },
-  { id: 'sword', cat: 'objects', title: 'Sword', icon: '🗡️', palette: [pal('Blade', '#c9d4e0', '#5b6b7e', '#ffffff'), pal('Guard', '#d9a63a', '#7d5418', '#ffe08a'), pal('Grip', '#6b3f24', '#2e1a10', '#a0683e')],
+  { id: 'sword', cat: 'objects', title: 'Sword', icon: '🗡️', minPx: 32, palette: [pal('Blade', '#c9d4e0', '#5b6b7e', '#ffffff'), pal('Guard', '#d9a63a', '#7d5418', '#ffe08a'), pal('Grip', '#6b3f24', '#2e1a10', '#a0683e')],
     tip: 'A blade has two flat sides meeting at a ridge: one side catches the light, the other doesn\'t. Metal loves strong contrast.',
     build() {
       const tip = [800, 200], left = poly([tip, [750, 290], [750, 780], [800, 780]]), right = poly([tip, [850, 290], [850, 780], [800, 780]]);
@@ -193,7 +221,7 @@ export const TEMPLATES = [
           { p: grip, kind: 'round', axis: 'x', c: [800, 925], r: 30, s: 18, hl: 'none', rim: false, out: pommel }, { p: pommel, kind: 'round', c: [800, 1050], r: 45, s: 24, hl: 'spot', rim: false }],
         cast: { pts: ellPts(800, 1145, 150, 22), h: 0, float: true } };
     } },
-  { id: 'crystal', cat: 'objects', title: 'Crystal', icon: '💎', palette: [pal('Crystal', '#3f86e0', '#1b2a6b', '#bff0ff')],
+  { id: 'crystal', cat: 'objects', title: 'Crystal', icon: '💎', minPx: 32, palette: [pal('Crystal', '#3f86e0', '#1b2a6b', '#bff0ff')],
     tip: 'Gems are lots of small flat faces. One flat colour per face, and no blending: the sharp jumps are what make it sparkle.',
     build() {
       const T = [800, 200], B = [800, 1000], L = [610, 560], FL = [720, 612], FR = [880, 612], R = [990, 560];
@@ -437,13 +465,175 @@ export function relight(ed, settings, t, dir) {
   return true;
 }
 
-function pickLight(current, onPick, title = 'Where does the light come from?') {
+/** Choose where the light comes from: drag the sun round the dial (any angle from left, over the top, to right). */
+export function pickLight(t, current, onPick, title = 'Where does the light come from?') {
+  let deg = degOf(current), raf = 0;
   const s = sheet({ title });
-  s.body.append(h('p', { class: 'hint' }, 'The guide and the ☀️ change to match. Your painting stays as it is.'),
-    h('div', { class: 'grid light-grid' }, ...LIGHTS.map(L => {
-      const b = tileBtn(L.arrow, L.label, () => { s.close(); onPick(L.id); }, { class: 'tile' + (L.id === current ? ' on' : '') });
-      return b;
-    })));
+  const CW = 320, CH = 210, cx = CW / 2, cy = 186, R = 146, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cv = h('canvas', { class: 'light-dial', width: CW * dpr, height: CH * dpr, style: { width: CW + 'px', height: CH + 'px' }, role: 'slider', tabindex: '0', 'aria-label': 'Light direction', 'aria-valuemin': '180', 'aria-valuemax': '360' });
+  const words = h('p', { class: 'light-words' });
+  let thumb = thumbCanvas(t, 'a' + deg, 200);
+  const draw = () => {
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, CW, CH);
+    g.drawImage(thumb, cx - 100, cy - 150, 200, 150);
+    g.strokeStyle = 'rgba(240,160,32,.55)'; g.lineWidth = 3; g.setLineDash([6, 7]);
+    g.beginPath(); g.arc(cx, cy, R, Math.PI, TAU); g.stroke(); g.setLineDash([]);
+    for (const L of LIGHTS) { const a = degOf(L.id) * DEG; g.fillStyle = 'rgba(240,160,32,.6)'; g.beginPath(); g.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 3.5, 0, TAU); g.fill(); }
+    const a = deg * DEG, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+    g.fillStyle = '#ffd646'; g.strokeStyle = '#f0a020'; g.lineWidth = 3;
+    g.beginPath(); g.arc(x, y, 15, 0, TAU); g.fill(); g.stroke();
+    for (let i = 0; i < 8; i++) { const b = i * TAU / 8; g.beginPath(); g.moveTo(x + Math.cos(b) * 19, y + Math.sin(b) * 19); g.lineTo(x + Math.cos(b) * 26, y + Math.sin(b) * 26); g.stroke(); }
+    words.textContent = `Light from: ${lightWords(deg).toLowerCase()}`;
+    cv.setAttribute('aria-valuenow', String(deg)); cv.setAttribute('aria-valuetext', words.textContent);
+  };
+  const set = d => {
+    const nd = clampDeg(d); if (nd === deg) return; deg = nd;
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { thumb = thumbCanvas(t, 'a' + deg, 200); draw(); });
+    draw();
+  };
+  const angleAt = e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left - cx, y = e.clientY - r.top - cy;
+    if (y > 0) return x < 0 ? 180 : 360;  // below the middle: the nearest end
+    return (Math.atan2(y, x) / DEG + 360) % 360 || 360;
+  };
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); set(Math.round(angleAt(e) / 5) * 5); e.preventDefault(); });
+  cv.addEventListener('pointermove', e => { if (cv.hasPointerCapture(e.pointerId)) set(Math.round(angleAt(e) / 5) * 5); });
+  cv.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { set(deg - 5); e.preventDefault(); } if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { set(deg + 5); e.preventDefault(); } });
+  s.body.append(h('p', { class: 'hint' }, 'Drag the ☀️ round the dial. The guide and the sun on the page change to match; your painting stays as it is.'),
+    h('div', { class: 'dial-wrap' }, cv), words,
+    h('div', { class: 'chip-row light-row' }, ...LIGHTS.map(L => h('button', { class: 'chip', onclick: () => set(degOf(L.id)) }, `${L.arrow} ${L.label}`))),
+    h('button', { class: 'btn wide', onclick: () => { s.close(); onPick(idForDeg(deg)); } }, '☀️ Use this light'));
+  draw();
+  return s;
+}
+
+/* ------------------------------------------------------------------ pixel versions (for Pixel Art) */
+
+const hexRgb = hx => [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16));
+const PX_INK = '#24252d', PX_CAST = '#6e6787';
+const ZONES = [Z.light, Z.half, Z.shadow, Z.core, Z.reflect, Z.high].map(hexRgb);
+
+/** Painting-space box the object (and its cast shadow for this light) fills. */
+function objectBox(t, dir) {
+  const k = 0.2, c = document.createElement('canvas'); c.width = W * k; c.height = H * k;
+  const g = c.getContext('2d'); g.scale(k, k); drawGuide(g, t, dir, { k, key: false });
+  for (const f of shapesOf(t).forms) g.fill(f.p, f.rule || 'nonzero');
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return { x0: x0 / k, y0: y0 / k, x1: (x1 + 1) / k, y1: (y1 + 1) / k };
+}
+
+/**
+ * A template as pixel art, n × n (16 or 32): { w, h, sprite (outline, RGBA), guide (RGBA), regions, palette }.
+ * Each part becomes a region; the outline is one pixel wide where a part meets the paper or the part under it,
+ * so Pixel Art's bucket fills each part without leaking. The guide is the shading guide, one colour per pixel.
+ */
+export function pixelTemplate(t, dir, n = 32) {
+  const sh = shapesOf(t), ss = 8, N = n * ss;
+  const b = objectBox(t, dir), side = Math.max(b.x1 - b.x0, b.y1 - b.y0) * n / (n - 2);
+  const ox = (b.x0 + b.x1) / 2 - side / 2, oy = (b.y0 + b.y1) / 2 - side / 2, k = N / side;
+  const big = () => { const c = document.createElement('canvas'); c.width = N; c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(k, 0, 0, k, -ox * k, -oy * k); return { c, g }; };
+  const cover = (draw, min = 0.5) => {
+    const { g } = big(); g.fillStyle = '#fff'; draw(g);
+    const d = g.getImageData(0, 0, N, N).data, out = new Uint8Array(n * n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let s = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) s += d[(((y * ss + j) * N) + x * ss + i) * 4 + 3];
+      out[y * n + x] = s / (ss * ss * 255) >= min ? 1 : 0;
+    }
+    return out;
+  };
+  // Regions: one per part (later parts on top), clipped like the painting.
+  const reg = new Uint8Array(n * n);
+  sh.forms.forEach((f, i) => {
+    const m = cover(g => { if (f.out) clipOut(g, f.out); g.fill(f.p, f.rule || 'nonzero'); });
+    for (let p = 0; p < m.length; p++) if (m[p]) reg[p] = i + 1;
+  });
+  sh.lines.filter(l => l.px).forEach((l, i) => { const m = cover(g => g.fill(l.p)); for (let p = 0; p < m.length; p++) if (m[p] && reg[p]) reg[p] = 100 + i; });
+  const ink = hexRgb(PX_INK), sprite = new Uint8ClampedArray(n * n * 4), put = (a, p, [r, g, bl]) => { a.set([r, g, bl, 255], p * 4); };
+  const at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : reg[y * n + x]);
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  // Clean-up 1: single pixels sticking out of a part (3 of their 4 sides are something else) go to their neighbours.
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const r = reg[y * n + x]; if (!r) continue;
+    const nb = N4.map(([dx, dy]) => at(x + dx, y + dy)), other = nb.filter(q => q !== r);
+    if (other.length >= 3) { const cnt = {}; other.forEach(q => { cnt[q] = (cnt[q] || 0) + 1; }); reg[y * n + x] = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; }
+  }
+  const line = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const r = reg[y * n + x]; if (!r) continue;
+    if (N4.some(([dx, dy]) => { const q = at(x + dx, y + dy); return q === 0 || q < r; })) line[y * n + x] = 1;
+  }
+  // Clean-up 2: doubled corners on the outside edge. A line pixel with line on one side and above/below (an L)
+  // and paper on its other two sides is dropped; the two lines it joined still touch corner to corner, which
+  // Pixel Art's bucket (4-way) can't get through.
+  const L = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : line[y * n + x]);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (!line[y * n + x]) continue;
+    const hx = [L(x - 1, y), L(x + 1, y)], vy = [L(x, y - 1), L(x, y + 1)];
+    if (hx[0] + hx[1] !== 1 || vy[0] + vy[1] !== 1) continue;
+    const ox = hx[0] ? 1 : -1, oy = vy[0] ? 1 : -1;     // the two sides without line
+    if (at(x + ox, y) === 0 && at(x, y + oy) === 0) { line[y * n + x] = 0; reg[y * n + x] = 0; }
+  }
+  for (let p = 0; p < n * n; p++) if (line[p]) put(sprite, p, ink);
+  // Filled details (eyes) where they are big enough to show.
+  for (const l of sh.lines.filter(l => l.fill === INK)) { const m = cover(g => g.fill(l.p), 0.4); for (let p = 0; p < m.length; p++) if (m[p] && reg[p]) put(sprite, p, ink); }
+  // The guide: the most common zone colour in each pixel; cast shadow where it covers the paper.
+  const { g: gg } = big(); drawGuide(gg, t, dir, { k: k, key: false });
+  const d = gg.getImageData(0, 0, N, N).data, guide = new Uint8ClampedArray(n * n * 4), cast = hexRgb(PX_CAST);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const p = y * n + x, votes = new Array(ZONES.length).fill(0); let castA = 0;
+    for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) {
+      const o = (((y * ss + j) * N) + x * ss + i) * 4;
+      if (d[o + 3] < 200) { castA += d[o + 3]; continue; }
+      let best = 0, bd = Infinity; ZONES.forEach((z, zi) => { const dd = (z[0] - d[o]) ** 2 + (z[1] - d[o + 1]) ** 2 + (z[2] - d[o + 2]) ** 2; if (dd < bd) { bd = dd; best = zi; } });
+      votes[best]++;
+    }
+    if (reg[p]) put(guide, p, ZONES[votes.indexOf(Math.max(...votes))]);
+    else if (castA / (ss * ss) > 40) put(guide, p, cast);
+  }
+  const palette = [ink, ...t.palette.flatMap(c => [c.base, c.shadow, c.light].map(hexRgb)), cast, [255, 255, 255]];
+  return { w: n, h: n, sprite, guide, regions: reg, palette };
+}
+
+/** The pixel version as a layered .aseprite: hidden shading guide under the sprite layer (outline to colour in). */
+export async function pixelAseprite(t, dir, n) {
+  const px = pixelTemplate(t, dir, n);
+  return asepriteBytes({ w: n, h: n, palette: px.palette, layers: [
+    { name: 'Shading guide', visible: false, opacity: 200, rgba: px.guide },
+    { name: 'Spare outline', visible: false, opacity: 255, rgba: new Uint8ClampedArray(px.sprite) },
+    { name: 'Sprite', visible: true, opacity: 255, rgba: px.sprite },
+  ] });
+}
+
+/** A crisp, scaled-up picture of the pixel version (outline over the guide when `guide`). */
+export function pixelPreview(t, dir, n, size = 240, { guide = true } = {}) {
+  const px = pixelTemplate(t, dir, n), c = document.createElement('canvas'); c.width = size; c.height = size;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, size, size);
+  const tmp = document.createElement('canvas'); tmp.width = n; tmp.height = n; const tg = tmp.getContext('2d');
+  if (guide) { tg.putImageData(new ImageData(px.guide, n, n), 0, 0); g.globalAlpha = 0.8; g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, size, size); g.globalAlpha = 1; }
+  tg.clearRect(0, 0, n, n); tg.putImageData(new ImageData(px.sprite, n, n), 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, size, size);
+  return c;
+}
+
+/** Pixel version: preview, then send it to Pixel Art (it asks to open it) or save the .aseprite file. */
+export function openPixelSheet(t, dir, n, { go = url => { location.href = url; } } = {}) {
+  const s = sheet({ title: `👾 ${t.title} · ${n} × ${n}` });
+  const name = `Practice ${t.title} ${n}px`;
+  let showGuide = true;
+  const wrap = h('div', { class: 'px-wrap' });
+  const draw = () => wrap.replaceChildren(pixelPreview(t, dir, n, 256, { guide: showGuide }));
+  const gBtn = h('button', { class: 'btn ghost', onclick: () => { showGuide = !showGuide; gBtn.textContent = showGuide ? '👻 Hide the guide' : '👻 Show the guide'; draw(); } }, '👻 Hide the guide');
+  const send = h('button', { class: 'btn wide', onclick: async () => {
+    send.disabled = true;
+    try { handOffToPixelArt(name, await pixelAseprite(t, dir, n)); s.close(); toast('Opening Pixel Art…', { ms: 1500 }); go('../pixel-art/'); }
+    catch (e) { toast(e.message || String(e), { type: 'error', ms: 6000 }); send.disabled = false; }
+  } }, '🎨 Open in Pixel Art');
+  const file = h('button', { class: 'btn ghost', onclick: async () => { downloadBlob(new Blob([await pixelAseprite(t, dir, n)], { type: 'application/octet-stream' }), `${name.replace(/\s+/g, '-')}.aseprite`); toast('Saved: Pixel Art, your pixel editor and Aseprite can open it', { type: 'ok', ms: 4000 }); } }, '💾 Save .aseprite');
+  s.body.append(wrap, h('div', { class: 'btn-row left' }, gBtn),
+    h('p', { class: 'hint' }, `Light from: ${lightById(dir).label.toLowerCase()}. In Pixel Art the outline is on the "Sprite" layer, so the bucket fills each part without leaking (Pixel Art's bucket only looks at the layer you're on). The shading guide is on a hidden layer underneath: show it to check where the light, shadow and highlight pixels go. "Spare outline" is a hidden copy in case you paint over a line.`),
+    send, file);
+  draw();
   return s;
 }
 
@@ -468,7 +658,7 @@ export function practiceLesson(link, settings, pid) {
   const word = { base: 'colour', shadow: 'shadow', light: 'light' }, solo = { base: 'Base colour', shadow: 'Shadow colour', light: 'Light colour' };
   const chips = role => t.palette.map(p => [`🎨 ${many ? `${p.part} ${word[role]}` : solo[role]}`, colour(p[role])]);
   const guideBtn = ['👻 Shading guide on/off', toggleLayer(LAYER.guide)];
-  const lightBtn = ['☀️ Move the light', ed => pickLight((links(settings)[ed.doc.id] || {}).light || link.light, d => relight(ed, settings, t, d))];
+  const lightBtn = ['☀️ Move the light', ed => pickLight(t, (links(settings)[ed.doc.id] || {}).light || link.light, d => relight(ed, settings, t, d))];
   const steps = [
     { t: 'Flat colours', say: `Fill each part with its base colour. The outline is on a locked layer on top, so the bucket fills right up to the lines and you can't paint over them.${many ? ' Parts: ' + t.palette.map(p => p.part).join(', ') + '.' : ''}`,
       tip: 'Keep the shading guide off while you fill, or the bucket will stop at its edges.',
@@ -497,7 +687,7 @@ export function practiceLesson(link, settings, pid) {
         h('p', { class: 'coach-cheer' }, `That's another ${t.title.toLowerCase()} done.`),
         h('p', { class: 'hint' }, 'Shading clicks with repetition. The same shape with the light from a different side is great practice, and your work is saved in your paintings.'),
         h('div', { class: 'grid two' },
-          tileBtn('☀️', 'Same shape, new light', () => pickLight(cur, async d => { s.close(); await ed.save(); startPractice(t, d, { settings, open }); }, 'New light for a fresh page')),
+          tileBtn('☀️', 'Same shape, new light', () => pickLight(t, cur, async d => { s.close(); await ed.save(); startPractice(t, d, { settings, open }); }, 'New light for a fresh page')),
           tileBtn('🖍️', 'Practice library', async () => { s.close(); await ed.save(); onPractice && onPractice(); }),
           tileBtn('🖌️', 'Keep painting here', () => { s.close(); collapse(); })));
     },
@@ -506,26 +696,46 @@ export function practiceLesson(link, settings, pid) {
 
 /* ------------------------------------------------------------------ the library screen */
 
+export const STYLES = [
+  { id: 'smooth', label: '🖌️ Smooth', hint: 'Paint it here in Studio Art with brushes' },
+  { id: 'px16', label: '👾 Pixel 16 × 16', n: 16, hint: 'Opens in Pixel Art' },
+  { id: 'px32', label: '👾 Pixel 32 × 32', n: 32, hint: 'Opens in Pixel Art' },
+];
+
 export function openPractice({ settings, open }) {
   let dir = settings.get('practiceLight', 'tl');
-  if (!LIGHTS.some(l => l.id === dir)) dir = 'tl';
+  if (lightById(dir).id !== dir) dir = 'tl';
+  let style = settings.get('practiceStyle', 'smooth');
+  if (!STYLES.some(x => x.id === style)) style = 'smooth';
   const s = sheet({ title: '🖍️ Practice library', wide: true, className: 'practice-sheet' });
   const render = () => {
+    const custom = !LIGHTS.some(L => L.id === dir);
+    const setDir = d => { dir = d; settings.set('practiceLight', dir); render(); };
     const lightRow = h('div', { class: 'chip-row light-row', role: 'radiogroup', 'aria-label': 'Light from' },
       h('span', { class: 'light-lbl' }, '☀️ Light from'),
-      ...LIGHTS.map(L => h('button', { class: 'chip' + (L.id === dir ? ' on' : ''), role: 'radio', 'aria-checked': String(L.id === dir), title: L.label, onclick: () => { dir = L.id; settings.set('practiceLight', dir); render(); } }, `${L.arrow} ${L.label}`)));
-    const start = t => { s.close(); startPractice(t, dir, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); }); };
-    s.body.replaceChildren(
-      h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light, then a shape.'),
-      lightRow,
-      h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => start(TEMPLATES[Math.floor(Math.random() * TEMPLATES.length)]) }, '🎲 Surprise me')),
+      ...LIGHTS.map(L => h('button', { class: 'chip' + (L.id === dir ? ' on' : ''), role: 'radio', 'aria-checked': String(L.id === dir), title: L.label, onclick: () => setDir(L.id) }, `${L.arrow} ${L.label}`)),
+      h('button', { class: 'chip any-angle' + (custom ? ' on' : ''), role: 'radio', 'aria-checked': String(custom), onclick: () => pickLight(templateById('sphere'), dir, setDir, 'Light from any angle') }, custom ? `🎯 ${lightById(dir).label} (${degOf(dir)}°)` : '🎯 Any angle…'));
+    const st = STYLES.find(x => x.id === style);
+    const styleRow = h('div', { class: 'chip-row light-row', role: 'radiogroup', 'aria-label': 'Style' },
+      h('span', { class: 'light-lbl' }, '✏️ Style'),
+      ...STYLES.map(x => h('button', { class: 'chip' + (x.id === style ? ' on' : ''), role: 'radio', 'aria-checked': String(x.id === style), title: x.hint, onclick: () => { style = x.id; settings.set('practiceStyle', style); render(); } }, x.label)));
+    const start = t => {
+      if (st.n) return openPixelSheet(t, dir, st.n);
+      s.close(); startPractice(t, dir, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); });
+    };
+    s.body.replaceChildren(...[
+      h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light and the style, then a shape.'),
+      lightRow, styleRow,
+      st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.`) : null,
+      st.n && st.n < 32 ? h('p', { class: 'hint' }, 'The sword and the crystal are too thin to read at 16 × 16, so they only come in 32 × 32.') : null,
+      h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
       ...CATS.map(c => h('section', { class: 'unit' },
         h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
-        h('div', { class: 'practice-grid' }, ...TEMPLATES.filter(t => t.cat === c.id).map(t => {
+        h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n)).map(t => {
           const b = h('button', { class: 'practice-card', 'aria-label': `Practise: ${t.title}`, onclick: () => start(t) }, h('span', { class: 'pc-name' }, `${t.icon} ${t.title}`));
-          try { b.prepend(thumbCanvas(t, dir)); } catch (e) { console.error(e); }
+          try { b.prepend(st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); }
           return b;
-        })))));
+        }))))].filter(Boolean));
   };
   render();
   return s;

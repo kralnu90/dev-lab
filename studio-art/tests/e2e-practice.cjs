@@ -3,7 +3,8 @@
 // on top, hidden locked shading guide, active Colours, Multiply Cast shadow) → bucket fills inside the outline →
 // coach buttons (guide on/off, alpha lock, brushes, layers, greyscale) → move the light (guide changes, one undo
 // step, remembered) → step remembered after reload → finish → same shape with a new light → every template, every
-// light builds with marks on its line art and guide → Art School still works → phone layout. No console errors.
+// light builds with marks on its line art and guide → light dial (any angle) → pixel outlines sealed at 16 and 32 →
+// pixel style cards, .aseprite download, Open in Pixel Art → Art School still works → phone layout. No console errors.
 // SHOTS=dir saves screenshots.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -61,12 +62,14 @@ const SHOTS = process.env.SHOTS;
     assert(await s.locator('.unit').count() === 3, 'groups');
     assert(await s.locator('.practice-card').count() === 17, 'templates: ' + await s.locator('.practice-card').count());
     assert(await s.locator('.practice-card canvas').count() === 17, 'every card has a picture');
-    assert(await s.locator('.light-row .chip').count() === 5, 'five lights');
+    assert(await s.locator('[aria-label="Light from"] .chip').count() === 6, 'five lights and any angle');
+    assert(await s.locator('[aria-label="Style"] .chip').count() === 3, 'three styles');
+    assert(!(await s.getByText('null').count()), 'no stray text');
     assert(await s.locator('.light-row .chip.on', { hasText: 'Top-left' }).count() === 1, 'top-left by default');
     await shot('practice-library');
-    await s.locator('.light-row .chip', { hasText: 'Top-right' }).click();
+    await s.locator('[aria-label="Light from"] .chip', { hasText: 'Top-right' }).click();
     assert(await sheetEl().locator('.light-row .chip.on', { hasText: 'Top-right' }).count() === 1, 'light picked');
-    await sheetEl().locator('.light-row .chip', { hasText: 'Top-left' }).click();
+    await sheetEl().locator('[aria-label="Light from"] .chip', { hasText: 'Top-left' }).click();
     await sheetEl().locator('.practice-card', { hasText: 'Sphere' }).click();
     await waitPractice('sphere');
   });
@@ -136,7 +139,8 @@ const SHOTS = process.env.SHOTS;
   await step('move the light: guide and sun redraw, one undo step, remembered', async () => {
     const g0 = await layerHash('Shading guide'), l0 = await layerHash('Light');
     await chip('Move the light').click();
-    await sheetEl().locator('.tile', { hasText: /→\s*Right/ }).click();
+    await sheetEl().locator('.chip', { hasText: /→\s*Right/ }).click();
+    await sheetEl().locator('.btn', { hasText: 'Use this light' }).click();
     await page.waitForTimeout(150);
     const g1 = await layerHash('Shading guide'), l1 = await layerHash('Light');
     assert(g1 !== g0 && l1 !== l0, 'redrawn');
@@ -169,7 +173,8 @@ const SHOTS = process.env.SHOTS;
     assert(await sheetEl().getByText('Nice shading').isVisible());
     await shot('practice-done');
     await sheetEl().locator('.tile', { hasText: 'Same shape, new light' }).click();
-    await sheetEl().locator('.tile', { hasText: 'Top-right' }).click();
+    await sheetEl().locator('.chip', { hasText: 'Top-right' }).click();
+    await sheetEl().locator('.btn', { hasText: 'Use this light' }).click();
     await page.waitForFunction(id => window.saEditor && saEditor.doc.id !== id && document.querySelector('.coach'), oldId);
     assert((await link()).tpl === 'sphere' && (await link()).light === 'tr', JSON.stringify(await link()));
     assert(await coach().locator('h3', { hasText: 'Flat colours' }).isVisible(), 'starts at step 1');
@@ -214,6 +219,99 @@ const SHOTS = process.env.SHOTS;
       }
     }
     assert(!(await page.locator('.ts-toast.error, .toast.error').count()), 'no error toasts');
+  });
+
+
+  await step('light dial: drag the sun to any angle; the guide follows and the angle is kept', async () => {
+    await closeSheets();
+    const g0 = await layerHash('Shading guide');
+    await E(() => saCoach.go(1));
+    await chip('Move the light').click();
+    const dial = sheetEl().locator('.light-dial');
+    const b = await dial.boundingBox();
+    const cx = b.x + 160, cy = b.y + 186, R = 146, at = deg => [cx + Math.cos(deg * Math.PI / 180) * R, cy + Math.sin(deg * Math.PI / 180) * R];
+    await page.mouse.move(...at(300)); await page.mouse.down(); await page.mouse.move(...at(250), { steps: 4 }); await page.mouse.move(...at(200), { steps: 4 }); await page.mouse.up();
+    assert(await dial.getAttribute('aria-valuenow') === '200', 'dial at 200: ' + await dial.getAttribute('aria-valuenow'));
+    assert(await sheetEl().getByText('Light from: left').isVisible(), 'words');
+    await dial.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    assert(await dial.getAttribute('aria-valuenow') === '210', 'arrow keys move 5°');
+    await page.mouse.move(cx - 40, cy + 15); await page.mouse.down(); await page.mouse.up();
+    assert(await dial.getAttribute('aria-valuenow') === '180', 'below the middle snaps to the nearest end');
+    await dial.focus(); for (let k = 0; k < 9; k++) await page.keyboard.press('ArrowRight');
+    if (SHOTS) await shot('practice-dial');
+    await sheetEl().locator('.btn', { hasText: 'Use this light' }).click();
+    await page.waitForTimeout(150);
+    assert((await link()).light === 'a225', 'custom angle kept: ' + JSON.stringify(await link()));
+    assert(await layerHash('Shading guide') !== g0, 'guide redrawn');
+    const marks = await E(async () => { const m = await import('./js/practice.js'); const out = []; for (const d of [180, 195, 240, 300, 345, 360]) { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.scale(.25, .25); m.drawGuide(g, m.templateById('cube'), 'a' + d, { k: .25 }); const px = g.getImageData(0, 0, 400, 300).data; let n = 0; for (let i = 3; i < px.length; i += 4) n += px[i] > 0; out.push(n); } return out; });
+    assert(marks.every(n => n > 3000), 'any angle draws a guide ' + marks);
+    const ids = await E(async () => { const m = await import('./js/practice.js'); return [m.idForDeg(270), m.idForDeg(222), m.lightById('a999').deg, m.lightById('a10').deg, m.degOf('tl')]; });
+    assert(ids[0] === 't' && ids[1] === 'a222' && ids[2] === 360 && ids[3] === 180 && ids[4] > 220 && ids[4] < 228, JSON.stringify(ids));
+  });
+
+  await step('pixel outlines: every template at 16 and 32 is sealed, so a 4-way bucket never leaks between parts', async () => {
+    const bad = await E(async () => {
+      const m = await import('./js/practice.js'), out = [];
+      for (const t of m.TEMPLATES) for (const n of [16, 32]) {
+        if ((t.minPx || 0) > n) continue;
+        for (const dir of ['tl', 'a300']) {
+          const px = m.pixelTemplate(t, dir, n), ink = p => px.sprite[p * 4 + 3] > 0;
+          const fill = start => { const seen = new Uint8Array(n * n), st = [start]; seen[start] = 1; while (st.length) { const p = st.pop(), x = p % n, y = (p / n) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= n || Y >= n) continue; const q = Y * n + X; if (!seen[q] && !ink(q)) { seen[q] = 1; st.push(q); } } } return seen; };
+          let inkCount = 0; for (let p = 0; p < n * n; p++) inkCount += ink(p);
+          if (inkCount < n) out.push(`${t.id}/${n}: only ${inkCount} outline pixels`);
+          const outside = fill(px.sprite[3] ? n * n - 1 : 0);
+          for (let p = 0; p < n * n; p++) if (outside[p] && px.regions[p]) { out.push(`${t.id}/${n}/${dir}: paper reaches part ${px.regions[p]}`); break; }
+          const done = new Uint8Array(n * n);
+          for (let p = 0; p < n * n; p++) {
+            if (ink(p) || !px.regions[p] || done[p]) continue;
+            const f = fill(p); let leak = false;
+            for (let q = 0; q < n * n; q++) if (f[q]) { done[q] = 1; if (px.regions[q] !== px.regions[p]) leak = true; }
+            if (leak) { out.push(`${t.id}/${n}/${dir}: part ${px.regions[p]} leaks`); break; }
+          }
+          let guide = 0; for (let p = 0; p < n * n; p++) guide += px.guide[p * 4 + 3] > 0;
+          if (guide < n * 2) out.push(`${t.id}/${n}: thin guide ${guide}`);
+        }
+      }
+      return out;
+    });
+    assert(!bad.length, bad.join('\n'));
+  });
+
+  await step('pixel style: library shows pixel cards (no sword or crystal at 16), and a sheet with preview and save', async () => {
+    await closeSheets();
+    await E(() => saEditor.save());
+    await page.goto(base + '/studio-art/'); await page.waitForSelector('.home-head');
+    await page.locator('.home-tiles .tile', { hasText: 'Practice' }).click();
+    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '16' }).click();
+    assert(await sheetEl().locator('.practice-card').count() === 15, '15 at 16 × 16');
+    assert(await sheetEl().getByText('only come in 32 × 32').isVisible(), 'says why');
+    await sheetEl().locator('[aria-label="Style"] .chip', { hasText: '32' }).click();
+    assert(await sheetEl().locator('.practice-grid.pixel .practice-card').count() === 17, '17 at 32 × 32');
+    assert(await E(() => KDL.store('studio-art').get('practiceStyle')) === 'px32', 'style remembered');
+    await shot('practice-pixel-library');
+    await sheetEl().locator('.practice-card', { hasText: 'Apple' }).click();
+    assert(await sheetEl().getByText('Apple · 32 × 32').isVisible(), 'pixel sheet');
+    await shot('practice-pixel-sheet');
+    const [dl] = await Promise.all([page.waitForEvent('download'), sheetEl().locator('.btn', { hasText: 'Save .aseprite' }).click()]);
+    const file = await dl.path(), bytes = fs.readFileSync(file);
+    assert(bytes.readUInt16LE(4) === 0xa5e0 && bytes.readUInt16LE(8) === 32 && bytes.readUInt16LE(10) === 32, 'a 32 × 32 .aseprite');
+    assert(/\.aseprite$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+  });
+
+  await step('Open in Pixel Art: Pixel Art asks, then opens a 32 × 32 sprite with the outline, a spare and the hidden guide', async () => {
+    await Promise.all([page.waitForURL(/pixel-art/), sheetEl().locator('.btn', { hasText: 'Open in Pixel Art' }).click()]);
+    await page.getByText('Open the picture?').waitFor({ timeout: 10000 });
+    assert(await page.getByText(/Studio Art sent "Practice Apple 32px" \(32 × 32/).isVisible(), 'asks');
+    await page.getByRole('button', { name: 'Open it' }).click();
+    await page.waitForFunction(() => new Promise(res => { const q = indexedDB.open('kralnu-pixel-labs'); q.onsuccess = () => { const r = q.result.transaction('projects').objectStore('projects').getAll(); r.onsuccess = () => { q.result.close(); res(r.result.length >= 1); }; }; q.onerror = () => res(false); }), null, { timeout: 8000 });
+    const sp = await E(() => new Promise(res => { const q = indexedDB.open('kralnu-pixel-labs'); q.onsuccess = () => { const r = q.result.transaction('projects').objectStore('projects').getAll(); r.onsuccess = () => { q.result.close(); const p = r.result[r.result.length - 1]; res({ w: p.width, h: p.height, layers: p.sprite.layers.map(l => [l.name, l.visible]), pal: p.sprite.palette.length }); }; }; }));
+    assert(sp.w === 32 && sp.h === 32, JSON.stringify(sp));
+    assert(JSON.stringify(sp.layers.map(l => l[0]).sort()) === JSON.stringify(['Shading guide', 'Spare outline', 'Sprite']), JSON.stringify(sp.layers));
+    assert(sp.layers.find(l => l[0] === 'Sprite')[1] !== false && sp.layers.find(l => l[0] === 'Shading guide')[1] === false, 'guide hidden, sprite shown');
+    assert(sp.pal >= 10, 'palette has the apple, stem and leaf colours: ' + sp.pal);
+    await page.waitForTimeout(400);
+    await shot('practice-pixel-in-pixel-art');
+    await page.goto(base + '/studio-art/'); await page.waitForSelector('.home-head');
   });
 
   await step('Art School still opens its lessons with their own coach', async () => {

@@ -208,3 +208,7 @@
 .practice-card .pc-name{font-weight:600;font-size:.9rem;padding:0 4px 2px}
 .light-grid{grid-template-columns:repeat(3,1fr)!important}
 @media(max-width:480px){.practice-grid{grid-template-columns:repeat(2,1fr)}}
+.practice-grid.pixel canvas{image-rendering:pixelated;aspect-ratio:1/1;object-fit:contain}
+.dial-wrap{display:flex;justify-content:center;margin:6px 0}
+.light-dial{touch-action:none;cursor:grab;border-radius:12px;background:#fff}
+.light-words{text-align:center;font-weight:700;margin:4px 0 8px}
