@@ -44,7 +44,7 @@ async function checkHandoff() {
   askingHandoff = true;
   try {
     const { sprite } = got;
-    const ok = await confirmDialog('Open the picture?', `${got.from} sent "${got.name}" (${sprite.width} × ${sprite.height}, ${sprite.palette.length} colours). Open it as a new sprite?`, 'Open it');
+    const ok = got.auto || await confirmDialog('Open the picture?', `${got.from} sent "${got.name}" (${sprite.width} × ${sprite.height}, ${sprite.palette.length} colours). Open it as a new sprite?`, 'Open it');
     if (!ok) { toast('Not opened'); return; }
     const now = Date.now();
     const meta: ProjectMeta = { id: newId(), name: got.name, width: sprite.width, height: sprite.height, frames: sprite.frames.length, createdAt: now, updatedAt: now, thumb: makeThumb(sprite, sprite.frames[0].id) };

@@ -13,6 +13,7 @@ import { canvasToBlob } from './export.js';
 import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
 import { medianCut, quantize, hardAlpha } from './formats.js';
 import { POSE_TEMPLATES, MATERIAL_TEMPLATES, EXTRA_CATS } from './practice-extra.js';
+import { SHEETS, SHEET_CAT, sheetThumb, pixelSheetPreview, openSheetPixel, startSheet, sheetLesson } from './practice-sheets.js';
 
 const W = 1600, H = 1200, TAU = Math.PI * 2;
 const INK = '#24252d';
@@ -338,8 +339,8 @@ function face(lx, rx, y, my, oh = false) {
   return [...eye(lx), ...eye(rx), mouth];
 }
 TEMPLATES.push(...MATERIAL_TEMPLATES, ...POSE_TEMPLATES);
-CATS.push(...EXTRA_CATS);
-export const templateById = id => TEMPLATES.find(t => t.id === id) || null;
+CATS.push(...EXTRA_CATS, SHEET_CAT);
+export const templateById = id => TEMPLATES.find(t => t.id === id) || SHEETS.find(t => t.id === id) || null;
 /** The light a template uses: material studies are painted for the top-left. */
 export const lightFor = (t, dir) => (t.fixedLight ? 'tl' : dir);
 const built = new Map();
@@ -610,7 +611,7 @@ const PX_INK = '#24252d', PX_CAST = '#6e6787';
 const ZONES = [Z.light, Z.half, Z.shadow, Z.core, Z.reflect, Z.high].map(hexRgb);
 
 /** Painting-space box the object (and its cast shadow for this light) fills. */
-function objectBox(t, dir) {
+export function objectBox(t, dir) {
   const k = 0.2, c = document.createElement('canvas'); c.width = W * k; c.height = H * k;
   const g = c.getContext('2d'); g.scale(k, k); drawGuide(g, t, dir, { k, key: false });
   for (const f of shapesOf(t).forms) g.fill(f.p, f.rule || 'nonzero');
@@ -635,7 +636,7 @@ export function pixelTemplate(t, dir, n = 32) {
 }
 function makePixelTemplate(t, dir, n) {
   const sh = shapesOf(t), ss = n <= 32 ? 8 : n <= 64 ? 4 : 3, N = n * ss;
-  const b = objectBox(t, dir), side = Math.max(b.x1 - b.x0, b.y1 - b.y0) * n / (n - 2);
+  const b = t.box || objectBox(t, dir), side = Math.max(b.x1 - b.x0, b.y1 - b.y0) * n / (n - (t.box ? 0 : 2));
   const ox = (b.x0 + b.x1) / 2 - side / 2, oy = (b.y0 + b.y1) / 2 - side / 2, k = N / side;
   const big = () => { const c = document.createElement('canvas'); c.width = N; c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(k, 0, 0, k, -ox * k, -oy * k); return { c, g }; };
   const cover = (draw, min = 0.5) => {
@@ -795,10 +796,13 @@ const useLayer = name => ed => { const l = ed.doc.layers.find(x => x.name === na
 const alphaOn = ed => { const l = ed.painter.layer(); if (l && !l.alphaLock) ed.toggleAlphaLock(); };
 const brush = (id, size, opacity) => ed => ed.setBrush(id, { size, opacity });
 const colour = c => ed => ed.setColor(c);
+/** For other practice modules' coaches. */
+export const coachHelpers = { toggleLayer, useLayer, brush, colour, alphaOn };
 
 /** The lesson-like object the coach card shows inside a practice painting. */
 export function practiceLesson(link, settings, pid) {
   const t = templateById(link.tpl); if (!t) return null;
+  if (t.kind === 'sheet') return sheetLesson(t, settings);
   if (t.kind === 'pose') return poseLesson(t, settings);
   if (t.example) return materialLesson(t, settings);
   const many = t.palette.length > 1;
@@ -925,6 +929,7 @@ export function openPractice({ settings, open }) {
       h('span', { class: 'light-lbl' }, '✏️ Style'),
       ...STYLES.map(x => h('button', { class: 'chip' + (x.id === style ? ' on' : ''), role: 'radio', 'aria-checked': String(x.id === style), title: x.hint, onclick: () => { style = x.id; settings.set('practiceStyle', style); render(); } }, x.label)));
     const start = t => {
+      if (t.kind === 'sheet') return st.n ? openSheetPixel(t, st.n) : (s.close(), startSheet(t, { settings, open }));
       if (st.n) return openPixelSheet(t, dir, st.n);
       s.close(); startPractice(t, dir, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); });
     };
@@ -932,14 +937,15 @@ export function openPractice({ settings, open }) {
       h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light and the style, then a shape.'),
       lightRow, styleRow,
       st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.${st.n >= 64 ? ' At this size faces and other details are drawn in too.' : ''}`) : null,
+      st.n === 128 ? h('p', { class: 'hint' }, 'Sprite sheets go up to 64 pixels per cell (Pixel Art sprites are at most 256 pixels across), so they\'re hidden at 128.') : null,
       st.n && TEMPLATES.some(t => (t.minPx || 0) > st.n) ? h('p', { class: 'hint' }, st.n < 32 ? 'Some shapes, the material studies and the full-size poses are too small to read at 16 × 16, so they start at 32 or 64. Front-facing chibi poses work even at 16.' : 'Full-size poses are too small to read at 32 × 32, so they start at 64 × 64. Chibi poses are made for small sprites.') : null,
       h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
       ...CATS.map(c => h('section', { class: 'unit' },
         h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
-        h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n)).map(t => {
+        h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...(c.id === 'sheets' ? SHEETS.filter(x => !st.n || (st.n <= 64 && (x.minPx || 0) <= st.n)) : TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n))).map(t => {
           const b = h('button', { class: 'practice-card', 'aria-label': `Practise: ${t.title}`, onclick: () => start(t) }, h('span', { class: 'pc-name' }, `${t.icon} ${t.title}`));
           const ph = h('span', { class: 'pc-ph', 'aria-hidden': 'true' }, t.icon); b.prepend(ph);
-          queue.push(() => { try { ph.replaceWith(st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); } });
+          queue.push(() => { try { ph.replaceWith(t.kind === 'sheet' ? (st.n ? pixelSheetPreview(t, st.n, 240) : sheetThumb(t)) : st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); } });
           return b;
         }))))].filter(Boolean));
     // Pictures are drawn one at a time after the screen is up (big pixel sizes take a moment each).

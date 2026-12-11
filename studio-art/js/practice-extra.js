@@ -5,7 +5,7 @@
 //   steps             – material studies: the coach's material-specific steps
 // Everything here is drawn in code (original art, no assets).
 
-const TAU = Math.PI * 2, INK = '#24252d', BLUE = '#2a62c9', ORANGE = '#f0a020', GREY = '#9aa3b5';
+const TAU = Math.PI * 2, INK = '#24252d', BLUE = '#2a62c9', FAR = '#8fb0e8', ORANGE = '#f0a020', GREY = '#9aa3b5';
 const P = fn => { const p = new Path2D(); fn(p); return p; };
 const ell = (cx, cy, rx, ry, rot = 0) => P(p => p.ellipse(cx, cy, rx, ry, rot, 0, TAU));
 const circ = (cx, cy, r) => ell(cx, cy, r, r);
@@ -49,6 +49,20 @@ const POSES = [
     arm: { n: [150, 172], f: [140, 165] }, leg: { n: [38, 2], f: [-32, -18] }, tip: 'The wind-up before a big swing: sword back over the head, wide stance, weight on the back leg.' },
   { id: 'wave', title: 'Waving', icon: '👋', view: 'front', torso: 180, head: 182,
     arm: { l: [-8, -4], r: [125, 168] }, leg: { l: [-4, -2], r: [6, 3] }, tip: 'A friendly pose for a character card. The raised arm pulls the shoulder up a little.' },
+  { id: 'stand-tq', title: 'Standing (¾)', icon: '🧍', view: 'tq', torso: 180, head: 181,
+    arm: { l: [-6, -2], r: [6, 4] }, leg: { l: [-4, -2], r: [6, 4] }, tip: 'Three-quarter view: the angle most character art uses. The near shoulder and hip look wider, the far ones squash in, and the face line sits off-centre towards where the figure is looking.' },
+  { id: 'walk-tq', title: 'Walking (¾)', icon: '🚶', view: 'tq', torso: 177, head: 179,
+    arm: { l: [20, 30], r: [-18, -8] }, leg: { l: [-18, -30], r: [22, 6] }, tip: 'A walk at three-quarters: the far leg steps forward towards the right, the near arm swings forward with it.' },
+  { id: 'kneel', title: 'Kneeling', icon: '🧎', view: 'side', torso: 178, head: 176,
+    arm: { n: [20, 70], f: [6, 12] }, leg: { n: [90, 2], f: [6, -88] }, tip: 'One knee down, one foot flat. The front thigh is level with the ground; the back shin lies flat along it.' },
+  { id: 'crouch', title: 'Crouching', icon: '🫣', view: 'side', torso: 150, head: 165,
+    arm: { n: [55, 85], f: [45, 75] }, leg: { n: [110, -12], f: [100, -22] }, tip: 'Deep bend at the knees and hips, back leaning forward to balance over the feet. Ready to spring or sneak.' },
+  { id: 'cast', title: 'Casting a spell', icon: '🪄', view: 'tq', torso: 178, head: 182, orb: true,
+    arm: { l: [72, 92], r: [128, 160] }, leg: { l: [-12, -4], r: [16, 8] }, tip: 'One hand thrust forward with the magic (the dashed circle), the other raised. A wide stance makes it look powerful.' },
+  { id: 'archer', title: 'Drawing a bow', icon: '🏹', view: 'side', torso: 179, head: 182, bow: true,
+    arm: { n: [90, 90], f: [-88, 92] }, leg: { n: [14, 0], f: [-14, -6] }, tip: 'Bow arm straight out, draw hand pulled back to the cheek with the elbow high behind. Feet apart, side-on to the target.' },
+  { id: 'lie', title: 'Lying down', icon: '🛌', view: 'side', torso: 90, head: 88,
+    arm: { n: [-84, -88], f: [-80, -86] }, leg: { n: [-88, -90], f: [-92, -94] }, tip: 'Flat on the ground: everything lines up along the floor. Useful for a knocked-out or sleeping sprite.' },
 ];
 
 const dir = deg => [Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180)];
@@ -58,86 +72,121 @@ const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
 function joints(pose, S) {
   const td = dir(pose.torso), right = [-td[1], td[0]];
   const hip = [0, 0], neck = add(hip, td, S.torso), head = add(neck, dir(pose.head), S.neck + S.head / 2);
-  const side = pose.view === 'side', base = add(hip, td, S.torso * 0.92);
+  const side = pose.view === 'side', tq = pose.view === 'tq', base = add(hip, td, S.torso * 0.92);
   const limbs = {};
-  const keys = side ? ['f', 'n'] : ['l', 'r'];
+  // 3/4 view (turned towards the right of the page): the near side (page left) is wider, the far side squashed.
+  const keys = side ? ['f', 'n'] : tq ? ['r', 'l'] : ['l', 'r'];
   for (const k of keys) {
-    const sgn = k === 'l' ? -1 : k === 'r' ? 1 : 0;
-    const sh = add(base, right, sgn * S.sw * (side ? 0 : 1)), hp = add(hip, right, sgn * S.hip * (side ? 0 : 1));
+    const sgn = k === 'l' ? -1 : k === 'r' ? 1 : 0, w = side ? 0 : tq ? (k === 'l' ? 0.8 : 0.42) : 1;
+    const sh = add(base, right, sgn * S.sw * w), hp = add(hip, right, sgn * S.hip * w);
     const [ua, fa] = pose.arm[k], [th, shin] = pose.leg[k];
     const el = add(sh, dir(ua), S.ua), wr = add(el, dir(fa), S.fa), hand = add(wr, dir(fa), S.hand * 0.45);
     const kn = add(hp, dir(th), S.th), an = add(kn, dir(shin), S.sh);
-    const foot = side ? add(an, [S.foot * 0.38, S.foot * 0.12]) : add(an, [sgn * S.foot * 0.1, S.foot * 0.14]);
+    const foot = side ? add(an, [S.foot * 0.38, S.foot * 0.12]) : tq ? add(an, [S.foot * 0.24, S.foot * 0.14]) : add(an, [sgn * S.foot * 0.1, S.foot * 0.14]);
     limbs[k] = { sh, el, wr, hand, hp, kn, an, foot };
   }
-  return { td, right, hip, neck, head, base, limbs, keys };
+  return { td, right, hip, neck, head, base, limbs, keys, far: side ? 'f' : tq ? 'r' : null };
+}
+
+/**
+ * Draw a mannequin for a pose with a given placement: k = pixels per head, (ox, oy) = where the hip goes,
+ * face = 1 (facing right) or -1 (mirrored, facing left). Returns { lines, forms, feet, J }.
+ * opts.guides: also draw the line of action (pose pages) — sprite frames leave it out.
+ */
+export function mannequin(pose, S, k, ox, oy, face = 1, { guides = true, ground = null, chibi = false } = {}) {
+  const J = joints(pose, S);
+  const m = ([x, y]) => [ox + face * x * k, oy + y * k], r = v => v * k;
+  const parts = [];
+  let far = false;   // far-side limbs are drawn lighter and thinner so they don't tangle with the near ones
+  const tube = (a, b, w, name) => parts.push({ p: seg(m(a), m(b), r(w)), c: m([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), r: r(w), name, axis: 'x', far });
+  const blob = (c, rx, ry, rot, name) => parts.push({ p: ell(...m(c), r(rx), r(ry), face * rot), c: m(c), r: r(Math.max(rx, ry)), name, far });
+  const side = pose.view === 'side', tq = pose.view === 'tq';
+  const wide = i => (side ? S.chest[2] : tq ? (S.chest[0] + S.chest[2]) / 2 : S.chest[i]);
+  const limb = key => {
+    const L = J.limbs[key]; far = key === J.far;
+    tube(L.hp, L.kn, S.w.th, 'thigh'); tube(L.kn, L.an, S.w.sh, 'shin');
+    blob(L.foot, side ? S.foot * 0.5 : S.foot * 0.28, S.foot * 0.2, 0, 'foot');
+  };
+  const arm = key => { const L = J.limbs[key]; far = key === J.far; tube(L.sh, L.el, S.w.ua, 'upper arm'); tube(L.el, L.wr, S.w.fa, 'forearm'); blob(L.hand, S.hand * 0.32, S.hand * 0.42, Math.atan2(L.hand[1] - L.wr[1], L.hand[0] - L.wr[0]) - Math.PI / 2, 'hand'); };
+  const ang = Math.atan2(J.td[1], J.td[0]) + Math.PI / 2;
+  const body = () => {
+    far = false;
+    blob(add(J.hip, J.td, 0.22), side ? S.pelvis[2] : tq ? (S.pelvis[0] + S.pelvis[2]) / 2 : S.pelvis[0], S.pelvis[1], ang, 'pelvis');
+    tube(add(J.hip, J.td, 0.3), add(J.hip, J.td, S.torso * 0.62), side ? S.chest[2] * 0.55 : wide(0) * 0.45, 'waist');
+    blob(add(J.hip, J.td, S.torso * 0.66), wide(0), S.chest[1], ang, 'chest');
+    tube(J.neck, add(J.neck, dir(pose.head), S.neck + 0.12), S.w.neck, 'neck');
+    blob(J.head, side ? S.hw * 1.08 : tq ? S.hw * 1.04 : S.hw, S.head / 2, ang, 'head');
+  };
+  if (side) { arm('f'); limb('f'); body(); limb('n'); arm('n'); }
+  else if (tq) { arm('r'); limb('r'); body(); limb('l'); arm('l'); }
+  else { limb('l'); limb('r'); body(); arm('l'); arm('r'); }
+  const W0 = Math.max(2.5, Math.min(6.5, k * 0.055));
+  const lines = parts.map(pt => ({ p: pt.p, w: pt.far ? W0 * 0.7 : W0, c: pt.far ? FAR : BLUE }));
+  const thin = Math.max(1.5, Math.min(3.5, k * 0.028));
+  const jr = r(S.w.fa * 0.55);
+  for (const key of J.keys) { const L = J.limbs[key]; for (const q of [L.sh, L.el, L.kn, L.hp]) lines.push({ p: circ(...m(q), jr), w: thin, c: key === J.far ? FAR : BLUE }); }
+  const [hx, hy] = m(J.head), hr = r(S.head / 2), hwp = r(S.hw) * face;
+  if (pose.view === 'front') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.quadraticCurveTo(hx + hwp * 0.1, hy, hx, hy + hr); q.moveTo(hx - hwp, hy + hr * 0.05); q.quadraticCurveTo(hx, hy + hr * 0.3, hx + hwp, hy + hr * 0.05); }), w: thin, c: BLUE });
+  else if (pose.view === 'back') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.lineTo(hx, hy + hr); const [a, b] = [m(J.neck), m(J.hip)]; q.moveTo(...a); q.lineTo(...b); }), w: thin, c: BLUE });
+  else if (tq) lines.push({ p: P(q => { q.moveTo(hx + hwp * 0.3, hy - hr); q.quadraticCurveTo(hx + hwp * 0.62, hy, hx + hwp * 0.36, hy + hr); q.moveTo(hx - hwp * 0.9, hy + hr * 0.02); q.quadraticCurveTo(hx, hy + hr * 0.3, hx + hwp * 0.98, hy + hr * 0.02); q.moveTo(hx - hwp * 0.5 + hwp * 0.12, hy + hr * 0.15); q.ellipse(hx - hwp * 0.5, hy + hr * 0.15, Math.abs(hwp) * 0.12, hr * 0.2, 0, 0, Math.PI * 2); }), w: thin, c: BLUE });
+  else lines.push({ p: P(q => { q.moveTo(hx - hwp * 0.2, hy + hr * 0.05); q.quadraticCurveTo(hx + hwp * 0.5, hy + hr * 0.25, hx + hwp * 1.08, hy + hr * 0.05); q.moveTo(hx + hwp * 0.25, hy - hr); q.quadraticCurveTo(hx + hwp * 0.6, hy, hx + hwp * 0.25, hy + hr); }), w: thin, c: BLUE });
+  if (guides) {
+    const support = J.keys.map(k2 => J.limbs[k2].an).sort((a, b) => b[1] - a[1])[0];
+    const [ax, ay] = m(J.head), [bx, by] = m(J.hip), [fx, fy] = m(support);
+    lines.push({ p: P(q => { q.moveTo(ax, ay - hr * 0.6); q.quadraticCurveTo(bx * 2 - (ax + fx) / 2, by * 2 - (ay + fy) / 2, fx, fy); }), w: 4, c: ORANGE, dash: [18, 14], guide: true });
+  }
+  if (pose.seat && ground != null) { const [sx, sy] = m(J.hip), top = sy + r(S.pelvis[1] * 0.9), x0 = face > 0 ? sx - r(1.1) : sx - r(0.5); lines.push({ p: P(q => q.rect(x0, top, r(1.6), ground - top)), w: 4, c: GREY, dash: [14, 12], guide: true }); }
+  if (pose.orb) {
+    const L = J.limbs[side ? 'n' : 'l'], [x, y] = m(add(L.hand, dir(pose.arm[side ? 'n' : 'l'][1]), S.head * 0.45));
+    lines.push({ p: circ(x, y, r(S.head * 0.32)), w: thin * 1.4, c: ORANGE, dash: [10, 8], guide: true });
+  }
+  if (pose.bow) {
+    const L = J.limbs.n, F = J.limbs.f, [hx2, hy2] = m(L.hand), len = r(chibi ? 1.1 : 2.1), bulge = face * r(chibi ? 0.35 : 0.6);
+    const top = [hx2 - bulge * 0.4, hy2 - len], bot = [hx2 - bulge * 0.4, hy2 + len];
+    lines.push({ p: P(q => { q.moveTo(...top); q.quadraticCurveTo(hx2 + bulge, hy2, ...bot); }), w: W0 * 0.9, c: BLUE });
+    lines.push({ p: P(q => { const [fx, fy] = m(F.hand); q.moveTo(...top); q.lineTo(fx, fy); q.lineTo(...bot); }), w: thin, c: BLUE });
+  }
+  if (pose.sword != null) {
+    const L = J.limbs.n, d0 = dir(pose.sword), d = [face * d0[0], d0[1]], pr = [d[1], -d[0]], h0 = m(L.hand), bl = r(chibi ? 1.6 : 3.2), bw = r(chibi ? 0.12 : 0.14);
+    const tipP = add(h0, d, bl), g0 = add(h0, d, r(0.25));
+    const blade = poly([add(g0, pr, bw), add(add(tipP, d, -bw * 2), pr, bw), tipP, add(add(tipP, d, -bw * 2), pr, -bw), add(g0, pr, -bw)]);
+    parts.push({ p: blade, kind: 'face', n: [0.3, -0.2, 0.9], name: 'sword' });
+    lines.push({ p: blade, w: Math.max(3, k * 0.045), c: BLUE }, { p: P(q => { const a = add(g0, pr, bw * 3), b = add(g0, pr, -bw * 3); q.moveTo(...a); q.lineTo(...b); }), w: Math.max(3, k * 0.06), c: BLUE });
+  }
+  const forms = parts.map(pt => pt.kind === 'face' ? pt : { p: pt.p, kind: 'round', c: pt.c, r: pt.r, s: pt.r * 0.45, hl: pt.name === 'head' ? 'spot' : 'none', rim: false, axis: pt.axis });
+  const feet = J.keys.map(k2 => m(J.limbs[k2].foot));
+  return { lines, forms, feet, J };
 }
 
 function poseTemplate(pose, kind) {
   const S = PROPS[kind];
   const chibi = kind === 'chibi';
   return {
-    id: (chibi ? 'chibi-' : 'pose-') + pose.id, cat: chibi ? 'chibi' : 'poses', kind: 'pose', title: pose.title, icon: pose.icon, minPx: chibi ? (pose.view === 'side' ? 32 : 16) : 64,
-    palette: [pal('Skin', '#f2c6a0', '#b97a5e', '#ffe6cf'), pal('Clothes', '#3f7fd9', '#1f3b7a', '#8fc0ff'), pal('Hair', '#5b3a29', '#2a1a12', '#8a5a3a')],
+    id: (chibi ? 'chibi-' : 'pose-') + pose.id, cat: chibi ? 'chibi' : 'poses', kind: 'pose', title: pose.title, icon: pose.icon, minPx: chibi ? (['front', 'back'].includes(pose.view) ? 16 : 32) : 64,
+    palette: MAN_PALETTE,
     tip: pose.tip + (chibi ? ' Chibi: a big head (about a third of the height), short limbs: perfect for game sprites.' : ' Normal proportions: about 7 heads tall.'),
     build() {
       const J = joints(pose, S);
-      // Fit the page: feet on the ground at y = 1000 (raised for a jump), centred.
+      // Fit the page: feet on the ground at y = 1010 (raised for a jump), centred.
       const pts = [J.head, J.neck, J.hip, ...J.keys.flatMap(k => Object.values(J.limbs[k]))];
       if (pose.sword) pts.push(add(J.limbs.n.hand, dir(pose.sword), chibi ? 1.85 : 3.45));
+      pts.push([J.head[0], J.head[1] + S.head / 2], [J.head[0] - S.hw, J.head[1]], [J.head[0] + S.hw, J.head[1]]);
+      if (pose.bow) pts.push(add(J.limbs.n.hand, [0.7, -(chibi ? 1.15 : 2.15)]), add(J.limbs.n.hand, [0.7, chibi ? 1.15 : 2.15]));
+      if (pose.orb) pts.push(add(J.limbs.l.hand, [S.head * 0.9, 0]));
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const pad = S.hw + 0.3, wU = Math.max(...xs) - Math.min(...xs) + pad * 2, top = Math.min(...ys) - S.head * 0.6, bottom = Math.max(...ys) + 0.15;
       const lift = pose.lift ? S.lift : 0, ground = 1010;
       let k = S.scale; if (wU * k > 1320) k = 1320 / wU; if ((bottom - top + lift) * k > 960) k = 960 / (bottom - top + lift);
       const cxU = (Math.max(...xs) + Math.min(...xs)) / 2, ox = 800 - cxU * k, oy = ground - (bottom + lift) * k;
-      const m = ([x, y]) => [ox + x * k, oy + y * k], r = v => v * k;
-      const parts = [];   // { p, c, r, name }
-      const tube = (a, b, w, name) => parts.push({ p: seg(m(a), m(b), r(w)), c: m([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), r: r(w), name, axis: 'x' });
-      const blob = (c, rx, ry, rot, name) => parts.push({ p: ell(...m(c), r(rx), r(ry), rot), c: m(c), r: r(Math.max(rx, ry)), name });
-      const side = pose.view === 'side', facing = 1;
-      const limb = key => {
-        const L = J.limbs[key];
-        tube(L.hp, L.kn, S.w.th, 'thigh'); tube(L.kn, L.an, S.w.sh, 'shin');
-        blob(L.foot, side ? S.foot * 0.5 : S.foot * 0.28, S.foot * 0.2, 0, 'foot');
-      };
-      const arm = key => { const L = J.limbs[key]; tube(L.sh, L.el, S.w.ua, 'upper arm'); tube(L.el, L.wr, S.w.fa, 'forearm'); blob(L.hand, S.hand * 0.32, S.hand * 0.42, Math.atan2(L.hand[1] - L.wr[1], L.hand[0] - L.wr[0]) - Math.PI / 2, 'hand'); };
-      const ang = Math.atan2(J.td[1], J.td[0]) + Math.PI / 2;
-      const body = () => {
-        blob(add(J.hip, J.td, 0.22), side ? S.pelvis[2] : S.pelvis[0], S.pelvis[1], ang, 'pelvis');
-        tube(add(J.hip, J.td, 0.3), add(J.hip, J.td, S.torso * 0.62), side ? S.chest[2] * 0.55 : S.chest[0] * 0.45, 'waist');
-        blob(add(J.hip, J.td, S.torso * 0.66), side ? S.chest[2] : S.chest[0], S.chest[1], ang, 'chest');
-        tube(J.neck, add(J.neck, dir(pose.head), S.neck + 0.12), S.w.neck, 'neck');
-        blob(J.head, side ? S.hw * 1.08 : S.hw, S.head / 2, ang, 'head');
-      };
-      if (side) { arm('f'); limb('f'); body(); limb('n'); arm('n'); }
-      else { limb('l'); limb('r'); body(); arm('l'); arm('r'); }
-      const lines = parts.map(pt => ({ p: pt.p, w: 6, c: BLUE }));
-      // Joints as little balls, face guide lines, the line of action, the ground, a seat and a sword.
-      const jr = r(S.w.fa * 0.55);
-      for (const key of J.keys) { const L = J.limbs[key]; for (const q of [L.sh, L.el, L.kn, L.hp]) lines.push({ p: circ(...m(q), jr), w: 3, c: BLUE }); }
-      const [hx, hy] = m(J.head), hr = r(S.head / 2), hwp = r(S.hw);
-      if (pose.view === 'front') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.quadraticCurveTo(hx + hwp * 0.1, hy, hx, hy + hr); q.moveTo(hx - hwp, hy + hr * 0.05); q.quadraticCurveTo(hx, hy + hr * 0.3, hx + hwp, hy + hr * 0.05); }), w: 3, c: BLUE });
-      else if (pose.view === 'back') lines.push({ p: P(q => { q.moveTo(hx, hy - hr); q.lineTo(hx, hy + hr); const [a, b] = [m(J.neck), m(J.hip)]; q.moveTo(...a); q.lineTo(...b); }), w: 3, c: BLUE });
-      else lines.push({ p: P(q => { q.moveTo(hx - hwp * 0.2, hy + hr * 0.05); q.quadraticCurveTo(hx + hwp * 0.5, hy + hr * 0.25, hx + hwp * 1.08, hy + hr * 0.05); q.moveTo(hx + hwp * 0.25, hy - hr); q.quadraticCurveTo(hx + hwp * 0.6, hy, hx + hwp * 0.25, hy + hr); }), w: 3, c: BLUE });
-      const support = J.keys.map(k2 => J.limbs[k2].an).sort((a, b) => b[1] - a[1])[0];
-      const [ax, ay] = m(J.head), [bx, by] = m(J.hip), [fx, fy] = m(support);
-      lines.push({ p: P(q => { q.moveTo(ax, ay - hr * 0.6); q.quadraticCurveTo(bx * 2 - (ax + fx) / 2, by * 2 - (ay + fy) / 2, fx, fy); }), w: 4, c: ORANGE, dash: [18, 14], guide: true });
-      lines.push({ p: P(q => { q.moveTo(350, ground); q.lineTo(1250, ground); }), w: 3, c: GREY, dash: [14, 12], guide: true });
-      if (pose.seat) { const [sx, sy] = m(J.hip), top = sy + r(S.pelvis[1] * 0.9); lines.push({ p: P(q => q.rect(sx - r(1.1), top, r(1.6), ground - top)), w: 4, c: GREY, dash: [14, 12], guide: true }); }
-      if (pose.sword) {
-        const L = J.limbs.n, d = dir(pose.sword), pr = [d[1], -d[0]], h0 = m(L.hand), bl = r(chibi ? 1.6 : 3.2), bw = r(chibi ? 0.12 : 0.14);
-        const tipP = add(h0, d, bl), g0 = add(h0, d, r(0.25));
-        const blade = poly([add(g0, pr, bw), add(add(tipP, d, -bw * 2), pr, bw), tipP, add(add(tipP, d, -bw * 2), pr, -bw), add(g0, pr, -bw)]);
-        parts.push({ p: blade, kind: 'face', n: [0.3, -0.2, 0.9], name: 'sword' });
-        lines.push({ p: blade, w: 5, c: BLUE }, { p: P(q => { const a = add(g0, pr, bw * 3), b = add(g0, pr, -bw * 3); q.moveTo(...a); q.lineTo(...b); }), w: 7, c: BLUE });
-      }
-      const forms = parts.map(pt => pt.kind === 'face' ? pt : { p: pt.p, kind: 'round', c: pt.c, r: pt.r, s: pt.r * 0.45, hl: pt.name === 'head' ? 'spot' : 'none', rim: false, axis: pt.axis });
-      const feet = J.keys.map(k2 => m(J.limbs[k2].foot));
-      const fx0 = Math.min(...feet.map(f => f[0])) - r(0.5), fx1 = Math.max(...feet.map(f => f[0])) + r(0.5);
-      return { lines, forms, cast: { pts: ellPts((fx0 + fx1) / 2, ground, (fx1 - fx0) / 2, r(0.22)), h: pose.lift ? 0 : (bottom - top) * k * 0.5, float: !!pose.lift } };
+      const man = mannequin(pose, S, k, ox, oy, 1, { ground, chibi });
+      man.lines.push({ p: P(q => { q.moveTo(350, ground); q.lineTo(1250, ground); }), w: 3, c: GREY, dash: [14, 12], guide: true });
+      const fx0 = Math.min(...man.feet.map(f => f[0])) - k * 0.5, fx1 = Math.max(...man.feet.map(f => f[0])) + k * 0.5;
+      return { lines: man.lines, forms: man.forms, cast: { pts: ellPts((fx0 + fx1) / 2, ground, (fx1 - fx0) / 2, k * 0.22), h: pose.lift ? 0 : (bottom - top) * k * 0.5, float: !!pose.lift } };
     },
   };
 }
+const MAN_PALETTE = [pal('Skin', '#f2c6a0', '#b97a5e', '#ffe6cf'), pal('Clothes', '#3f7fd9', '#1f3b7a', '#8fc0ff'), pal('Hair', '#5b3a29', '#2a1a12', '#8a5a3a')];
+export { PROPS, MAN_PALETTE, ellPts, P, poly, circ, ell };
 
 export const POSE_TEMPLATES = [...POSES.map(p => poseTemplate(p, 'normal')), ...POSES.map(p => poseTemplate(p, 'chibi'))];
 
