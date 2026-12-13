@@ -1,3 +1,5 @@
+> **Kralnu Dev Lab:** these steps were written for the old standalone app (`com.kralnugames.pixellabs`). For Pixel Art inside the **Dev Lab Android app**, make one more Android client in the same Google Cloud project with package name **`com.kralnugames.devlab`** and the SHA-1 of the Dev Lab's release key; the Web client ID you already have stays the same.
+
 # Google Drive setup (free, no billing account)
 
 This connects the app to your **Kralnu Games Google account**. You make a
@@ -22,7 +24,7 @@ through rclone visible to the app with the narrow `drive.file` permission
 > scan block them, but keep them out of the project folder anyway.
 
 **Before you start:** the signing key from
-[BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) steps 1–2 must exist, because the
+[BUILD_AND_INSTALL.md](archive/BUILD_AND_INSTALL.md) steps 1–2 must exist, because the
 Android client needs its fingerprint. Debug APKs (different key every build)
 **can't** sign in to Google.
 

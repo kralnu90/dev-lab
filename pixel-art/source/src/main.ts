@@ -57,7 +57,7 @@ async function checkHandoff() {
 }
 
 function splash(): Promise<void> {
-  const el = h('div', { class: 'splash', html: `${markSvg(96)}<h1>Kralnu Pixel Labs</h1><small>Kralnu Games · built with Claude</small>` });
+  const el = h('div', { class: 'splash', html: `${markSvg(96)}<h1>Pixel Art</h1><small>Kralnu Games · built with Claude</small>` });
   document.body.appendChild(el);
   return new Promise((res) => setTimeout(() => { el.classList.add('fade'); setTimeout(() => { el.remove(); res(); }, 250); }, 900));
 }

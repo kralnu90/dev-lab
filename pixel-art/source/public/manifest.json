@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Pixel Art – Kralnu Dev Lab",
-  "short_name": "Pixel Labs",
+  "short_name": "Pixel Art",
   "description": "Draw, animate and export pixel-art sprites. Reads and writes .aseprite. Works offline.",
   "start_url": "./",
   "scope": "./",

@@ -11,7 +11,7 @@ if [ -n "$bad_files" ]; then echo "❌ Secret-looking files are tracked:"; echo 
 
 # Token / key patterns: GitHub tokens, Google OAuth client secrets, private keys.
 patterns='(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|gho_[A-Za-z0-9]{30,}|GOCSPX-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ya29\.[A-Za-z0-9_-]{20,})'
-hits=$(echo "$files" | grep -v '^scripts/check-secrets.sh$' | xargs -d '\n' grep -nIE "$patterns" -- 2>/dev/null || true)
+hits=$(echo "$files" | grep -v 'scripts/check-secrets.sh$' | xargs -d '\n' grep -nIE "$patterns" -- 2>/dev/null || true)
 if [ -n "$hits" ]; then echo "❌ Secret-looking strings found:"; echo "$hits" | cut -c1-160; fail=1; fi
 
 [ $fail -eq 0 ] && echo "✅ No secrets found in tracked files."

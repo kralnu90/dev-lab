@@ -58,7 +58,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void, 
     tokenBanner,
     // Back to the Kralnu Dev Lab launcher (web, and the Dev Lab Android/Linux apps, where every tool shares one origin).
     h('a', { class: 'lab-back', href: '../', 'aria-label': 'Back to the Dev Lab' }, '← Dev Lab'),
-    h('header', { class: 'home-head', html: `${markSvg(56)}<div><h1>Kralnu Pixel Labs</h1><small>Pixel art studio · Kralnu Dev Lab</small></div>` }),
+    h('header', { class: 'home-head', html: `${markSvg(56)}<div><h1>Pixel Art</h1><small>Sprites &amp; animation · Kralnu Dev Lab</small></div>` }),
     syncLine(() => renderHome(root, open, updateVersion)),
     primary,
     h('div', { class: 'tile-row home-tiles' },

@@ -1,7 +1,18 @@
-# NOTES – handover
+# NOTES – Pixel Art handover
 
-_Last updated: 2026-11-29 · v0.7.0 · All six phases done and confirmed on real devices; colour wheel + mixing added_
+_In Kralnu Dev Lab since v0.6 (30 Nov 2026). Tidied up 13 Dec 2026 (lab v0.25): one name, the lab's version, built from source by CI. See the lab's NOTES.md for each session._
 
+## In the Dev Lab
+- Source here, build in `../` (GitHub Pages serves `dev-lab/pixel-art/`). The **Pixel Art workflow** (`.github/workflows/pixel-art.yml`) runs on any change to `pixel-art/source/**`: `npm ci` → `npm run build` (tsc, Vite with `KDL_LAB=1`, `sw-files.js`) → `npm test` (vitest, incl. `lab-build.test.ts`) → Studio Art e2e suites that use Pixel Art against the fresh build → commits the build to the branch. So never hand-edit `assets/`.
+- Before 13 Dec the built bundle carried four hand edits (no way to build in Claude's sessions): handoff `auto`, `isNative` guard removed from `checkHandoff`, the "← Dev Lab" home button, the daily card script tag. All four are in the source; the first CI build replaced the patched bundle.
+- Name: "Pixel Art" everywhere the user sees it (was "Kralnu Pixel Labs"). Kept on purpose: the IndexedDB name `kralnu-pixel-labs` and the `kdl:pixel-art:` settings prefix (renaming would lose saved sprites).
+- Version: `VERSION` = the lab's, injected as `__LAB_VERSION__` by `vite.config.ts` from `../../version.json`. `changelog.ts` keeps the pre-lab history (0.x) under the new 0.25.0 entry.
+- Android: the Dev Lab APK (`com.kralnugames.devlab`, `android-app/`) bundles the same Capacitor plugins (secure storage, social login, filesystem, share, network, browser, app). Google Drive sign-in there needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1 (the clients made on 28 Nov were for the old `com.kralnugames.pixellabs` app).
+- Removed: `capacitor.config.ts` and the `android:sync` script (the standalone Android project lives in pixel-editor), `version.json`. Archived: `docs/archive/` (old APK install guide, roadmap, overview, setup checklist). `@capacitor/android` and `@capacitor/cli` are still in package.json to keep the lockfile unchanged; they're unused here.
+
+---
+
+## From the standalone app (Kralnu Pixel Labs)
 ## Where things are
 - `src/core/` – pure logic, no DOM: colours, sprite model (layers/frames/cels
   already in the model), raster algorithms (line, rect, ellipse, flood fill,

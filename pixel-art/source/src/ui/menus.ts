@@ -90,7 +90,7 @@ export function openWhatsNew() {
 export function openCredits() {
   openPanel('Credits', (body) => {
     body.append(
-      h('div', { class: 'credits-head', html: `${markSvg(72, true)}<div><b>Kralnu Pixel Labs</b><small>v${VERSION}</small></div>` }),
+      h('div', { class: 'credits-head', html: `${markSvg(72, true)}<div><b>Pixel Art</b><small>Kralnu Dev Lab v${VERSION}</small></div>` }),
       h('p', {}, 'Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.'),
       h('p', {}, h('b', {}, 'Kralnu Games'), h('br'), 'kralnugames.com', h('br'), 'hello@kralnugames.com'),
       h('h3', {}, 'Palettes'),
@@ -115,7 +115,7 @@ export function openMorePanel(onUpdateFound: (v: string) => void) {
       tileBtn('help', 'How to use', () => openHowTo()),
       tileBtn('sparkle', "What's New", () => openWhatsNew()),
       tileBtn('star', 'Credits', () => openCredits()),
-      tileBtn('mail', 'Review', () => openExternal('mailto:hello@kralnugames.com?subject=' + encodeURIComponent(`Kralnu Pixel Labs v${VERSION} feedback`))),
+      tileBtn('mail', 'Review', () => openExternal('mailto:hello@kralnugames.com?subject=' + encodeURIComponent(`Pixel Art (Kralnu Dev Lab v${VERSION}) feedback`))),
       tileBtn('heart', 'Support', () => openSupport()),
       tileBtn('import', 'Get Latest Version', async () => {
         if (!isNative()) {
@@ -137,7 +137,7 @@ export function openMorePanel(onUpdateFound: (v: string) => void) {
 function openSupport() {
   openPanel('Support', (body) => {
     body.append(
-      h('p', {}, 'Enjoying Kralnu Pixel Labs? You can support Kralnu Games on Ko-fi.'),
+      h('p', {}, 'Enjoying Pixel Art? You can support Kralnu Games on Ko-fi.'),
       h('button', { class: 'btn btn-primary wide', onclick: () => openExternal('https://ko-fi.com/kralnu90') }, 'Open Ko-fi'),
     );
   });

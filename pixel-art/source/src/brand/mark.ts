@@ -19,5 +19,5 @@ export function markPixels(): MarkPixel[] {
 export function markSvg(size = 64, withBg = false): string {
   const px = markPixels().map((p) => `<rect x="${p.x}" y="${p.y}" width="1" height="1" fill="${p.c}"/>`).join('');
   const bg = withBg ? `<rect width="16" height="16" rx="2" fill="${data.colors.bg}"/>` : '';
-  return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="Kralnu Pixel Labs">${bg}${px}</svg>`;
+  return `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="Pixel Art">${bg}${px}</svg>`;
 }

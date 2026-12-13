@@ -9,7 +9,6 @@
     "preview": "vite preview --host",
     "test": "vitest run",
     "icons": "node scripts/gen-icons.mjs",
-    "android:sync": "npx tsc --noEmit && vite build --outDir dist --emptyOutDir && npx cap sync android",
     "check-secrets": "bash scripts/check-secrets.sh"
   },
   "dependencies": {

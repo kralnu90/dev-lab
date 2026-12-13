@@ -1,5 +1,12 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 27 – 13 Dec 2026 (v0.25.1) – Pixel Art tidied up (built from source)
+Kris felt the Pixel Art import (session 6, from kralnu90/pixel-editor) "didn't come across tidy". Audit: the lab APK already bundles every Capacitor plugin Pixel Art uses and the code knows it's in the lab (`IN_DEV_LAB`); the mess was (1) the served bundle `pixel-art/assets/index-*.js` had been hand-patched four times because Claude's sessions can't `npm ci` (no network), so source and build could drift; (2) Pixel Art's 14 vitest files never ran anywhere; (3) leftovers from the standalone app (name "Kralnu Pixel Labs", its own version 0.7.1, `capacitor.config.ts` for `com.kralnugames.pixellabs`, `android:sync`, standalone APK docs, README pointing at pixel-editor releases); (4) nothing built it.
+**Done**
+- New workflow `.github/workflows/pixel-art.yml` ("Pixel Art (build from source)"): on changes to `pixel-art/source/**`, `version.json` or itself (and by hand): secret scan → `npm ci` → `npm run build` (tsc + Vite `KDL_LAB=1` + `sw-files.js`) → `npm test` → Studio Art e2e suites that use Pixel Art (phase3, daily, practice, mine, scenes) with Playwright against the fresh build → commits the build to the same branch as github-actions[bot] (`contents: write`, no secrets). **Releases: bump `version.json` on the work branch and let this workflow commit the build before merging**, because a bot push to main doesn't start the app release.
+- Source: "Pixel Art" everywhere the user sees it (splash, home header, credits, review subject, support line, page title, manifest short name, .aseprite size error, export metadata `app`). Kept: IndexedDB `kralnu-pixel-labs` and `kdl:pixel-art:` (renaming would lose sprites/settings). `VERSION` = the lab's (`__LAB_VERSION__` from `version.json` via `vite.config.ts`); changelog keeps the 0.x history under a 0.25.1 entry. Removed `capacitor.config.ts`, `source/version.json`, the `android:sync` script; archived the standalone docs in `docs/archive/` (image links fixed); README and NOTES rewritten for the lab; Drive setup doc says the lab app needs its own Android OAuth client (`com.kralnugames.devlab` + release SHA-1). `scripts/check-secrets.sh` now excludes itself from the lab root too (it flagged its own patterns). `@capacitor/android`/`@capacitor/cli` left in package.json so the lockfile (and `npm ci`) stays valid.
+- Versions 0.25.1 (lab.js, version.json, sw.js cache, android/linux package.json), lab What's New.
+
 ## Session 26 – 13 Dec 2026 (v0.25.0) – Practice library: perspective scenes
 First of the agreed list (then: own templates, materials at any light, hand-tidied 16 px, synced daily history, smooth daily coach page).
 **Done**
@@ -688,7 +695,7 @@ Stems, adaptive layers + blend preview, batch region export, variation generator
 3. Add the lab to the hub at kralnugames.com (WIP section).
 
 ## Release checklist
-1. Bump `VERSION` in `shared/lab.js` and `version.json` together
+1. Bump `VERSION` in `shared/lab.js` and `version.json` together (on the work branch: the Pixel Art workflow then rebuilds Pixel Art with the new version and commits it; merge after that)
 2. Add to What's New in `index.html`
 3. Bump `CACHE` in `sw.js`
 4. Hub news post + WIP card

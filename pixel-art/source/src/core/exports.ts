@@ -101,7 +101,7 @@ export function exportSheet(sp: Sprite, opts: { scale?: number; layout?: SheetLa
   const data: SheetJson = {
     frames,
     meta: {
-      app: 'Kralnu Pixel Labs',
+      app: 'Kralnu Dev Lab – Pixel Art',
       version: opts.appVersion ?? '',
       image: names.sheetPng,
       format: 'RGBA8888',

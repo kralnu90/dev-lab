@@ -1,4 +1,15 @@
+// Newest first. Entries from 0.25.0 on are Dev Lab versions; the ones below 1.0 are from before Pixel Art joined the
+// lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  {
+    version: '0.25.1',
+    date: '2026-12-13',
+    items: [
+      'Pixel Art now goes by one name and one version number with the rest of Kralnu Dev Lab.',
+      'It\'s built from its source code automatically and its own tests run every time it changes, so fixes are never patched in by hand.',
+      'Older entries below are from when it was its own app, Kralnu Pixel Labs.',
+    ],
+  },
   {
     version: '0.7.1',
     date: '2026-12-01',

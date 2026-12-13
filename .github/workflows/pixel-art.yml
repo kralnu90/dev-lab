@@ -1,0 +1,68 @@
+# Pixel Art is TypeScript in pixel-art/source/ and is served built, from pixel-art/ (GitHub Pages and the Dev Lab
+# apps serve the folder as it is). This workflow is the only thing that should ever write the built files:
+# whenever the source changes it type-checks, builds, runs Pixel Art's own tests and the Studio Art tests that use
+# Pixel Art against the fresh build, and commits the build to the same branch.
+# Nothing secret is used: the default GITHUB_TOKEN pushes the build commit.
+name: Pixel Art (build from source)
+
+on:
+  push:
+    paths:
+      - pixel-art/source/**
+      - version.json
+      - .github/workflows/pixel-art.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pixel-art-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pixel-art/source/package-lock.json
+
+      - name: Secret scan
+        working-directory: pixel-art/source
+        run: bash scripts/check-secrets.sh
+
+      - name: Install
+        working-directory: pixel-art/source
+        run: npm ci
+
+      - name: Type check and build into pixel-art/
+        working-directory: pixel-art/source
+        run: npm run build
+
+      - name: Unit tests (incl. the offline file list)
+        working-directory: pixel-art/source
+        run: npm test
+
+      - name: Studio Art tests that use Pixel Art, against this build
+        run: |
+          npm install --no-save --prefix /tmp/pw playwright@1
+          npx --prefix /tmp/pw playwright install --with-deps chromium
+          export NODE_PATH=/tmp/pw/node_modules
+          for t in e2e-phase3 e2e-daily e2e-practice e2e-mine e2e-scenes; do
+            echo "::group::$t"; node studio-art/tests/$t.cjs || { echo "::error::$t failed"; exit 1; }; echo "::endgroup::"
+          done
+
+      - name: Commit the build
+        run: |
+          git add -A pixel-art
+          if git diff --cached --quiet; then echo "The build is already up to date."; exit 0; fi
+          git status --short pixel-art | head -40
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Pixel Art: built from source (${GITHUB_SHA::7})"
+          git push

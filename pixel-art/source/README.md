@@ -1,37 +1,24 @@
-> **In the Kralnu Dev Lab:** this is the lab's 🎨 Pixel Art tool, imported from [kralnu90/pixel-editor](https://github.com/kralnu90/pixel-editor) v0.7.0. Run `npm run build` here to rebuild `../` (see the lab's README). The Android APK, `android/` folder and release workflow stay in the pixel-editor repo.
+# 🎨 Pixel Art – Kralnu Dev Lab
 
-<p align="center">
-  <img src="public/icons/icon-192.png" width="96" alt="Kralnu Pixel Labs logo">
-</p>
+The Dev Lab's pixel-art tool: draw, animate and export sprites, reads and writes `.aseprite`, works offline, and
+syncs with Google Drive and GitHub from the Android app. It started life as its own app, Kralnu Pixel Labs
+([kralnu90/pixel-editor](https://github.com/kralnu90/pixel-editor)), and now lives here.
 
-<h1 align="center">Kralnu Pixel Labs</h1>
+## Building
 
-<p align="center">
-  <b>A pocket pixel-art studio for Android phones and tablets.</b><br>
-  Draw, animate and ship sprites from the sofa, then open them straight in Aseprite on the laptop.
-</p>
+This folder (`pixel-art/source/`) is the source. The built app is in the folder above (`pixel-art/`), which GitHub
+Pages and the Dev Lab apps serve as it is.
 
-<p align="center">
-  <a href="https://github.com/kralnu90/pixel-editor/releases/latest"><b>⬇ Download the latest APK</b></a>
-  ·
-  <a href="docs/BUILD_AND_INSTALL.md">Install guide</a>
-  ·
-  <a href="#whats-inside">Features</a>
-  ·
-  <a href="docs/PROJECT_OVERVIEW.md">Project docs</a>
-</p>
+- **You don't build it by hand.** When anything in `pixel-art/source/` changes, the **Pixel Art** workflow
+  (`.github/workflows/pixel-art.yml`) installs the tools, type-checks, builds it into `pixel-art/`, runs the unit
+  tests and the lab tests that use Pixel Art against that build, and commits the fresh build to the same branch.
+  Never edit the files in `pixel-art/assets/`: they are replaced on every build.
+- Locally (with network): `npm ci`, then `npm run build` (type check + build + offline file list) and `npm test`.
+- Version: Pixel Art shows the Dev Lab's version (`dev-lab/version.json`); there's no separate one.
+- The Android app is the Dev Lab's (`android-app/`, package `com.kralnugames.devlab`); the Capacitor plugins Pixel
+  Art uses are installed there. The old standalone APK and its setup docs are in `docs/archive/`.
 
-<p align="center">
-  <img src="docs/images/editor.png" alt="The editor on a tablet, with a pixel heart on the canvas" width="760">
-</p>
-
-<p align="center">
-  <img src="docs/images/wheel.png" alt="The palette colour wheel" width="260">
-  &nbsp;
-  <img src="docs/images/mix.png" alt="Mixing two colours and making a ramp" width="260">
-</p>
-
----
+![The editor on a tablet, with a pixel heart on the canvas](docs/images/editor.png)
 
 ## What's inside
 
@@ -68,7 +55,7 @@
 
 ## Getting started
 
-1. Download the APK from the [latest release](https://github.com/kralnu90/pixel-editor/releases/latest) and install it. On Android, allow installing from your browser or file manager when it asks.
+1. Open 🎨 Pixel Art from the Kralnu Dev Lab: the website, or the Dev Lab app for Android or Linux from the [latest dev-lab release](https://github.com/kralnu90/dev-lab/releases/latest).
 2. Tap **New sprite**, pick a size, and start drawing.
 3. Optional: connect Google Drive and GitHub publishing in **Settings**. The guides are linked below.
 
@@ -78,18 +65,18 @@ The app tells you when a new version is out, and **More → Get Latest Version**
 
 | | |
 |---|---|
-| 📲 Install & build | [BUILD_AND_INSTALL.md](docs/BUILD_AND_INSTALL.md) |
+| 📲 Install & build | [BUILD_AND_INSTALL.md](docs/archive/BUILD_AND_INSTALL.md) (old standalone APK) |
 | ☁️ Google Drive (phone/tablet) | [GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md) |
 | 💻 Google Drive on Pop!_OS | [POPOS_DRIVE.md](docs/POPOS_DRIVE.md) |
 | 🚀 GitHub publishing | [GITHUB_TOKEN.md](docs/GITHUB_TOKEN.md) |
 | 📶 Bluetooth to the laptop | [BLUETOOTH_POPOS.md](docs/BLUETOOTH_POPOS.md) |
 | 🎮 Using sprites in web games | [GAME_ASSETS.md](docs/GAME_ASSETS.md) |
 | 🧪 Testing | [TESTING.md](docs/TESTING.md) |
-| 🗂 Project overview, roadmap & notes | [PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) · [ROADMAP.md](docs/ROADMAP.md) · [NOTES.md](NOTES.md) |
+| 🗂 Project overview, roadmap & notes | [PROJECT_OVERVIEW.md](docs/archive/PROJECT_OVERVIEW.md) · [ROADMAP.md](docs/archive/ROADMAP.md) · [NOTES.md](NOTES.md) |
 
 ## For developers
 
-Built with Vite, TypeScript and plain Canvas, wrapped for Android with Capacitor. GitHub Actions builds the signed APK.
+Built with Vite, TypeScript and plain Canvas. In the Dev Lab's Android app it uses Capacitor plugins (bundled by `android-app/`); the Dev Lab's release workflow builds the APK and the Linux app.
 
 ```bash
 npm ci
@@ -101,7 +88,7 @@ npm test
 
 - Sprites live on your device, and in your own Google Drive if you connect it.
 - The GitHub token is stored encrypted on the device, using the Android Keystore.
-- This repository is public and never contains secrets, keys or tokens. Every build runs a secret scan first.
+- This repository is public and never contains secrets, keys or tokens. Every Pixel Art build runs a secret scan first.
 - No ads, no tracking, and no paid services.
 
 ## Credits

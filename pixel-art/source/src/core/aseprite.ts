@@ -246,7 +246,7 @@ export function readAseprite(bytes: Uint8Array, name = 'Imported'): AseImportRes
   r.skip(84);
 
   if (![8, 16, 32].includes(depth)) throw new AseError(`Unsupported colour depth (${depth} bits).`);
-  if (W > MAX_SIZE || H > MAX_SIZE) throw new AseError(`This sprite is ${W}×${H}. Kralnu Pixel Labs supports up to ${MAX_SIZE}×${MAX_SIZE}.`);
+  if (W > MAX_SIZE || H > MAX_SIZE) throw new AseError(`This sprite is ${W}×${H}. Pixel Art supports up to ${MAX_SIZE}×${MAX_SIZE}.`);
   if (W < 1 || H < 1) throw new AseError('This sprite has no size.');
   if (W < MIN_SIZE || H < MIN_SIZE) warnings.add(`The canvas was enlarged to at least ${MIN_SIZE}×${MIN_SIZE}.`);
   const outW = Math.max(MIN_SIZE, W), outH = Math.max(MIN_SIZE, H);
