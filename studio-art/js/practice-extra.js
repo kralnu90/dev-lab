@@ -1,7 +1,7 @@
 // More Practice library presets: pose mannequins (normal and chibi proportions) and material studies.
 // They use the same template shape as practice.js (build() → { lines, forms, cast }) plus:
 //   kind: 'pose'      – a wooden-mannequin figure to draw a character over (no shading guide; Mannequin layer)
-//   example(g)        – material studies: a finished, painted example to peek at (light from the top-left)
+//   example(g, L)     – material studies: a finished, painted example to peek at, lit from L (any direction)
 //   steps             – material studies: the coach's material-specific steps
 // Everything here is drawn in code (original art, no assets).
 
@@ -197,7 +197,24 @@ const lin = (g, x0, y0, x1, y1, stops) => { const gr = g.createLinearGradient(x0
 function softShadow(g, path, blur = 14) { g.save(); if ('filter' in g) g.filter = `blur(${blur}px)`; g.fill(path); g.restore(); }
 function within(g, path, fn, rule = 'nonzero') { g.save(); g.clip(path, rule); fn(); g.restore(); }
 const sharpHighlight = (g, x, y, rx, ry, rot = -0.6) => { g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, TAU); g.fill(); };
-const SUN_NOTE = 'Light comes from the top-left in every material study.';
+// Material examples take the light L ({ x, y }: the direction towards the sun, y down; as practice.js lightById).
+const U = L => { const n = Math.hypot(L.x, L.y) || 1; return [L.x / n, L.y / n]; };
+const lightBelow = L => L.y > 0.05;
+/** A soft cast shadow: the footprint swept away from the light along the ground (foreshortened), blurred. None
+ *  when the light is below (there's no ground for it to fall on). pts: footprint polygon, or [cx, cy, rx, ry]. */
+function castSweep(g, foot, L, len, colour, blur = 12) {
+  if (lightBelow(L)) return;
+  const [ux, uy] = U(L), p = new Path2D();
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12, dx = -ux * len * t, dy = -uy * len * 0.25 * t;
+    if (foot.length === 4 && typeof foot[0] === 'number') { const [cx, cy, rx, ry] = foot; p.moveTo(cx + dx + rx, cy + dy); p.ellipse(cx + dx, cy + dy, rx, ry, 0, 0, TAU); }
+    else { foot.forEach(([x, y], k) => (k ? p.lineTo(x + dx, y + dy) : p.moveTo(x + dx, y + dy))); p.closePath(); }
+  }
+  g.fillStyle = colour; softShadow(g, p, blur);
+}
+/** Where the bright caustic lands inside a lens's cast shadow (null when there's no shadow). */
+const causticAt = (L, x, y, k) => (lightBelow(L) ? null : [x - U(L)[0] * k, y]);
+const TL = { x: -Math.SQRT1_2, y: -Math.SQRT1_2 };
 
 const SPHERE = { c: [800, 640], r: 300 };
 const sphereP = () => circ(SPHERE.c[0], SPHERE.c[1], SPHERE.r);
@@ -241,91 +258,97 @@ const crateFaces = () => {
 };
 
 export const MATERIAL_TEMPLATES = [
-  { id: 'mat-chrome', cat: 'materials', title: 'Shiny metal', icon: '🔩', fixedLight: true,
+  { id: 'mat-chrome', cat: 'materials', title: 'Shiny metal', icon: '🔩', 
     palette: [pal('Sky', '#9fd0ff', '#5a8ac0', '#ffffff'), pal('Ground', '#6a4a36', '#2a1c14', '#9a7a5a'), pal('Horizon', '#1a1a24', '#000000', '#3a3a4a')],
     tip: 'Shiny metal has almost no colour of its own: it is a bent mirror of the world. Sky on top, ground underneath, a dark line where they meet.',
     build() { const p = sphereP(); return { lines: [{ p }], forms: [{ p, kind: 'round', c: SPHERE.c, r: SPHERE.r, s: 150, hl: 'spot' }], cast: sphereCast }; },
-    example(g) {
-      const p = sphereP(), [cx, cy] = SPHERE.c, r = SPHERE.r;
-      g.fillStyle = 'rgba(30,25,40,.6)'; softShadow(g, ell(820, 950, 240, 42), 10);
+    example(g, L = TL) {
+      const p = sphereP(), [cx, cy] = SPHERE.c, r = SPHERE.r, [ux, uy] = U(L), a = Math.atan2(uy, ux);
+      castSweep(g, [800, 950, 230, 40], L, 70, 'rgba(30,25,40,.6)', 10);
       within(g, p, () => {
+        // The sky and the ground stay where they are whatever the light does: chrome mirrors the world.
         g.fillStyle = lin(g, 0, cy - r, 0, cy + 30, [[0, '#5a90d8'], [0.6, '#bfe2ff'], [1, '#ffffff']]); g.fillRect(cx - r, cy - r, r * 2, r + 30);
         g.fillStyle = lin(g, 0, cy + 30, 0, cy + r, [[0, '#2a1c14'], [0.55, '#6a4a36'], [1, '#b08a66']]); g.fillRect(cx - r, cy + 30, r * 2, r);
         g.fillStyle = '#14141c'; g.beginPath(); g.ellipse(cx, cy + 34, r * 1.02, 26, 0, 0, TAU); g.fill();
         g.fillStyle = glow(g, cx, cy, r * 0.7, r * 1.02, 'rgba(0,0,0,0)', 'rgba(255,255,255,.35)'); g.fillRect(cx - r, cy - r, r * 2, r * 2);
-        sharpHighlight(g, cx - r * 0.42, cy - r * 0.45, r * 0.16, r * 0.09);
-        g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(cx + r * 0.28, cy - r * 0.62, r * 0.12, r * 0.18);
+        // The highlights are the light itself, so they move with it.
+        sharpHighlight(g, cx + ux * r * 0.62, cy + uy * r * 0.62, r * 0.16, r * 0.09, a + Math.PI / 2);
+        const b = a + 1.7; g.fillStyle = 'rgba(255,255,255,.85)'; g.save(); g.translate(cx + Math.cos(b) * r * 0.66, cy + Math.sin(b) * r * 0.66); g.rotate(b + Math.PI / 2); g.fillRect(-r * 0.06, -r * 0.09, r * 0.12, r * 0.18); g.restore();
       });
     },
     steps: [
       { t: 'Sky on top', say: 'Fill the top half with a sky gradient: deeper blue at the very top, almost white just above the middle.', chips: 'Sky' },
       { t: 'Ground underneath', say: 'Fill the bottom half with the ground colour: darkest just under the middle, lighter towards the bottom edge.', chips: 'Ground' },
       { t: 'The horizon line', say: 'Paint a hard, dark band where sky and ground meet, curving with the ball. This one line is what makes it look like chrome.', chips: 'Horizon', brush: ['ink', 14] },
-      { t: 'Sharp highlights', say: 'Add a crisp white highlight on the top-left and a small reflected window. Keep their edges sharp: soft highlights look like plastic.', brush: ['ink', 10], white: true },
+      { t: 'Sharp highlights', say: 'Add a crisp white highlight on the {lit} side, where the light is, and a small reflected window. Keep their edges sharp: soft highlights look like plastic. The sky and ground stay put when the light moves: only the highlights follow it.', brush: ['ink', 10], white: true },
     ] },
-  { id: 'mat-pipe', cat: 'materials', title: 'Metal pipe', icon: '🪈', fixedLight: true,
+  { id: 'mat-pipe', cat: 'materials', title: 'Metal pipe', icon: '🪈', 
     palette: [pal('Steel', '#8e98a8', '#2e3440', '#f4f8ff')],
     tip: 'Metal cylinders (swords, pipes, armour) are long stripes: dark and light bands run the length of the form, with big jumps between them.',
     build() {
       const top = ell(800, 300, 210, 60), body = P(p => { p.moveTo(590, 300); p.lineTo(590, 900); p.ellipse(800, 900, 210, 60, 0, Math.PI, 0, true); p.lineTo(1010, 300); p.ellipse(800, 300, 210, 60, 0, 0, Math.PI, false); p.closePath(); });
       return { lines: [{ p: body }, { p: top }], forms: [{ p: body, kind: 'round', axis: 'x', c: [800, 600], r: 210, s: 120, hl: 'stripe' }, { p: top, kind: 'face', n: [0, -1, 0.2] }], cast: { pts: ellPts(800, 900, 210, 60), h: 600 } };
     },
-    example(g) {
-      const sh = this.build(); const body = sh.forms[0].p, top = sh.forms[1].p;
-      g.fillStyle = 'rgba(30,25,40,.55)'; softShadow(g, ell(900, 915, 260, 55), 10);
-      within(g, body, () => { g.fillStyle = lin(g, 590, 0, 1010, 0, [[0, '#4a5262'], [0.12, '#c8d2e0'], [0.2, '#ffffff'], [0.28, '#aab4c4'], [0.5, '#5a6474'], [0.68, '#1e232c'], [0.84, '#3a4250'], [1, '#7a8494']]); g.fillRect(580, 230, 440, 760); });
-      within(g, top, () => { g.fillStyle = lin(g, 590, 240, 1010, 360, [[0, '#f4f8ff'], [0.6, '#aab4c4'], [1, '#6a7484']]); g.fillRect(580, 230, 440, 140); });
+    example(g, L = TL) {
+      const sh = this.build(); const body = sh.forms[0].p, top = sh.forms[1].p, [ux, uy] = U(L);
+      castSweep(g, [800, 912, 215, 58], L, 190, 'rgba(30,25,40,.55)', 10);
+      // Bands run down the pipe; light from the right mirrors them. Straight above or below: the stripe sits in the middle.
+      const stops = [[0, '#4a5262'], [0.12, '#c8d2e0'], [0.2, '#ffffff'], [0.28, '#aab4c4'], [0.5, '#5a6474'], [0.68, '#1e232c'], [0.84, '#3a4250'], [1, '#7a8494']];
+      const shift = Math.abs(ux) < 0.25 ? 0.3 : 0, band = stops.map(([o, c]) => [Math.min(1, o + shift * (1 - o) * (o < 0.5 ? 1 : 0.6)), c]);
+      const body0 = ux > 0 ? lin(g, 1010, 0, 590, 0, band) : lin(g, 590, 0, 1010, 0, band);
+      within(g, body, () => { g.fillStyle = body0; g.fillRect(580, 230, 440, 760); });
+      within(g, top, () => { g.fillStyle = uy < 0.05 ? lin(g, ux > 0 ? 1010 : 590, 240, ux > 0 ? 590 : 1010, 360, [[0, '#f4f8ff'], [0.6, '#aab4c4'], [1, '#6a7484']]) : '#3a4250'; g.fillRect(580, 230, 440, 140); });
     },
     steps: [
-      { t: 'Dark core band', say: 'Paint a long dark band down the pipe a little right of the middle, the full height. Metal goes very dark.', chips: 'Steel', which: 'shadow' },
-      { t: 'Bright stripe', say: 'Paint a bright, narrow stripe on the left side, top to bottom, with the lightest colour. Leave a mid-grey gap between it and the edge.', chips: 'Steel', which: 'light', brush: ['ink', 16] },
-      { t: 'Mid tones and rim', say: 'Fill between the bands with mid grey, and add a slightly lighter strip at the far right edge (reflected light).', chips: 'Steel', which: 'base' },
-      { t: 'The top', say: 'The flat top faces the sky: make it the lightest part, fading darker to the back right.' },
+      { t: 'Dark core band', say: 'Paint a long dark band down the pipe a little to the {other} of the middle, the full height. Metal goes very dark.', chips: 'Steel', which: 'shadow' },
+      { t: 'Bright stripe', say: 'Paint a bright, narrow stripe on the {side} side, top to bottom, with the lightest colour. Leave a mid-grey gap between it and the edge.', chips: 'Steel', which: 'light', brush: ['ink', 16] },
+      { t: 'Mid tones and rim', say: 'Fill between the bands with mid grey, and add a slightly lighter strip at the far {other} edge (reflected light).', chips: 'Steel', which: 'base' },
+      { t: 'The top', say: 'The flat top faces up: with the light above, it\'s the lightest part, fading darker away from the light. With the light below, it\'s in shadow.' },
     ] },
-  { id: 'mat-glass', cat: 'materials', title: 'Glass marble', icon: '🔮', fixedLight: true,
+  { id: 'mat-glass', cat: 'materials', title: 'Glass marble', icon: '🔮', 
     palette: [pal('Glass', '#e6f2ff', '#5a7aa0', '#ffffff'), pal('Tint', '#7ab8e8', '#2a5a8a', '#c8ecff')],
     tip: 'Glass is mostly see-through: barely any colour, dark edges, a bright glow on the side away from the light (light focused through it) and a sharp highlight.',
     build() { const p = sphereP(); return { lines: [{ p }], forms: [{ p, kind: 'round', c: SPHERE.c, r: SPHERE.r, s: 150, hl: 'spot' }], cast: sphereCast }; },
-    example(g) {
-      const p = sphereP(), [cx, cy] = SPHERE.c, r = SPHERE.r;
-      g.fillStyle = 'rgba(30,25,60,.35)'; softShadow(g, ell(860, 950, 250, 44), 12);
-      g.fillStyle = 'rgba(200,236,255,.9)'; softShadow(g, ell(930, 945, 70, 16), 6);
+    example(g, L = TL) {
+      const p = sphereP(), [cx, cy] = SPHERE.c, r = SPHERE.r, [ux, uy] = U(L), a = Math.atan2(uy, ux);
+      castSweep(g, [800, 950, 240, 42], L, 110, 'rgba(30,25,60,.35)', 12);
+      const ca = causticAt(L, 800, 945, 160); if (ca) { g.fillStyle = 'rgba(200,236,255,.9)'; softShadow(g, ell(ca[0], ca[1], 70, 16), 6); }
       within(g, p, () => {
         g.fillStyle = 'rgba(122,184,232,.18)'; g.fillRect(cx - r, cy - r, r * 2, r * 2);
         g.fillStyle = glow(g, cx, cy, r * 0.62, r, 'rgba(42,90,138,0)', 'rgba(42,90,138,.75)'); g.fillRect(cx - r, cy - r, r * 2, r * 2);
-        g.fillStyle = glow(g, cx + r * 0.35, cy + r * 0.45, 10, r * 0.6, 'rgba(220,245,255,.95)', 'rgba(220,245,255,0)'); g.fillRect(cx - r, cy - r, r * 2, r * 2);
-        sharpHighlight(g, cx - r * 0.45, cy - r * 0.48, r * 0.17, r * 0.08);
-        g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(cx - r * 0.18, cy - r * 0.66, r * 0.05, r * 0.03, -0.6, 0, TAU); g.fill();
+        g.fillStyle = glow(g, cx - ux * r * 0.57, cy - uy * r * 0.57, 10, r * 0.6, 'rgba(220,245,255,.95)', 'rgba(220,245,255,0)'); g.fillRect(cx - r, cy - r, r * 2, r * 2);
+        sharpHighlight(g, cx + ux * r * 0.66, cy + uy * r * 0.66, r * 0.17, r * 0.08, a + Math.PI / 2);
+        const b = a + 0.55; g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(cx + Math.cos(b) * r * 0.68, cy + Math.sin(b) * r * 0.68, r * 0.05, r * 0.03, b + Math.PI / 2, 0, TAU); g.fill();
       });
     },
     steps: [
       { t: 'Barely there', say: 'Give the inside a very light tint: lower the opacity a lot. You should still see the paper through it.', chips: 'Tint', which: 'light', brush: ['airbrush', 260, 0.35] },
       { t: 'Dark edges', say: 'Glass reflects most at its edges, so they look darker. Airbrush the shadow colour round the rim, fading towards the middle.', chips: 'Glass', which: 'shadow', brush: ['airbrush', 120] },
-      { t: 'Glow on the far side', say: 'Light passing through the glass gathers on the side away from the light: paint a soft, bright glow inside the bottom-right.', chips: 'Glass', which: 'light', brush: ['glow', 140] },
-      { t: 'Highlight and caustic', say: 'Add a crisp white highlight top-left. Then on the Cast shadow layer, put a small bright spot inside the shadow: light focused through the marble (a caustic).', brush: ['ink', 10], white: true },
+      { t: 'Glow on the far side', say: 'Light passing through the glass gathers on the side away from the light: paint a soft, bright glow inside, on the {away} side.', chips: 'Glass', which: 'light', brush: ['glow', 140] },
+      { t: 'Highlight and caustic', say: 'Add a crisp white highlight on the {lit} side. Then on the Cast shadow layer, put a small bright spot inside the shadow: light focused through the marble (a caustic).', brush: ['ink', 10], white: true },
     ] },
-  { id: 'mat-gem', cat: 'materials', title: 'Cut gem', icon: '💎', fixedLight: true,
+  { id: 'mat-gem', cat: 'materials', title: 'Cut gem', icon: '💎', 
     palette: [pal('Gem', '#2fa86a', '#0c3a2a', '#b8ffd8')],
     tip: 'Each flat facet gets one flat value, no blending. Gems also flip: some faces turned away from the light catch a bright reflection from inside. That\'s the sparkle.',
     build() { const e = emeraldCut(); return { lines: [{ p: e.outline, w: 9 }, ...e.faces.map(f => ({ p: f.p, w: 5 }))], forms: e.faces.map(f => ({ p: f.p, kind: 'face', n: f.n })), cast: { pts: ellPts(800, 900, 300, 40), h: 120 } }; },
-    example(g) {
-      const e = emeraldCut(), L = [-0.6, -0.58, 0.55], ramp = ['#0c3a2a', '#14603f', '#1f8a55', '#2fa86a', '#5ccf8e', '#9cf0c0', '#e8fff2'];
-      g.fillStyle = 'rgba(20,40,30,.45)'; softShadow(g, ell(830, 905, 300, 42), 12);
+    example(g, Lt = TL) {
+      const [ux, uy] = U(Lt), e = emeraldCut(), L = [ux * 0.84, uy * 0.82, 0.55], ramp = ['#0c3a2a', '#14603f', '#1f8a55', '#2fa86a', '#5ccf8e', '#9cf0c0', '#e8fff2'];
+      castSweep(g, [800, 905, 300, 40], Lt, 60, 'rgba(20,40,30,.45)', 12);
       e.faces.forEach((f, i) => {
         const [nx, ny, nz] = f.n, n = Math.hypot(nx, ny, nz); let v = (L[0] * nx + L[1] * ny + L[2] * nz) / n;
         if (i % 5 === 3) v = 1 - v;  // internal reflections: some faces flip
         g.fillStyle = ramp[Math.max(0, Math.min(6, Math.round((v + 0.2) * 5)))]; g.fill(f.p);
       });
       const star = (x, y, s) => { g.fillStyle = '#ffffff'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? s * 0.18 : s; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.fill(); };
-      star(610, 420, 40); star(905, 540, 22);
+      star(800 + ux * 265, 600 + uy * 250, 40); star(800 - uy * 150, 600 + ux * 85, 22);
     },
     steps: [
-      { t: 'Flat facets', say: 'Fill each facet with ONE flat colour. Facets facing up-left are lighter, down-right darker. No blending at all.', chips: 'Gem', which: 'base', bucket: true },
-      { t: 'Darkest and lightest', say: 'Pick the darkest facets (bottom-right ring) and the lightest (top-left ring) and push them further. Gems need a big range.', chips: 'Gem', which: 'shadow' },
+      { t: 'Flat facets', say: 'Fill each facet with ONE flat colour. Facets facing the light ({lit}) are lighter, those facing {away} darker. No blending at all.', chips: 'Gem', which: 'base', bucket: true },
+      { t: 'Darkest and lightest', say: 'Pick the darkest facets (on the {away} side) and the lightest (on the {lit} side) and push them further. Gems need a big range.', chips: 'Gem', which: 'shadow' },
       { t: 'Flip a few', say: 'Make two or three facets that "should" be dark quite light instead: reflections bouncing inside the stone. This is the sparkle.', chips: 'Gem', which: 'light' },
       { t: 'Sparkles', say: 'Add a couple of small white star sparkles on the brightest corners. Less is more: two is plenty.', brush: ['stars', 40], white: true },
     ] },
-  { id: 'mat-wood', cat: 'materials', title: 'Wooden crate', icon: '📦', fixedLight: true,
+  { id: 'mat-wood', cat: 'materials', title: 'Wooden crate', icon: '📦', 
     palette: [pal('Wood', '#b8834a', '#5a3a1c', '#e8b878'), pal('Grain', '#7a5028', '#3a2410', '#a8743c')],
     tip: 'Shade the form first (each face one value), then add grain on top. Grain lines follow the planks and get darker on the shadow side too.',
     build() {
@@ -337,13 +360,17 @@ export const MATERIAL_TEMPLATES = [
       lines.push({ p: planks, w: 5 });
       return { lines, forms: [{ p: poly(f.top), kind: 'face', n: [0, -1, 0] }, { p: poly(f.left), kind: 'face', n: [-0.71, 0, 0.71] }, { p: poly(f.right), kind: 'face', n: [0.71, 0, 0.71] }], cast: { pts: [[540, 780], [800, 930], [1060, 780], [800, 630]], h: 330 } };
     },
-    example(g) {
-      const f = crateFaces(), cols = { top: '#d6a266', left: '#e8b878', right: '#7a5028' };
-      g.fillStyle = 'rgba(30,20,10,.5)'; softShadow(g, poly([[800, 930], [1060, 780], [1300, 850], [1000, 1000]]), 12);
+    example(g, L = TL) {
+      const f = crateFaces(), [ux, uy] = U(L), L3 = [ux * 0.8, uy * 0.8, 0.6];
+      const N = { top: [0, -1, 0], left: [-0.71, 0, 0.71], right: [0.71, 0, 0.71] }, ramp = ['#5a3a1c', '#7a5028', '#b8834a', '#d6a266', '#e8b878', '#f4cc90'];
+      const val = k => N[k][0] * L3[0] + N[k][1] * L3[1] + N[k][2] * L3[2];
+      const cols = {}; for (const k of ['top', 'left', 'right']) cols[k] = ramp[Math.max(0, Math.min(5, Math.round((val(k) + 0.25) * 4.2)))];
+      const darkest = ['top', 'left', 'right'].sort((a, b) => val(a) - val(b))[0];
+      castSweep(g, [[540, 780], [800, 930], [1060, 780], [800, 630]], L, 300, 'rgba(30,20,10,.5)', 12);
       for (const k of ['top', 'left', 'right']) {
         const p = poly(f[k]); g.fillStyle = cols[k]; g.fill(p);
         within(g, p, () => {
-          g.strokeStyle = k === 'right' ? 'rgba(40,20,8,.55)' : 'rgba(90,58,28,.45)'; g.lineWidth = 4;
+          g.strokeStyle = k === darkest ? 'rgba(40,20,8,.55)' : 'rgba(90,58,28,.45)'; g.lineWidth = 4;
           for (let i = 0; i < 18; i++) {
             g.beginPath();
             if (k === 'top') { const o = i * 22 - 160; g.moveTo(560 + o, 450 - o * 0.1); g.bezierCurveTo(660 + o, 380 + o * 0.3, 760 + o, 470 + o * 0.3, 1040 + o, 330 + o * 0.6); }
@@ -356,10 +383,10 @@ export const MATERIAL_TEMPLATES = [
     steps: [
       { t: 'Shade the box', say: 'Fill each face with one flat value of wood: lightest on the face turned to the light, darkest on the face turned away.', chips: 'Wood', which: 'base', bucket: true },
       { t: 'Grain', say: 'With a thin brush, draw wavy grain lines along each plank. Keep them going the same way on each face.', chips: 'Grain', which: 'base', brush: ['fineliner', 4] },
-      { t: 'Grain in shadow', say: 'On the dark face, make the grain darker too: details follow the shading.', chips: 'Grain', which: 'shadow' },
+      { t: 'Grain in shadow', say: 'On the darkest face (the one turned {away}), make the grain darker too: details follow the shading.', chips: 'Grain', which: 'shadow' },
       { t: 'Worn edges', say: 'Add a thin lighter line along the edges facing the light: wood wears and catches light there.', chips: 'Wood', which: 'light', brush: ['ink', 6] },
     ] },
-  { id: 'mat-cloth', cat: 'materials', title: 'Cloth banner', icon: '🚩', fixedLight: true,
+  { id: 'mat-cloth', cat: 'materials', title: 'Cloth banner', icon: '🚩', 
     palette: [pal('Cloth', '#c8323a', '#5a1020', '#ff8a7a'), pal('Rod', '#8a5a2a', '#3a2410', '#c08a4a')],
     tip: 'Cloth hangs in folds: each fold is a little cylinder. Light on the side of each fold facing the light, soft shadow in the valleys between them.',
     build() {
@@ -368,65 +395,68 @@ export const MATERIAL_TEMPLATES = [
       return { lines: [{ p: banner, out: rod }, { p: folds, w: 4, out: rod }, { p: rod }],
         forms: [{ p: banner, kind: 'round', c: [800, 640], r: 280, s: 60, hl: 'none', out: rod }, { p: rod, kind: 'round', axis: 'y', c: [800, 290], r: 20, s: 10, hl: 'hstripe', rim: false }], cast: null };
     },
-    example(g) {
-      const banner = bannerP();
+    example(g, L = TL) {
+      const banner = bannerP(), [ux, uy] = U(L), flip = ux > 0;
       within(g, banner, () => {
-        for (let x = 520; x < 1080; x += 2) { const t = Math.sin(((x - 520) / 140) * TAU - 0.9); const v = 0.5 + t * 0.5; g.fillStyle = `rgb(${Math.round(90 + v * 150)},${Math.round(16 + v * 50)},${Math.round(32 + v * 40)})`; g.fillRect(x, 290, 2, 800); }
-        g.fillStyle = lin(g, 0, 300, 0, 420, [[0, 'rgba(40,0,10,.55)'], [1, 'rgba(40,0,10,0)']]); g.fillRect(500, 290, 600, 140);
+        // Each fold is lit on the side facing the light: light from the right mirrors the pattern.
+        for (let x = 520; x < 1080; x += 2) { const xx = flip ? 1598 - x : x, t = Math.sin(((xx - 520) / 140) * TAU - 0.9); const v = 0.5 + t * 0.5 * (0.45 + 0.55 * Math.abs(ux)); g.fillStyle = `rgb(${Math.round(90 + v * 150)},${Math.round(16 + v * 50)},${Math.round(32 + v * 40)})`; g.fillRect(x, 290, 2, 800); }
+        if (uy < 0.05) { g.fillStyle = lin(g, 0, 300, 0, 420, [[0, 'rgba(40,0,10,.55)'], [1, 'rgba(40,0,10,0)']]); g.fillRect(500, 290, 600, 140); }
+        else { g.fillStyle = lin(g, 0, 1060, 0, 820, [[0, 'rgba(255,170,150,.35)'], [1, 'rgba(255,170,150,0)']]); g.fillRect(500, 800, 600, 300); }
       });
-      g.fillStyle = lin(g, 0, 270, 0, 310, [[0, '#c08a4a'], [0.4, '#8a5a2a'], [1, '#3a2410']]); g.fillRect(450, 270, 700, 40);
+      g.fillStyle = uy < 0.05 ? lin(g, 0, 270, 0, 310, [[0, '#c08a4a'], [0.4, '#8a5a2a'], [1, '#3a2410']]) : lin(g, 0, 270, 0, 310, [[0, '#3a2410'], [0.6, '#8a5a2a'], [1, '#c08a4a']]); g.fillRect(450, 270, 700, 40);
     },
     steps: [
       { t: 'Base colour', say: 'Fill the banner with its base colour and the rod with brown.', chips: 'Cloth', which: 'base', bucket: true },
-      { t: 'Fold shadows', say: 'Each fold line is a valley. Paint soft shadow just to the right of each one (away from the light), fading out.', chips: 'Cloth', which: 'shadow', brush: ['airbrush', 90] },
-      { t: 'Fold lights', say: 'Between the valleys the cloth bulges out: paint a soft light stripe down the left side of each bulge.', chips: 'Cloth', which: 'light', brush: ['airbrush', 70] },
-      { t: 'Under the rod', say: 'The rod throws a soft shadow across the very top of the cloth. Add it, then give the rod a light stripe on top.', chips: 'Cloth', which: 'shadow' },
+      { t: 'Fold shadows', say: 'Each fold line is a valley. Paint soft shadow just to the {other} of each one (away from the light), fading out.', chips: 'Cloth', which: 'shadow', brush: ['airbrush', 90] },
+      { t: 'Fold lights', say: 'Between the valleys the cloth bulges out: paint a soft light stripe down the {side} side of each bulge.', chips: 'Cloth', which: 'light', brush: ['airbrush', 70] },
+      { t: 'Rod and top edge', say: 'With the light above, the rod throws a soft shadow across the very top of the cloth and its top catches the light. With the light below, the bottom edges glow and the rod is lit underneath.', chips: 'Cloth', which: 'shadow' },
     ] },
-  { id: 'mat-water', cat: 'materials', title: 'Water drop', icon: '💧', fixedLight: true,
+  { id: 'mat-water', cat: 'materials', title: 'Water drop', icon: '💧', 
     palette: [pal('Water', '#3a9ae0', '#0a3a72', '#c8f0ff')],
     tip: 'Like glass, a drop is a lens: it is DARKER on the side facing the light and glows on the opposite side, with a tiny sharp highlight on top.',
     build() { const p = dropP(); return { lines: [{ p }], forms: [{ p, kind: 'round', c: [800, 680], r: 240, s: 130, hl: 'spot' }], cast: { pts: ellPts(800, 950, 210, 38), h: 600 } }; },
-    example(g) {
-      const p = dropP();
-      g.fillStyle = 'rgba(10,40,80,.35)'; softShadow(g, ell(850, 955, 230, 40), 12);
-      g.fillStyle = 'rgba(200,240,255,.95)'; softShadow(g, ell(900, 950, 60, 14), 6);
+    example(g, L = TL) {
+      const p = dropP(), [ux, uy] = U(L), a = Math.atan2(uy, ux) + Math.PI / 2;
+      castSweep(g, [800, 955, 220, 38], L, 120, 'rgba(10,40,80,.35)', 12);
+      const ca = causticAt(L, 800, 950, 140); if (ca) { g.fillStyle = 'rgba(200,240,255,.95)'; softShadow(g, ell(ca[0], ca[1], 60, 14), 6); }
       within(g, p, () => {
-        g.fillStyle = lin(g, 600, 400, 1020, 950, [[0, '#0a3a72'], [0.45, '#2a7ac0'], [0.8, '#7ad0f8'], [1, '#c8f0ff']]); g.fillRect(560, 270, 480, 690);
-        g.fillStyle = glow(g, 880, 820, 10, 170, 'rgba(220,250,255,.9)', 'rgba(220,250,255,0)'); g.fillRect(560, 270, 480, 690);
-        sharpHighlight(g, 700, 560, 40, 22, -0.9); sharpHighlight(g, 760, 470, 12, 7, -0.9);
+        // A lens: dark on the side facing the light, bright on the far side.
+        g.fillStyle = lin(g, 800 + ux * 300, 680 + uy * 300, 800 - ux * 300, 680 - uy * 300, [[0, '#0a3a72'], [0.45, '#2a7ac0'], [0.8, '#7ad0f8'], [1, '#c8f0ff']]); g.fillRect(560, 270, 480, 690);
+        g.fillStyle = glow(g, 800 - ux * 120, 700 - uy * 150, 10, 170, 'rgba(220,250,255,.9)', 'rgba(220,250,255,0)'); g.fillRect(560, 270, 480, 690);
+        sharpHighlight(g, 800 + ux * 141, 690 + uy * 165, 40, 22, a); sharpHighlight(g, 800 + ux * 90 - uy * 50, 690 + uy * 250 + ux * 40, 12, 7, a);
       });
     },
     steps: [
-      { t: 'Dark side to the light', say: 'Surprise: fill the top-left (facing the light) with the DARK blue. A drop is a lens, so it flips the light.', chips: 'Water', which: 'shadow', brush: ['airbrush', 200] },
-      { t: 'Glow opposite', say: 'Blend into lighter blue towards the bottom-right, and add a bright soft glow there.', chips: 'Water', which: 'light', brush: ['glow', 150] },
-      { t: 'Highlight', say: 'One small, sharp white highlight top-left, and a tiny one above it. Crisp edges.', brush: ['ink', 10], white: true },
+      { t: 'Dark side to the light', say: 'Surprise: fill the {lit} side (facing the light) with the DARK blue. A drop is a lens, so it flips the light.', chips: 'Water', which: 'shadow', brush: ['airbrush', 200] },
+      { t: 'Glow opposite', say: 'Blend into lighter blue towards the {away} side, and add a bright soft glow there.', chips: 'Water', which: 'light', brush: ['glow', 150] },
+      { t: 'Highlight', say: 'One small, sharp white highlight on the {lit} side, and a tiny one next to it. Crisp edges.', brush: ['ink', 10], white: true },
       { t: 'Shadow and caustic', say: 'On the Cast shadow layer, a soft blue-grey shadow, with a bright spot inside it where the drop focuses the light.' },
     ] },
-  { id: 'mat-fur', cat: 'materials', title: 'Fluffy fur', icon: '🧶', fixedLight: true,
+  { id: 'mat-fur', cat: 'materials', title: 'Fluffy fur', icon: '🧶', 
     palette: [pal('Fur', '#d98a3a', '#6a3414', '#ffd08a')],
     tip: 'Shade fur like a ball first (big light and shadow), then add strokes. Don\'t draw every hair: a few clumps at the edge and in the light are enough.',
     build() { const p = fluffy(); return { lines: [{ p, w: 6 }], forms: [{ p, kind: 'round', c: [800, 640], r: 300, s: 150, hl: 'none' }], cast: sphereCast }; },
-    example(g) {
-      const p = fluffy(), [cx, cy] = [800, 640];
-      g.fillStyle = 'rgba(30,20,10,.45)'; softShadow(g, ell(830, 955, 240, 40), 14);
+    example(g, L = TL) {
+      const p = fluffy(), [cx, cy] = [800, 640], [ux, uy] = U(L);
+      castSweep(g, [800, 955, 240, 40], L, 60, 'rgba(30,20,10,.45)', 14);
       within(g, p, () => {
-        g.fillStyle = glow(g, cx - 110, cy - 120, 30, 420, '#ffc070', '#5a2c10'); g.fillRect(cx - 330, cy - 330, 660, 660);
+        g.fillStyle = glow(g, cx + ux * 160, cy + uy * 165, 30, 420, '#ffc070', '#5a2c10'); g.fillRect(cx - 330, cy - 330, 660, 660);
         let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
         for (let i = 0; i < 900; i++) {
-          const a = rnd() * TAU, rr = Math.sqrt(rnd()) * 300, x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr, lit = (-(x - cx) - (y - cy)) / 300;
+          const a = rnd() * TAU, rr = Math.sqrt(rnd()) * 300, x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr, lit = ((x - cx) * ux + (y - cy) * uy) * 1.41 / 300;
           g.strokeStyle = lit > 0.2 ? 'rgba(255,220,150,.6)' : lit < -0.3 ? 'rgba(60,24,8,.55)' : 'rgba(200,120,50,.5)'; g.lineWidth = 3;
           const d = a + 0.4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(d) * 12, y + Math.sin(d) * 12, x + Math.cos(a) * 26, y + Math.sin(a) * 26); g.stroke();
         }
       });
     },
     steps: [
-      { t: 'Ball shading', say: 'Ignore the fur at first: shade it like a soft ball, light top-left, dark bottom-right, with big soft brushes.', chips: 'Fur', which: 'base', brush: ['airbrush', 220] },
+      { t: 'Ball shading', say: 'Ignore the fur at first: shade it like a soft ball, light on the {lit} side, dark on the {away} side, with big soft brushes.', chips: 'Fur', which: 'base', brush: ['airbrush', 220] },
       { t: 'Clumps in the light', say: 'With the Fur and hair brush and the light colour, flick a few clumps in the lit area, following the round form.', chips: 'Fur', which: 'light', brush: ['fur', 26] },
       { t: 'Clumps in the shadow', say: 'Same with the shadow colour in the dark area. Fewer strokes is better than more.', chips: 'Fur', which: 'shadow', brush: ['fur', 26] },
       { t: 'Fluffy edge', say: 'Break up the edge: a few strokes poking outwards past the outline (on the Colours layer) make it read as fluffy.' },
     ] },
 ];
-MATERIAL_TEMPLATES.forEach(t => { t.tip = t.tip + ' ' + SUN_NOTE; t.minPx = 32; });
+MATERIAL_TEMPLATES.forEach(t => { t.minPx = 32; });
 
 export const EXTRA_CATS = [
   { id: 'materials', title: 'Materials', icon: '✨', blurb: 'The same idea, different stuff: how metal, glass, gems, wood, cloth, water and fur each handle light. Each page has a finished example to peek at.' },

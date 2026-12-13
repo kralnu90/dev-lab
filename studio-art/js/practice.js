@@ -344,8 +344,8 @@ TEMPLATES.push(...MATERIAL_TEMPLATES, ...POSE_TEMPLATES);
 CATS.push(...EXTRA_CATS, SHEET_CAT, SCENE_CAT);
 CATS.unshift(MINE_CAT);
 export const templateById = id => (typeof id === 'string' && id.startsWith('mine-') ? mineById(id) : null) || TEMPLATES.find(t => t.id === id) || SHEETS.find(t => t.id === id) || SCENES.find(t => t.id === id) || null;
-/** The light a template uses: material studies are painted for the top-left. */
-export const lightFor = (t, dir) => (t.fixedLight ? 'tl' : dir);
+/** The light a template uses (every template follows the chosen light since v0.25). */
+export const lightFor = (t, dir) => (t.fixedLight ? 'tl' : dir);   // (no template is fixed any more since v0.25; kept for safety)
 const built = new Map();
 export function shapesOf(t) { if (!built.has(t.id)) built.set(t.id, t.build()); return built.get(t.id); }
 
@@ -500,7 +500,7 @@ export function thumbCanvas(t, dir, w = 240) {
   const g = c.getContext('2d');
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
   g.scale(k, k);
-  if (t.example) t.example(g); else if (t.kind !== 'pose') drawGuide(g, t, lightFor(t, dir), { k, key: false });
+  if (t.example) t.example(g, lightById(dir)); else if (t.kind !== 'pose') drawGuide(g, t, lightFor(t, dir), { k, key: false });
   drawLines(g, t, { title: false });
   return c;
 }
@@ -522,8 +522,8 @@ export async function buildPracticePainting(t, dir) {
   }
   if (t.example) {
     const cast = newLayer(LAYER.cast, { blend: 'multiply' }), colours = newLayer(LAYER.colours);
-    const ex = newLayer(LAYER.example, { locked: true, visible: false, data: await draw(g => t.example(g)) });
-    const lightL = newLayer(LAYER.light, { locked: true, data: await draw(g => drawLight(g, 'tl')) });
+    const ex = newLayer(LAYER.example, { locked: true, visible: false, data: await draw(g => t.example(g, lightById(dir))) });
+    const lightL = newLayer(LAYER.light, { locked: true, data: await draw(g => drawLight(g, dir)) });
     const lines = newLayer(LAYER.lines, { locked: true, data: await draw(g => drawLines(g, t)) });
     p.layers = [cast, colours, ex, lightL, lines]; p.active = colours.id;
     return p;
@@ -552,14 +552,16 @@ export async function startPractice(t, dir, { settings, open }) {
 /** Redraw the guide and the sun of an open practice painting for a new light (one undo step). */
 export function relight(ed, settings, t, dir) {
   const find = name => ed.doc.layers.find(l => l.name === name);
-  const gl = find(LAYER.guide), ll = find(LAYER.light);
+  // Material studies have the finished example (lit the new way) instead of a shading guide.
+  const gl = find(t.example ? LAYER.example : LAYER.guide), ll = find(LAYER.light);
   if (!gl || !ll) { toast('This painting\'s guide layers have been renamed or deleted', { type: 'warn' }); return false; }
-  const a = ed.painter.paintLayer(gl.id, g => { g.clearRect(0, 0, W, H); drawGuide(g, t, dir); });
+  const a = ed.painter.paintLayer(gl.id, g => { g.clearRect(0, 0, W, H); if (t.example) t.example(g, lightById(dir)); else drawGuide(g, t, dir); });
   const b = ed.painter.paintLayer(ll.id, g => { g.clearRect(0, 0, W, H); drawLight(g, dir); });
   ed.structural('Move the light', () => {}, { undo: () => { a.undo(); b.undo(); }, redo: () => { a.redo(); b.redo(); } });
   setLink(settings, ed.doc.id, { light: dir });
   settings.set('practiceLight', dir);
-  toast(`Light now comes from the ${lightById(dir).label.toLowerCase()}${gl.visible ? '' : '. Peek at the shading guide to see what changed'}`, { ms: 3000 });
+  toast(`Light now comes from the ${lightById(dir).label.toLowerCase()}${gl.visible ? '' : t.example ? '. Peek at the finished example to see what changed' : '. Peek at the shading guide to see what changed'}`, { ms: 3000 });
+  if (t.example && window.saCoach) window.saCoach.go(window.saCoach.step);   // the steps name the sides: say them again
   return true;
 }
 
@@ -698,7 +700,7 @@ function makePixelTemplate(t, dir, n) {
   const palette = [ink, ...t.palette.flatMap(c => [c.base, c.shadow, c.light].map(hexRgb)), hexRgb(PX_CAST), [255, 255, 255]];
   if (t.example) {
     // Material studies: the finished example, shrunk (box average) and simplified to 12 colours.
-    const { g: eg } = big(); t.example(eg);
+    const { g: eg } = big(); t.example(eg, lightById(dir));
     const d = eg.getImageData(0, 0, N, N).data, guide = new Uint8ClampedArray(n * n * 4);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       let r = 0, g2 = 0, b2 = 0, a = 0;
@@ -780,7 +782,7 @@ export function openPixelSheet(t, dir, n, { go = url => { location.href = url; }
   s.body.append(...[wrap, gBtn ? h('div', { class: 'btn-row left' }, gBtn) : null,
     h('p', { class: 'hint' }, t.kind === 'pose'
       ? 'In Pixel Art the mannequin is on its own faint layer at the bottom and the "Sprite" layer on top is empty: draw your character over the mannequin, then hide or delete the mannequin layer.'
-      : `${t.example ? 'Light from the top-left (material studies are painted that way). The finished example is on a hidden layer underneath.' : `Light from: ${lightById(dir).label.toLowerCase()}. The shading guide is on a hidden layer underneath: show it to check where the light, shadow and highlight pixels go.`} In Pixel Art the outline is on the "Sprite" layer, so the bucket fills each part without leaking (Pixel Art's bucket only looks at the layer you're on). "Spare outline" is a hidden copy in case you paint over a line.`),
+      : `${t.example ? `Light from: ${lightById(dir).label.toLowerCase()}. The finished example, lit the same way, is on a hidden layer underneath.` : `Light from: ${lightById(dir).label.toLowerCase()}. The shading guide is on a hidden layer underneath: show it to check where the light, shadow and highlight pixels go.`} In Pixel Art the outline is on the "Sprite" layer, so the bucket fills each part without leaking (Pixel Art's bucket only looks at the layer you're on). "Spare outline" is a hidden copy in case you paint over a line.`),
     send, file].filter(Boolean));
   draw();
   return s;
@@ -809,7 +811,7 @@ export function practiceLesson(link, settings, pid) {
   if (t.kind === 'scene') return sceneLesson(t, settings);
   if (t.kind === 'mine') return mineLesson(t, settings);
   if (t.kind === 'pose') return poseLesson(t, settings);
-  if (t.example) return materialLesson(t, settings);
+  if (t.example) return materialLesson(t, settings, pid, link);
   const many = t.palette.length > 1;
   const word = { base: 'colour', shadow: 'shadow', light: 'light' }, solo = { base: 'Base colour', shadow: 'Shadow colour', light: 'Light colour' };
   const chips = role => t.palette.map(p => [`🎨 ${many ? `${p.part} ${word[role]}` : solo[role]}`, colour(p[role])]);
@@ -883,25 +885,44 @@ function poseLesson(t, settings) {
     finish: otherFinish(t, settings, { title: 'Character drawn! 🎉', cheer: 'Nice one. Every character you draw over a mannequin trains your eye for proportions.', hint: 'Try the same pose again with a different character, or the matching chibi pose for a game sprite.' }) };
 }
 
-/** Coach for a material study: steps from the template, then compare with the example. */
-function materialLesson(t, settings) {
+/** Words for the sides of the page facing towards and away from a light. */
+export function sideWords(dir) {
+  const d = degOf(dir), L = lightById(dir);
+  return { lit: lightWords(d).toLowerCase(), away: lightWords(d + 180).toLowerCase(), side: L.x > 0.05 ? 'right' : 'left', other: L.x > 0.05 ? 'left' : 'right' };
+}
+const fillSides = (text, w) => String(text || '').replace(/\{(lit|away|side|other)\}/g, (_, k) => w[k]);
+
+/** Coach for a material study: steps from the template, then compare with the example. Step texts name the sides of
+ *  the current light ({lit}, {away}, {side}, {other}), worked out each time a step is shown. */
+function materialLesson(t, settings, pid, link) {
+  const cur = () => (links(settings)[pid] || {}).light || link.light || 'tl';
+  const w = () => sideWords(cur());
   const peekBtn = ['👀 Finished example on/off', toggleLayer(LAYER.example)];
+  const lightBtn = ['☀️ Move the light', ed => pickLight(t, cur(), d => relight(ed, settings, t, d))];
   const pick = (part, which = 'base') => { const p = t.palette.find(x => x.part === part) || t.palette[0]; return colour(p[which]); };
   const brushOf = b => b ? ed => ed.setBrush(b[0], { size: b[1], opacity: b[2] }) : null;
+  const sayIn = (step, text) => Object.defineProperty(step, 'say', { get: () => fillSides(text, w()), enumerable: true });
   const steps = [
-    { t: 'Look first', say: 'Peek at the finished example to see what you\'re aiming for, then hide it again. The ☀️ shows the light comes from the top-left.', tip: t.tip,
-      do: [peekBtn, ['📄 Colours layer', useLayer(LAYER.colours)]] },
-    ...t.steps.map(st => ({ t: st.t, say: st.say, do: [
+    sayIn({ t: 'Look first', tip: t.tip, do: [peekBtn, lightBtn, ['📄 Colours layer', useLayer(LAYER.colours)]] }, 'Peek at the finished example to see what you\'re aiming for, then hide it again. The ☀️ shows the light comes from the {lit}. Move it and the example is repainted for the new light.'),
+    ...t.steps.map(st => sayIn({ t: st.t, do: [
       ...(st.bucket ? [['🪣 Bucket', ed => ed.setShapeMode('bucket')]] : []),
       ...(st.brush ? [[`🖌️ ${st.brush[0] === 'ink' ? 'Ink pen' : st.brush[0][0].toUpperCase() + st.brush[0].slice(1)}`, brushOf(st.brush)]] : []),
       ...(st.chips ? [[`🎨 ${st.chips}${st.which && st.which !== 'base' ? ' ' + st.which : ''}`, pick(st.chips, st.which || 'base')]] : []),
       ...(st.white ? [['🎨 White', colour('#ffffff')]] : []),
-      ['◩ Alpha lock on', alphaOn]] })),
-    { t: 'Compare', say: 'Show the finished example and compare. Then the greyscale check: does your version have the same big jumps between light and dark?',
-      do: [peekBtn, ['⚫ Greyscale check', ed => ed.setChecks(!ed.checks.grey, false)], ['📄 Cast shadow layer', useLayer(LAYER.cast)]], done: true },
+      ['◩ Alpha lock on', alphaOn]] }, st.say)),
+    { t: 'Compare', say: 'Show the finished example and compare. Then the greyscale check: does your version have the same big jumps between light and dark? Next time, try the light from another side.',
+      do: [peekBtn, ['⚫ Greyscale check', ed => ed.setChecks(!ed.checks.grey, false)], ['📄 Cast shadow layer', useLayer(LAYER.cast)], lightBtn], done: true },
   ];
   return { id: 'practice', practice: true, title: t.title, label: `✨ Material · ${t.title}`, steps,
-    finish: otherFinish(t, settings, { title: 'Material done! ✨', cheer: `That's ${t.title.toLowerCase()} in the bag.`, hint: 'Try it again tomorrow without peeking at the example first: that\'s when it really sticks.' }) };
+    finish({ ed, open, collapse, onPractice }) {
+      const s = sheet({ title: 'Material done! ✨' });
+      s.body.append(h('p', { class: 'coach-cheer' }, `That's ${t.title.toLowerCase()} in the bag.`),
+        h('p', { class: 'hint' }, 'Try it again with the light from a different side, without peeking at the example first: that\'s when it really sticks.'),
+        h('div', { class: 'grid two' },
+          tileBtn('☀️', 'Same one, new light', () => pickLight(t, cur(), async d => { s.close(); await ed.save(); startPractice(t, d, { settings, open }); }, 'New light for a fresh page')),
+          tileBtn('🖍️', 'Practice library', async () => { s.close(); await ed.save(); onPractice && onPractice(); }),
+          tileBtn('🖌️', 'Keep going here', () => { s.close(); collapse(); })));
+    } };
 }
 
 /* ------------------------------------------------------------------ the library screen */

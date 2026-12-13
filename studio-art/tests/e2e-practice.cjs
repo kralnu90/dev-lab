@@ -267,15 +267,34 @@ let TOTAL = 61;
     assert(below.sun[1] > 1000 && below.castThere === 0, 'light from below: sun at the bottom, no ground shadow ' + JSON.stringify(below));
   });
 
-  await step('material study: example layer to peek at, light fixed top-left, its own coach steps', async () => {
+  await step('material study: example layer to peek at, lit from the chosen light (any angle), coach names the sides, move the light repaints it', async () => {
     await closeSheets();
     await E(async () => { const m = await import('./js/practice.js'); window.saCoach = null; await m.startPractice(m.templateById('mat-chrome'), 'a90', { settings: KDL.store('studio-art'), open: window.saOpen }); });
     await waitPractice('mat-chrome');
     const info = await E(() => ({ layers: saEditor.doc.layers.map(l => [l.name, l.locked, l.visible]), active: saEditor.doc.layers.find(l => l.id === saEditor.doc.active).name }));
     assert(JSON.stringify(info.layers.map(l => l[0])) === JSON.stringify(['Cast shadow', 'Colours', 'Example (peek)', 'Light', 'Line art']), JSON.stringify(info.layers));
     assert(info.layers[2][1] && !info.layers[2][2] && info.active === 'Colours', 'example locked and hidden');
-    assert((await link()).light === 'tl', 'material studies use the top-left light');
+    assert((await link()).light === 'a90', 'the chosen light (from below) is kept: ' + JSON.stringify(await link()));
     assert(await coach().getByText('Material · Shiny metal').isVisible() && await coach().locator('h3', { hasText: 'Look first' }).isVisible(), 'coach');
+    assert(await coach().getByText(/light comes from the below/).isVisible(), 'coach names the light');
+    // The example follows the light: from below there's no cast shadow on the ground under the ball, and the bright
+    // highlight sits in the lower half.
+    const exStats = () => E(() => { const l = saEditor.doc.layers.find(x => x.name === 'Example (peek)'); const g = saEditor.painter.canvasOf(l.id).getContext('2d'); const d = g.getImageData(0, 0, 1600, 1200).data; let shadow = 0; for (let y = 950; y < 1000; y += 2) for (let x = 600; x < 1100; x += 2) if (d[(y * 1600 + x) * 4 + 3] > 30) shadow++; const px = (x, y) => [...g.getImageData(x, y, 1, 1).data]; const white = p => p[0] > 245 && p[1] > 245 && p[2] > 245; return { shadow, below: white(px(800, 826)), tl: white(px(666, 512)) }; });
+    const below = await exStats();
+    assert(below.shadow === 0, 'no cast shadow with the light below: ' + JSON.stringify(below));
+    assert(below.below && !below.tl, 'the highlight sits underneath: ' + JSON.stringify(below));
+    const hash = () => E(() => { const l = saEditor.doc.layers.find(x => x.name === 'Example (peek)'); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 1200).data; let s = 0; for (let i = 0; i < d.length; i += 37) s = (s * 31 + d[i]) >>> 0; return s; });
+    const h0 = await hash();
+    await chip('Move the light').click();
+    await sheetEl().locator('.chip', { hasText: 'Top-left' }).click();
+    await sheetEl().locator('.btn', { hasText: 'Use this light' }).click();
+    const tl = await exStats();
+    assert(await hash() !== h0 && tl.shadow > 200 && tl.tl && !tl.below, 'repainted for the top-left: ' + JSON.stringify(tl));
+    assert((await link()).light === 'tl', 'new light saved');
+    assert(await coach().getByText(/light comes from the upper left/).isVisible(), 'coach text follows the light');
+    await E(() => document.querySelector('[aria-label=Undo]').click()); await page.waitForTimeout(150);
+    assert(await hash() === h0, 'one undo step puts it back');
+    await E(() => document.querySelector('[aria-label=Redo]').click()); await page.waitForTimeout(150);
     await chip('Finished example').click();
     assert(await E(() => saEditor.doc.layers.find(l => l.name === 'Example (peek)').visible), 'peek');
     await shot('practice-material');
