@@ -5,10 +5,14 @@
 //  - Submit: finds that sprite in Pixel Art, makes a big crisp image with the brief and palette under it, named for
 //    the day, to upload for the critique. One go per day, before midnight. Then log the score and the lesson.
 //  - History and streak. Everything is stored in settings.daily = { briefs: { day: brief }, done: { day: entry } }.
-import { h, toast, sheet, tileBtn, downloadBlob, confirmSheet } from '../../tileset-creator/js/ui.js';
+import { h, toast, sheet, tileBtn, downloadBlob, confirmSheet, pickFiles } from '../../tileset-creator/js/ui.js';
 import { listSprites, spriteSticker } from '../../storyboard/js/sources.js';
 import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
-import { TEMPLATES, templateById, pixelTemplate, idForDeg } from './practice.js';
+import { TEMPLATES, templateById, pixelTemplate, idForDeg, drawLines, drawLight, coachHelpers } from './practice.js';
+import { newPainting, newLayer } from './model.js';
+import { savePainting, loadPainting } from './storage.js';
+import { canvasToBlob } from './export.js';
+import { namePalette } from './practice-mine.js';
 
 const START = new Date(2026, 10, 30);    // Day 1
 const DAY_MS = 86400000;
@@ -94,9 +98,99 @@ export function parseBrief(text) {
 
 /* ------------------------------------------------------------------ storage */
 
-const load = settings => { const d = settings.get('daily', {}); return { briefs: d.briefs || {}, done: d.done || {} }; };
+const load = settings => { const d = settings.get('daily', {}); return { briefs: d.briefs || {}, done: d.done || {}, smooth: d.smooth || {} }; };
 const save = (settings, d) => settings.set('daily', d);
 export function briefFor(settings, day) { const d = load(settings); return d.briefs[day] || builtIn(day); }
+
+/* ------------------------------------------------------------------ moving the history between devices */
+// Each device keeps its own history. To bring them together, copy a history code (or save a file) on one device and
+// paste (or load) it on another: the days are merged, nothing is thrown away. Per day: submitted if either says so
+// (the earliest submission time is kept); the score and lesson come from whichever was edited last.
+const CODE_PREFIX = 'KDLDAY1.';
+const b64e = str => btoa(String.fromCharCode(...new TextEncoder().encode(str)));
+const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str), c => c.charCodeAt(0)));
+const cleanEntry = e => {
+  if (!e || typeof e !== 'object') return null;
+  const num = (v, lo, hi) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, +v)) : null);
+  const out = { submitted: !!e.submitted, at: num(e.at, 0, 4e12) || 0, title: String(e.title || '').slice(0, 40) };
+  if (e.size != null) out.size = num(e.size, 8, 256);
+  if (typeof e.sprite === 'string') out.sprite = e.sprite.slice(0, 80);
+  const sc = num(e.score, 0, 10); out.score = sc === null ? null : Math.round(sc);
+  if (e.lesson) out.lesson = String(e.lesson).slice(0, 300);
+  if (e.edited) out.edited = num(e.edited, 0, 4e12) || 0;
+  if (e.style === 'smooth' || e.style === 'pixel') out.style = e.style;
+  return out;
+};
+/** Everything worth moving: the days (done) and the briefs you pasted. */
+export function historyData(settings) {
+  const d = load(settings), briefs = {};
+  for (const [k, b] of Object.entries(d.briefs)) if (b && b.source === 'pasted') briefs[k] = b;
+  return { kind: 'kdl-daily-history', version: 1, sent: Date.now(), done: d.done, briefs };
+}
+export const historyCode = settings => CODE_PREFIX + b64e(JSON.stringify(historyData(settings)));
+/** A history from a code or a file's text, or throws. */
+export function parseHistory(text) {
+  const t = String(text || '').trim().replace(/\s+/g, '');
+  let data;
+  try { data = JSON.parse(t.startsWith(CODE_PREFIX) ? b64d(t.slice(CODE_PREFIX.length)) : String(text).trim()); }
+  catch (e) { throw new Error('That isn\'t a daily history code or file'); }
+  if (!data || data.kind !== 'kdl-daily-history' || typeof data.done !== 'object') throw new Error('That isn\'t a daily history code or file');
+  return data;
+}
+/** Merge a history into this device's. Returns { added, updated }. */
+export function mergeHistory(settings, data) {
+  const d = load(settings); let added = 0, updated = 0;
+  for (const [k, raw] of Object.entries(data.done || {})) {
+    const day = Math.round(+k); if (!(day >= 1 && day <= 100000)) continue;
+    const r = cleanEntry(raw); if (!r) continue;
+    const l = d.done[day];
+    if (!l) { d.done[day] = r; added++; continue; }
+    const before = JSON.stringify(l), m = { ...r, ...l };
+    m.submitted = !!(l.submitted || r.submitted);
+    const ats = [l, r].filter(e => e.submitted && e.at).map(e => e.at); m.at = ats.length ? Math.min(...ats) : (l.at || r.at || 0);
+    m.title = l.title || r.title || '';
+    const le = l.edited || 0, re = r.edited || 0;
+    const pick = re > le ? r : le > re ? l : (l.score == null && r.score != null) || (!l.lesson && r.lesson) ? r : l;
+    m.score = pick.score == null ? null : pick.score; m.lesson = pick.lesson || ''; if (pick.edited) m.edited = pick.edited;
+    if (!m.lesson) delete m.lesson;
+    d.done[day] = m;
+    if (JSON.stringify(m) !== before) updated++;
+  }
+  for (const [k, b] of Object.entries(data.briefs || {})) if (!d.briefs[k] && b && typeof b === 'object' && b.title) d.briefs[k] = b;
+  save(settings, d);
+  return { added, updated };
+}
+
+/** The "other devices" part of the History sheet. */
+function devicesSection(settings, after) {
+  const report = r => toast(r.added || r.updated ? `Merged: ${r.added} day${r.added === 1 ? '' : 's'} added, ${r.updated} updated` : 'Nothing new: this device already had all of those days', { type: 'ok', ms: 3500 });
+  const fromText = text => { try { const r = mergeHistory(settings, parseHistory(text)); report(r); after(); return true; } catch (e) { toast(e.message, { type: 'error', ms: 4000 }); return false; } };
+  const copy = async () => {
+    const code = historyCode(settings);
+    try { await navigator.clipboard.writeText(code); toast('History code copied: paste it on your other device (Daily → History → Paste a code)', { type: 'ok', ms: 4500 }); }
+    catch (e) { const cs = sheet({ title: '📋 Your history code' }); const ta = h('textarea', { class: 'field daily-code', rows: 6, readonly: true, 'aria-label': 'History code' }); ta.value = code; cs.body.append(h('p', { class: 'hint' }, 'Copy this and paste it on your other device.'), ta); setTimeout(() => ta.select(), 50); }
+  };
+  const share = navigator.share ? async () => { try { await navigator.share({ title: 'Daily history', text: historyCode(settings) }); } catch (e) { /* cancelled */ } } : null;
+  const paste = () => {
+    const ps = sheet({ title: '📥 Paste a history code' });
+    const ta = h('textarea', { class: 'field daily-code', rows: 6, placeholder: 'KDLDAY1.…', 'aria-label': 'History code' });
+    ps.body.append(h('p', { class: 'hint' }, 'Paste the code from your other device. Days are merged: nothing on this device is lost.'), ta,
+      h('button', { class: 'btn wide', onclick: () => { if (fromText(ta.value)) ps.close(); } }, '🔄 Merge'));
+  };
+  const file = () => { downloadBlob(new Blob([JSON.stringify(historyData(settings))], { type: 'application/json' }), `daily-history-day-${dayNumber()}.json`); toast('History saved as a file', { type: 'ok' }); };
+  const loadFile = async () => { const [f] = await pickFiles({ accept: '.json,application/json,text/plain' }); if (f) fromText(await f.text()); };
+  return h('section', { class: 'daily-devices' },
+    h('h4', {}, '📲 Phone, tablet and laptop'),
+    h('p', { class: 'hint' }, 'Each device keeps its own history. To bring them together, copy your history code here and paste it on the other device (or save a file and load it there). The days are merged both ways: nothing is lost.'),
+    h('div', { class: 'btn-row left' },
+      h('button', { class: 'btn ghost', onclick: copy }, '📋 Copy history code'),
+      share ? h('button', { class: 'btn ghost', onclick: share }, '📤 Share') : null,
+      h('button', { class: 'btn ghost', onclick: paste }, '📥 Paste a code')),
+    h('div', { class: 'btn-row left' },
+      h('button', { class: 'btn ghost', onclick: file }, '💾 Save as file'),
+      h('button', { class: 'btn ghost', onclick: loadFile }, '📂 Load a file')));
+}
+
 export const spriteName = b => `Day ${b.day} · ${b.title}`.slice(0, 60);
 export function streak(settings, today = dayNumber()) {
   const done = load(settings).done; let n = 0, d = done[today] ? today : today - 1;
@@ -130,19 +224,24 @@ async function findSprite(b) {
 }
 
 /** The submission picture: the sprite big and crisp, with the day, title and palette underneath. */
-export async function submissionImage(b, spriteBlob, { w = 16, h = 16 } = {}) {
+export async function submissionImage(b, spriteBlob, { w = 16, h = 16, smooth = false } = {}) {
   const img = await createImageBitmap(spriteBlob);
-  const k = Math.max(1, Math.floor(640 / Math.max(img.width, img.height))), W = Math.max(img.width * k + 48, 560), artH = img.height * k + 48, foot = 128;
+  // Pixel art is scaled up by a whole number with crisp pixels; a smooth painting is scaled to fit, smoothly.
+  const k = smooth ? Math.min(1, 900 / Math.max(img.width, img.height)) : Math.max(1, Math.floor(640 / Math.max(img.width, img.height)));
+  const W = Math.max(Math.round(img.width * k) + 48, 560), artH = Math.round(img.height * k) + 48, foot = 128;
   const c = document.createElement('canvas'); c.width = W; c.height = artH + foot;
   const g = c.getContext('2d');
   g.fillStyle = '#1b1c24'; g.fillRect(0, 0, W, c.height);
   const ox = Math.round((W - img.width * k) / 2), oy = 24, cs = Math.max(4, k / 2);
-  for (let y = 0; y < img.height * k; y += cs) for (let x = 0; x < img.width * k; x += cs) { g.fillStyle = ((x / cs + y / cs) % 2) ? '#e6e6ea' : '#f6f6f8'; g.fillRect(ox + x, oy + y, cs, cs); }
-  g.imageSmoothingEnabled = false; g.drawImage(img, ox, oy, img.width * k, img.height * k);
+  if (smooth) { g.imageSmoothingQuality = 'high'; g.drawImage(img, ox, oy, Math.round(img.width * k), Math.round(img.height * k)); }
+  else {
+    for (let y = 0; y < img.height * k; y += cs) for (let x = 0; x < img.width * k; x += cs) { g.fillStyle = ((x / cs + y / cs) % 2) ? '#e6e6ea' : '#f6f6f8'; g.fillRect(ox + x, oy + y, cs, cs); }
+    g.imageSmoothingEnabled = false; g.drawImage(img, ox, oy, img.width * k, img.height * k);
+  }
   g.fillStyle = '#ffffff'; g.font = '700 26px system-ui, -apple-system, "Segoe UI", sans-serif'; g.textBaseline = 'top';
   g.fillText(`Day ${b.day} · ${b.title}`, 24, artH + 8);
   g.fillStyle = '#a3a8b8'; g.font = '500 18px system-ui, -apple-system, "Segoe UI", sans-serif';
-  g.fillText(`${fmtDate(dateOfDay(b.day))} · ${img.width} × ${img.height}${b.focus ? ' · focus: ' + b.focus : ''}`.slice(0, 90), 24, artH + 44);
+  g.fillText(`${fmtDate(dateOfDay(b.day))} · ${smooth ? 'smooth, in Studio Art' : `${img.width} × ${img.height}`}${b.focus ? ' · focus: ' + b.focus : ''}`.slice(0, 90), 24, artH + 44);
   b.palette.slice(0, 16).forEach((col, i) => { g.fillStyle = col; g.fillRect(24 + i * 34, artH + 78, 28, 28); g.strokeStyle = '#3a3c48'; g.strokeRect(24.5 + i * 34, artH + 78.5, 27, 27); });
   void w; void h;
   return new Promise(res => c.toBlob(res, 'image/png'));
@@ -155,9 +254,121 @@ export function setCard(b) {
   try { localStorage.setItem(CARD_KEY, JSON.stringify({ day: b.day, title: b.title, spriteName: spriteName(b), subject: b.subject || '', w: b.w || b.size, h: b.h || b.size, palette: b.palette || [], focus: b.focus || '', light: b.light || '', outline: !!b.outline })); } catch (e) { /* storage full: the card is a nice-to-have */ }
 }
 
+/* ------------------------------------------------------------------ the smooth version, in Studio Art */
+// The same brief drawn with brushes: a 1600 × 1200 painting with the light marked, the outline (when the brief has
+// one) on a locked layer, and a coach card with the brief, its colours and the focus. Submitted from the coach (or the
+// daily screen) as an image like the pixel one; it's still one go per day, whichever way you draw it.
+
+/** The practice light id for a brief's light words ("top-left", "from the left"…), or null (none / it glows). */
+export function lightIdOf(words) {
+  const w = String(words || '').toLowerCase();
+  if (!w || /none|glow/.test(w)) return w ? null : 'tl';
+  const up = /top|above|upper/.test(w), down = /below|bottom|under|lower/.test(w), left = /left/.test(w), right = /right/.test(w);
+  if (down) return left ? idForDeg(135) : right ? idForDeg(45) : idForDeg(90);
+  if (up) return left ? 'tl' : right ? 'tr' : 't';
+  return left ? 'l' : right ? 'r' : 'tl';
+}
+const SMOOTH = { colours: 'Colours', lines: 'Line art', light: 'Light', sketch: 'Sketch', ink: 'Ink' };
+
+export async function buildSmoothPainting(b) {
+  const W = 1600, H = 1200;
+  const draw = async fn => { const c = document.createElement('canvas'); c.width = W; c.height = H; fn(c.getContext('2d')); return canvasToBlob(c); };
+  const p = newPainting({ name: `${spriteName(b)} (smooth)`.slice(0, 60), w: W, h: H, paper: '#ffffff' });
+  const tpl = b.outline && templateById(b.outline), L = lightIdOf(b.light);
+  const layers = [newLayer(SMOOTH.colours)];
+  if (tpl) layers.push(newLayer(SMOOTH.lines, { locked: true, data: await draw(g => drawLines(g, tpl, { title: false })) }));
+  if (L) layers.push(newLayer(SMOOTH.light, { locked: true, data: await draw(g => drawLight(g, L)) }));
+  const sketch = newLayer(SMOOTH.sketch), ink = newLayer(SMOOTH.ink);
+  p.layers = [...layers, sketch, ink]; p.active = sketch.id;
+  return p;
+}
+
+/** Start (or carry on with) today's smooth version. */
+export async function startSmooth(settings, b, open) {
+  const d = load(settings), have = d.smooth[b.day];
+  if (have && await loadPainting(have)) return open(have);
+  const p = await buildSmoothPainting(b);
+  await savePainting(p, null);
+  const all = settings.get('lessons', {}); all[p.id] = { id: 'practice', tpl: 'daily', day: b.day, step: 0, small: false }; settings.set('lessons', all);
+  const dd = load(settings); dd.smooth[b.day] = p.id; save(settings, dd);
+  return open(p.id);
+}
+
+/** A painting flattened for the submission: every visible layer but the ☀️ Light marker. */
+function flattenLive(ed) {
+  const c = document.createElement('canvas'); c.width = ed.doc.w; c.height = ed.doc.h; const g = c.getContext('2d');
+  if (ed.doc.paper) { g.fillStyle = ed.doc.paper; g.fillRect(0, 0, c.width, c.height); }
+  for (const l of ed.doc.layers) if (l.name !== SMOOTH.light) ed.painter._drawLayer(g, l, ed.painter.canvasOf(l.id));
+  return c;
+}
+async function flattenSaved(id) {
+  const p = await loadPainting(id); if (!p) return null;
+  const c = document.createElement('canvas'); c.width = p.w; c.height = p.h; const g = c.getContext('2d');
+  if (p.paper) { g.fillStyle = p.paper; g.fillRect(0, 0, c.width, c.height); }
+  for (const l of p.layers) {
+    if (!l.visible || l.name === SMOOTH.light || !l.data || l.opacity <= 0) continue;
+    const img = await createImageBitmap(l.data); g.globalAlpha = l.opacity; g.globalCompositeOperation = l.blend || 'source-over'; g.drawImage(img, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  return c;
+}
+
+/** Lock in a smooth submission (one go per day): confirm, save the entry, download the image. */
+async function lockSmooth(settings, b, blob, pid, after) {
+  const d = load(settings);
+  if (d.done[b.day] && d.done[b.day].submitted) { toast(`Day ${b.day} is already submitted: that was your one go`, { ms: 4000 }); return false; }
+  const ok = await confirmSheet({ title: 'Lock it in?', message: 'One attempt per day, like any other daily challenge. Submit this painting?', confirmLabel: 'Submit' });
+  if (!ok) return false;
+  const dd = load(settings); dd.done[b.day] = { submitted: true, at: Date.now(), title: b.title, size: b.size, style: 'smooth', painting: pid }; save(settings, dd);
+  downloadBlob(blob, fileNameFor(b));
+  toast(`Submitted! Saved "${fileNameFor(b)}": upload it to Claude for your critique`, { type: 'ok', ms: 6000 });
+  after && after();
+  return true;
+}
+
+/** The submit sheet from inside the painting. */
+export async function submitSmoothFromEditor(ed, settings, day) {
+  const b = briefFor(settings, day);
+  if (day !== dayNumber()) { toast(`This was Day ${day}'s challenge: submissions close at midnight`, { ms: 4000 }); return; }
+  await ed.save();
+  const blob = await submissionImage(b, await canvasToBlob(flattenLive(ed)), { smooth: true });
+  const url = URL.createObjectURL(blob);
+  const ss = sheet({ title: `Submit Day ${b.day}?`, onClose: () => URL.revokeObjectURL(url) });
+  ss.body.append(h('img', { class: 'daily-sub', src: url, alt: `Day ${b.day} submission` }),
+    h('p', { class: 'hint' }, 'Everything you can see goes in (hide the Sketch layer first if you don\'t want it); the ☀️ marker is left out. This is your one go for today.'),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => ss.close() }, 'Not yet'),
+      h('button', { class: 'btn', onclick: async () => { if (await lockSmooth(settings, b, blob, ed.doc.id)) ss.close(); } }, '📤 Submit and save the image')));
+}
+
+/** The coach card for the smooth daily painting (practice.js hands { tpl: 'daily' } links here). */
+export function dailyLesson(link, settings) {
+  const C = coachHelpers, b = briefFor(settings, link.day), chips = namePalette(b.palette || []).map(([n, c]) => [`🎨 ${n}`, C.colour(c)]);
+  const tpl = b.outline && templateById(b.outline), L = lightIdOf(b.light);
+  const submitBtn = ['📤 Submit today\'s', ed => submitSmoothFromEditor(ed, settings, link.day)];
+  const steps = [
+    { t: `Day ${b.day} · ${b.title}`, say: `${b.subject ? `Draw ${b.subject}. ` : ''}This is today's pixel challenge drawn smooth: same subject, same colours, same focus, with brushes instead of pixels.`,
+      tip: b.focus ? `Focus: ${b.focus}` : undefined },
+    { t: 'Sketch it big', say: tpl ? 'The outline is on the locked Line art layer: colour inside it, or sketch your own version on the Sketch layer over it.' : 'On the Sketch layer, block in the big shapes first, big enough to fill most of the page. Simple shapes, then refine.',
+      do: [['📄 Sketch layer', C.useLayer(SMOOTH.sketch)], ['✏️ Pencil', ed => { ed.setBrush('pencil', { size: 6, opacity: 0.9 }); ed.setColor('#2b2b33'); }]] },
+    { t: 'Flat colours', say: chips.length ? 'On the Colours layer (under the sketch), fill each part with a flat colour from today\'s palette. Sticking to the palette is part of the challenge.' : 'On the Colours layer, fill each part with a flat colour. No palette today: keep it to a few colours anyway.',
+      do: [['📄 Colours layer', C.useLayer(SMOOTH.colours)], ['🪣 Bucket', ed => ed.setShapeMode('bucket')], ['🖍️ Marker', C.brush('marker', 34)], ...chips] },
+    { t: 'Light and shadow', say: `${L ? `The light comes from the ${b.light}: the ☀️ shows where.` : `Light: ${b.light || 'your choice'}.`} Alpha lock the Colours layer, then paint the darker colours on the sides turned away and the lightest where the light hits.${b.focus ? ' Remember the focus: ' + b.focus + '.' : ''}`,
+      do: [['◩ Alpha lock on', C.alphaOn], ['🖌️ Paint', C.brush('paint', 30)], ['💨 Airbrush', C.brush('airbrush', 110)], ...chips] },
+    { t: 'Clean lines', say: 'Turn the sketch down or hide it, and ink your best lines on the Ink layer. Or go lineless: plenty of smooth art has no outlines at all.',
+      do: [['📄 Ink layer', C.useLayer(SMOOTH.ink)], ['🖊️ Fineliner', C.brush('fineliner', 5)], ['✏️ Sketch on/off', C.toggleLayer(SMOOTH.sketch)]] },
+    { t: 'Submit', say: 'Happy with it? Submit before midnight: you get an image named for the day to upload for your critique. One go per day, the same as the pixel version.',
+      do: [submitBtn, ['✏️ Sketch on/off', C.toggleLayer(SMOOTH.sketch)]], done: true },
+  ].map(st => (st.tip === undefined ? (delete st.tip, st) : st));
+  return { id: 'practice', practice: true, title: b.title, label: `📅 Day ${b.day} · smooth`, steps,
+    finish({ ed, collapse }) {
+      const s = sheet({ title: 'Ready to submit? 📅' });
+      s.body.append(h('p', { class: 'hint' }, 'Submit now, or keep painting and submit from the last step (or the daily screen) before midnight.'),
+        h('div', { class: 'grid two' }, tileBtn('📤', 'Submit now', () => { s.close(); submitSmoothFromEditor(ed, settings, link.day); }), tileBtn('🖌️', 'Keep painting', () => { s.close(); collapse(); })));
+    } };
+}
+
 /* ------------------------------------------------------------------ screens */
 
-export function openDaily({ settings, go = url => { location.href = url; }, onChange } = {}) {
+export function openDaily({ settings, go = url => { location.href = url; }, onChange, open = null } = {}) {
   const s = sheet({ title: '📅 Daily challenge', wide: true, className: 'daily-sheet' });
   let timer = 0;
   const render = () => {
@@ -182,11 +393,13 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
           h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => saveAgain(b) }, '💾 Save the image again'), h('button', { class: 'btn', onclick: () => logScore(day) }, entry.score != null ? `✏️ Score ${entry.score}/10` : '📝 Log my score')))
       : h('div', { class: 'grid two daily-actions' },
           tileBtn('🎨', 'Start in Pixel Art', () => start(b)),
+          open ? tileBtn('🖌️', d.smooth[day] ? 'Carry on in Studio (smooth)' : 'Draw it smooth in Studio', () => { s.close(); startSmooth(settings, b, open).catch(e => toast(e.message || String(e), { type: 'error' })); }) : null,
           tileBtn('📤', 'Submit', () => submit(b)),
           tileBtn('📋', 'Paste today\'s brief', () => paste(day)),
           b.source === 'pasted' ? tileBtn('↩️', 'Use the built-in one', () => { const dd = load(settings); delete dd.briefs[day]; save(settings, dd); render(); }) : tileBtn('🗓️', 'History', () => openHistory()));
     s.body.replaceChildren(...[card, actions,
       b.source === 'pasted' ? h('details', { class: 'daily-bonus' }, h('summary', {}, '🎲 Bonus: today\'s built-in challenge'), (() => { const x = builtIn(day); return h('div', {}, h('p', {}, h('b', {}, x.title), ` · ${x.size} × ${x.size} · ${x.subject}`), h('p', { class: 'hint' }, `Focus: ${x.focus}. Just for practice: it doesn't count as your daily.`), h('button', { class: 'btn ghost', onclick: () => start({ ...x, title: x.title + ' (bonus)' }) }, '🎨 Start the bonus in Pixel Art')); })()) : null,
+      open && !(entry && entry.submitted) ? h('p', { class: 'hint' }, 'Fancy drawing it smooth today? 🖌️ Draw it smooth in Studio opens the same brief as a painting with a coach; submit that instead (still one go per day).') : null,
       h('p', { class: 'hint' }, 'How it works: start it in Pixel Art (the sprite is named after the day, with the palette ready, and the brief in a card you can tuck away), draw it, then tap 📤 Submit on the card (or here) before midnight. You get a big, clear image named for the day to upload to Claude for your critique. One go per day.'),
       entry && entry.submitted ? h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => openHistory() }, '🗓️ History')) : null].filter(Boolean));
     onChange && onChange();
@@ -207,12 +420,32 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
     return { sp, blob: await submissionImage(b, st.img) };
   }
   let busy = false;
+  async function submitSmooth(b, pid) {
+    const c = await flattenSaved(pid); if (!c) { toast('That painting is gone'); return; }
+    const blob = await submissionImage(b, await canvasToBlob(c), { smooth: true }), url = URL.createObjectURL(blob);
+    const ss = sheet({ title: `Submit Day ${b.day}?`, onClose: () => URL.revokeObjectURL(url) });
+    ss.body.append(h('img', { class: 'daily-sub', src: url, alt: `Day ${b.day} submission` }),
+      h('p', { class: 'hint' }, 'Your smooth painting from Studio Art (every visible layer but the ☀️ marker). This is your one go for today.'),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => ss.close() }, 'Not yet'),
+        h('button', { class: 'btn', onclick: async () => { if (await lockSmooth(settings, b, blob, pid, render)) ss.close(); } }, '📤 Submit and save the image')));
+  }
   async function submit(b) {
     if (busy) return; busy = true;
     let got;
     toast('Getting your sprite from Pixel Art…', { ms: 1500 });
     try { got = await picture(b); } catch (e) { toast('Could not read Pixel Art: ' + (e.message || e), { type: 'error' }); return; } finally { busy = false; }
-    if (!got) { toast(`Nothing to submit yet: draw "${spriteName(b)}" in Pixel Art first (🎨 Start in Pixel Art makes it).`, { ms: 6000 }); return; }
+    const pid = load(settings).smooth[b.day], painting = pid && await loadPainting(pid) ? pid : null;
+    if (painting && !got) return submitSmooth(b, painting);
+    if (painting && got) {
+      const cs = sheet({ title: 'Which one?' });
+      cs.body.append(h('p', { class: 'hint' }, 'You\'ve started both. Which is your submission? (One go per day.)'),
+        h('div', { class: 'grid two' }, tileBtn('👾', 'The Pixel Art sprite', () => { cs.close(); submitPixel(b, got); }), tileBtn('🖌️', 'The smooth painting', () => { cs.close(); submitSmooth(b, painting); })));
+      return;
+    }
+    if (!got) { toast(`Nothing to submit yet: draw "${spriteName(b)}" in Pixel Art first (🎨 Start in Pixel Art makes it), or draw it smooth in Studio.`, { ms: 6000 }); return; }
+    submitPixel(b, got);
+  }
+  function submitPixel(b, got) {
     const url = URL.createObjectURL(got.blob);
     const ss = sheet({ title: `Submit Day ${b.day}?`, onClose: () => URL.revokeObjectURL(url) });
     ss.body.append(h('img', { class: 'daily-sub', src: url, alt: `Day ${b.day} submission` }),
@@ -227,7 +460,13 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
           ss.close(); toast(`Submitted! Saved "${fileNameFor(b)}": upload it to Claude for your critique`, { type: 'ok', ms: 6000 }); render();
         } }, '📤 Submit and save the image')));
   }
-  async function saveAgain(b) { try { const got = await picture(b); if (got) downloadBlob(got.blob, fileNameFor(b)); else toast('That sprite is no longer in Pixel Art'); } catch (e) { toast(e.message || String(e), { type: 'error' }); } }
+  async function saveAgain(b) {
+    try {
+      const e = load(settings).done[b.day];
+      if (e && e.style === 'smooth') { const c = e.painting && await flattenSaved(e.painting); if (!c) return toast('That painting is no longer here'); return downloadBlob(await submissionImage(b, await canvasToBlob(c), { smooth: true }), fileNameFor(b)); }
+      const got = await picture(b); if (got) downloadBlob(got.blob, fileNameFor(b)); else toast('That sprite is no longer in Pixel Art');
+    } catch (e) { toast(e.message || String(e), { type: 'error' }); }
+  }
   function paste(day) {
     const ps = sheet({ title: '📋 Paste today\'s brief' });
     const ta = h('textarea', { class: 'field daily-paste', rows: 8, placeholder: 'Paste the challenge from your chat here: title, size (16x16), palette hex codes, focus, light…' });
@@ -261,7 +500,7 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
     const sel = h('select', { class: 'field', 'aria-label': 'Score' }, h('option', { value: '' }, 'No score yet'), ...Array.from({ length: 11 }, (_, i) => h('option', { value: i, selected: e.score === i }, `${i}/10`)));
     const lesson = h('textarea', { class: 'field', rows: 3, placeholder: 'The main lesson from the critique…' }); lesson.value = e.lesson || '';
     ls.body.append(h('label', {}, 'Score ', sel), lesson,
-      h('button', { class: 'btn wide', onclick: () => { const dd = load(settings); dd.done[day] = { ...(dd.done[day] || {}), score: sel.value === '' ? null : +sel.value, lesson: lesson.value.trim().slice(0, 300) }; save(settings, dd); ls.close(); render(); } }, 'Save'));
+      h('button', { class: 'btn wide', onclick: () => { const dd = load(settings); dd.done[day] = { ...(dd.done[day] || {}), score: sel.value === '' ? null : +sel.value, lesson: lesson.value.trim().slice(0, 300), edited: Date.now() }; save(settings, dd); ls.close(); render(); } }, 'Save'));
   }
   function openHistory() {
     const hs = sheet({ title: '🗓️ Daily history', wide: true });
@@ -273,7 +512,8 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
         days.length ? h('div', { class: 'daily-list' }, ...days.map(n => { const e = d.done[n]; return h('button', { class: 'lesson-row' + (e.submitted ? ' done' : ''), onclick: () => logScore(n) },
           h('span', { class: 'lr-ico' }, e.submitted ? '✅' : '⏭️'), h('span', { class: 'lr-text' }, h('b', {}, `Day ${n} · ${e.title || ''}`), h('small', {}, e.lesson || (e.submitted ? 'Tap to log the score and lesson' : 'Skipped'))), h('span', { class: 'lr-state' }, e.score != null ? `${e.score}/10` : '')); }))
           : h('p', { class: 'hint' }, 'No days yet. Submit today\'s, or add the days you did before.'),
-        h('button', { class: 'btn ghost', onclick: () => addPast(today, draw) }, '➕ Add a day I did before')].filter(Boolean));
+        h('button', { class: 'btn ghost', onclick: () => addPast(today, draw) }, '➕ Add a day I did before'),
+        devicesSection(settings, () => { draw(); render(); })].filter(Boolean));
     };
     draw();
   }
@@ -286,7 +526,7 @@ export function openDaily({ settings, go = url => { location.href = url; }, onCh
     const lesson = h('textarea', { class: 'field', rows: 2, placeholder: 'Lesson (optional)' });
     as.body.append(h('label', {}, 'Day ', dayIn), title, done, sel, lesson, h('button', { class: 'btn wide', onclick: () => {
       const n = Math.round(+dayIn.value); if (!(n >= 1 && n < today)) { toast('Pick a day before today'); return; }
-      const d = load(settings); d.done[n] = { submitted: done.value === '1', at: dateOfDay(n).getTime(), title: title.value.trim().slice(0, 40), score: sel.value === '' ? null : +sel.value, lesson: lesson.value.trim().slice(0, 300) }; save(settings, d);
+      const d = load(settings); d.done[n] = { submitted: done.value === '1', at: dateOfDay(n).getTime(), title: title.value.trim().slice(0, 40), score: sel.value === '' ? null : +sel.value, lesson: lesson.value.trim().slice(0, 300), edited: Date.now() }; save(settings, d);
       as.close(); after();
     } }, 'Add'));
   }

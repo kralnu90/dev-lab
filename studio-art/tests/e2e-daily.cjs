@@ -177,6 +177,112 @@ Light comes from the left.`;
     assert(r[0] === 'built-in' && r[1] === 2 && r[2] === 'Tea Break', JSON.stringify(r));
   });
 
+  await step('history moves between devices: copy a code here, paste it there, merge back from a file; nothing lost', async () => {
+    // Device A is this page (Day N "Tea Break" 8/10 and yesterday 6/10). Device B has its own older day and a
+    // different score for yesterday, edited later.
+    const day = await E(async () => (await import('./js/daily.js')).dayNumber());
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.evaluate(() => document.querySelectorAll('.ts-overlay').forEach(e => e.remove()));
+    await page.locator('.home-tiles .tile.daily-tile').click();
+    await sheetEl().locator('.tile, .btn', { hasText: 'History' }).first().click();
+    assert(await sheetEl().getByText('Phone, tablet and laptop').isVisible(), 'devices section');
+    await sheetEl().locator('.btn', { hasText: 'Copy history code' }).click();
+    const code = await E(() => navigator.clipboard.readText());
+    assert(code.startsWith('KDLDAY1.') && code.length < 4000, 'a short code: ' + code.length);
+    const b2 = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
+    const pb = await b2.newPage(); pb.on('pageerror', e => errors.push('B pageerror: ' + e.message));
+    await pb.goto(base + '/studio-art/'); await pb.waitForSelector('.home-head');
+    await pb.evaluate(day => { KDL.store('studio-art').set('daily', { done: { [day - 5]: { submitted: true, at: Date.now() - 5 * 864e5, title: 'Older one', score: 7, lesson: 'From B' }, [day - 1]: { submitted: true, at: Date.now() - 864e5, title: 'Yesterday', score: 9, lesson: 'B says 9', edited: Date.now() + 1000 } } }); }, day);
+    await pb.reload(); await pb.waitForSelector('.home-head');
+    await pb.locator('.home-tiles .tile.daily-tile').click();
+    await pb.locator('.ts-overlay').last().locator('.tile, .btn', { hasText: 'History' }).first().click();
+    await pb.locator('.ts-overlay').last().locator('.btn', { hasText: 'Paste a code' }).click();
+    await pb.locator('.ts-overlay').last().locator('textarea').fill(code);
+    await pb.locator('.ts-overlay').last().locator('.btn', { hasText: 'Merge' }).click();
+    await pb.getByText(/Merged: 1 day added, 1 updated/).waitFor();
+    const onB = await pb.evaluate(() => KDL.store('studio-art').get('daily').done);
+    assert(onB[day] && onB[day].score === 8 && onB[day].title === 'Tea Break', 'today arrived on B ' + JSON.stringify(onB[day]));
+    assert(onB[day - 1].score === 9 && onB[day - 1].lesson === 'B says 9', 'B\'s later edit kept ' + JSON.stringify(onB[day - 1]));
+    assert(onB[day - 5].title === 'Older one', 'B\'s own day kept');
+    assert(await pb.locator('.ts-overlay').last().getByText('Streak: 2').isVisible(), 'streak recounted on B');
+    // Back to A with a file from B.
+    const [dl] = await Promise.all([pb.waitForEvent('download'), pb.locator('.ts-overlay').last().locator('.btn', { hasText: 'Save as file' }).click()]);
+    const file = await dl.path();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), sheetEl().locator('.btn', { hasText: 'Load a file' }).click()]);
+    await chooser.setFiles(file);
+    await page.getByText(/Merged: 1 day added, 1 updated/).waitFor();
+    const onA = await E(() => KDL.store('studio-art').get('daily').done);
+    assert(onA[day - 5] && onA[day - 1].score === 9 && onA[day].score === 8, 'A has everything ' + JSON.stringify(onA));
+    assert(await sheetEl().getByText('Average: 8.0/10').isVisible(), 'average over 7, 9 and 8');
+    // Merging again changes nothing; junk is refused.
+    const again = await E(async c => { const d = await import('./js/daily.js'); return d.mergeHistory(KDL.store('studio-art'), d.parseHistory(c)); }, await pb.evaluate(async () => (await import('./js/daily.js')).historyCode(KDL.store('studio-art'))));
+    assert(again.added === 0 && again.updated === 0, 'nothing new ' + JSON.stringify(again));
+    const bad = await E(async () => { const d = await import('./js/daily.js'); try { d.parseHistory('KDLDAY1.notbase64!!'); return 'ok'; } catch (e) { return e.message; } });
+    assert(/isn't a daily history/.test(bad), bad);
+    await shot('daily-devices');
+    await b2.close();
+    await page.evaluate(() => document.querySelectorAll('.ts-overlay').forEach(e => e.remove()));
+  });
+
+  await step('draw it smooth in Studio: the brief as a painting with a coach, one painting per day, submit locks the day', async () => {
+    const c3 = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
+    const p3 = await c3.newPage(); p3.on('pageerror', e => errors.push('smooth pageerror: ' + e.message)); p3.on('console', m => { if (m.type() === 'error') errors.push('smooth: ' + m.text()); });
+    await p3.goto(base + '/studio-art/'); await p3.waitForSelector('.home-head');
+    const words = await p3.evaluate(async () => { const d = await import('./js/daily.js'); return ['top-left', 'from the left', 'top', 'below right', 'none (it glows)', ''].map(d.lightIdOf); });
+    assert(JSON.stringify(words) === JSON.stringify(['tl', 'l', 't', 'a45', null, 'tl']), 'light words ' + JSON.stringify(words));
+    const day = await p3.evaluate(async () => { const d = await import('./js/daily.js'), s = KDL.store('studio-art'), day = d.dayNumber(); const b = d.parseBrief(`Day ${day} – "Frog Pond" 16x16 frog (outline provided) palette #142414 #2f6b3a #6cc24a #c8f08a focus: highlights on the eyes. Light comes from the left.`); s.set('daily', { briefs: { [day]: { ...b, day } }, done: {} }); return day; });
+    await p3.reload(); await p3.waitForSelector('.home-head');
+    await p3.locator('.home-tiles .tile.daily-tile').click();
+    const ov = () => p3.locator('.ts-overlay').last();
+    await ov().locator('.tile', { hasText: 'Draw it smooth in Studio' }).click();
+    await p3.waitForFunction(() => window.saEditor && window.saCoach && document.querySelector('.coach'), null, { timeout: 15000 });
+    const info = await p3.evaluate(() => ({ name: saEditor.doc.name, layers: saEditor.doc.layers.map(l => [l.name, l.locked]), active: saEditor.doc.layers.find(l => l.id === saEditor.doc.active).name }));
+    assert(info.name === `Day ${day} · Frog Pond (smooth)`, info.name);
+    assert(JSON.stringify(info.layers.map(l => l[0])) === JSON.stringify(['Colours', 'Line art', 'Light', 'Sketch', 'Ink']) && info.layers[1][1] && info.layers[2][1] && info.active === 'Sketch', JSON.stringify(info));
+    const lineInk = await p3.evaluate(() => { const l = saEditor.doc.layers.find(x => x.name === 'Line art'); const d = saEditor.painter.canvasOf(l.id).getContext('2d').getImageData(0, 0, 1600, 1200).data; let n = 0; for (let i = 3; i < d.length; i += 16) n += d[i] > 0; return n; });
+    assert(lineInk > 2000, 'frog outline on the page ' + lineInk);
+    const sun = await p3.evaluate(() => { const l = saEditor.doc.layers.find(x => x.name === 'Light'); const g = saEditor.painter.canvasOf(l.id).getContext('2d'); return g.getImageData(105, 470, 1, 1).data[3]; });
+    assert(sun > 0, 'the sun is on the left');
+    const coach = p3.locator('.coach');
+    assert(await coach.getByText(`Day ${day} · smooth`).isVisible() && await coach.getByText('Focus: highlights on the eyes').isVisible(), 'coach shows the brief');
+    await p3.evaluate(() => saCoach.go(2));
+    const chips = await coach.locator('.coach-do .chip').allTextContents();
+    assert(chips.filter(c => c.startsWith('🎨')).length === 4, 'four palette chips ' + chips);
+    for (let k = 0; k < 6; k++) { await p3.evaluate(k => saCoach.go(k), k); for (const lbl of await coach.locator('.coach-do .chip').allTextContents()) { if (/Submit/.test(lbl)) continue; await coach.locator('.coach-do .chip', { hasText: lbl }).first().click(); await p3.evaluate(() => document.querySelectorAll('.ts-overlay').forEach(e => e.remove())); } }
+    // Paint something so the submission isn't just the outline.
+    await p3.evaluate(() => { const l = saEditor.doc.layers.find(x => x.name === 'Colours'); const a = saEditor.painter.paintLayer(l.id, g => { g.fillStyle = '#6cc24a'; g.fillRect(500, 400, 600, 400); }); saEditor.structural('test paint', () => {}, { undo: () => a.undo(), redo: () => a.redo() }); });
+    const pid = await p3.evaluate(() => saEditor.doc.id);
+    await p3.evaluate(() => saEditor.save());
+    // Going back to the daily screen and pressing it again carries on with the same painting.
+    await p3.goto(base + '/studio-art/'); await p3.waitForSelector('.home-head');
+    await p3.locator('.home-tiles .tile.daily-tile').click();
+    await ov().locator('.tile', { hasText: 'Carry on in Studio' }).click();
+    await p3.waitForFunction(id => window.saEditor && saEditor.doc.id === id && document.querySelector('.coach'), pid, { timeout: 15000 });
+    await p3.evaluate(() => saCoach.go(5));
+    await coach.locator('.coach-do .chip', { hasText: 'Submit today' }).click();
+    await ov().locator('img.daily-sub').waitFor();
+    const img = await ov().locator('img.daily-sub').evaluate(i => new Promise(r => { const f = () => r([i.naturalWidth, i.naturalHeight]); i.complete ? f() : i.onload = f; }));
+    assert(img[0] >= 900 && img[1] > 700, 'a big image ' + img);
+    await ov().locator('.btn', { hasText: 'Submit and save the image' }).click();
+    const [dl] = await Promise.all([p3.waitForEvent('download'), ov().locator('.btn', { hasText: 'Submit' }).last().click()]);
+    assert(dl.suggestedFilename() === `Day ${day} - Frog Pond.png`, dl.suggestedFilename());
+    const e = await p3.evaluate(day => KDL.store('studio-art').get('daily').done[day], day);
+    assert(e.submitted && e.style === 'smooth' && e.painting === pid, JSON.stringify(e));
+    // One go per day: a second submit is refused.
+    await coach.locator('.coach-do .chip', { hasText: 'Submit today' }).click();
+    await ov().locator('.btn', { hasText: 'Submit and save the image' }).click();
+    await p3.getByText('already submitted').waitFor();
+    // The daily screen shows it done, and "Save the image again" rebuilds it from the painting.
+    await p3.goto(base + '/studio-art/'); await p3.waitForSelector('.home-head');
+    await p3.locator('.home-tiles .tile.daily-tile').click();
+    assert(await ov().getByText('Submitted at').isVisible(), 'locked on the daily screen');
+    const [dl2] = await Promise.all([p3.waitForEvent('download'), ov().locator('.btn', { hasText: 'Save the image again' }).click()]);
+    assert(dl2.suggestedFilename() === `Day ${day} - Frog Pond.png`, 'saved again');
+    if (SHOTS) await p3.screenshot({ path: path.join(SHOTS, 'daily-smooth-done.png') });
+    await c3.close();
+  });
+
   await step('a brief with an outline puts it on the Sprite layer in Pixel Art (with a spare copy)', async () => {
     const r = await E(async () => { const d = await import('./js/daily.js'); const b = await d.briefAseprite({ day: 99, title: 'Frog', size: 16, palette: ['#142414', '#6cc24a'], outline: 'frog', light: 'top-left' }); const txt = new TextDecoder().decode(b); return [b[8] | (b[9] << 8), txt.includes('Spare outline'), txt.includes('Sprite')]; });
     assert(r[0] === 16 && r[1] && r[2], JSON.stringify(r));

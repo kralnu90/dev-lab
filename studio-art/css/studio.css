@@ -261,3 +261,6 @@
 .mine-rtext .hint{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mine-pthumb{width:100%;max-height:70px;object-fit:contain;border-radius:6px;background:#fff}
 .practice-card img,.practice-card canvas.mine{width:100%;height:auto;border-radius:8px;display:block;background:#fff}
+.daily-devices{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.daily-devices h4{margin:0 0 4px}
+.daily-code{width:100%;box-sizing:border-box;font-family:ui-monospace,monospace;font-size:.8rem;word-break:break-all}

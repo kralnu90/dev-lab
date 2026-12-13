@@ -490,7 +490,7 @@ let TOTAL = 61;
       const reg = (id, x, y) => m.pixelTemplate(m.templateById(id), 'tl', 16).regions[y * 16 + x];
       return {
         missing: at16.filter(id => !h.HAND16[id] || !m.pixelTemplate(m.templateById(id), 'tl', 16).hand),
-        extra: Object.keys(h.HAND16).filter(id => !at16.includes(id)),
+        extra: Object.keys(h.HAND16).filter(id => !at16.includes(id) && id !== 'frog'),   // the frog is for the 16 × 16 daily challenge
         stem: ink('apple', 7, 0) && ink('apple', 7, 1),             // the apple's stem
         neck: reg('potion', 7, 3) === 2 && !ink('potion', 7, 3),     // the potion's neck has room to colour
         handleHole: !ink('mug', 12, 7) && ink('mug', 13, 7) && reg('mug', 12, 7) === 0,

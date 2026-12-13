@@ -13,6 +13,7 @@ import { canvasToBlob } from './export.js';
 import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
 import { medianCut, quantize, hardAlpha } from './formats.js';
 import { handMap } from './pixel16.js';
+import { dailyLesson } from './daily.js';
 import { POSE_TEMPLATES, MATERIAL_TEMPLATES, EXTRA_CATS } from './practice-extra.js';
 import { SHEETS, SHEET_CAT, sheetThumb, pixelSheetPreview, openSheetPixel, startSheet, sheetLesson } from './practice-sheets.js';
 import { MINE_CAT, mineList, mineById, mineLesson, startMine, openMinePixel, mineThumb, syncIndex, openMakeTemplate, openManage } from './practice-mine.js';
@@ -860,6 +861,7 @@ export const coachHelpers = { toggleLayer, useLayer, brush, colour, alphaOn };
 
 /** The lesson-like object the coach card shows inside a practice painting. */
 export function practiceLesson(link, settings, pid) {
+  if (link.tpl === 'daily') return dailyLesson(link, settings);
   const t = templateById(link.tpl); if (!t) return null;
   if (t.kind === 'sheet') return sheetLesson(t, settings);
   if (t.kind === 'scene') return sceneLesson(t, settings);
@@ -1018,7 +1020,7 @@ export function openPractice({ settings, open }) {
     s.body.replaceChildren(...[
       h('p', { class: 'school-intro' }, 'Ready-made line art to practise shading, shadows and colouring. Each page has the outline on a locked layer, a ☀️ showing where the light comes from, and a shading guide you can peek at. Pick the light and the style, then a shape.'),
       lightRow, styleRow,
-      st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.${st.n >= 64 ? ' At this size faces and other details are drawn in too.' : ''}`) : null,
+      st.n ? h('p', { class: 'hint' }, `Pixel versions open in 🎨 Pixel Art as a ${st.n} × ${st.n} sprite with a one-pixel outline, your colours in the palette and the shading guide on a hidden layer.${st.n >= 64 ? ' At this size faces and other details are drawn in too.' : st.n === 16 ? ' At 16 × 16 the outlines are hand-pixelled.' : ''}`) : null,
       st.n === 128 ? h('p', { class: 'hint' }, 'Sprite sheets go up to 64 pixels per cell (Pixel Art sprites are at most 256 pixels across), so they\'re hidden at 128.') : null,
       st.n && st.n < 64 ? h('p', { class: 'hint' }, 'Perspective scenes are backgrounds, so they show from Pixel 64 (a 128 × 96 scene) and Pixel 128 (256 × 192).') : st.n ? h('p', { class: 'hint' }, `Perspective scenes are backgrounds, so they open twice as wide: ${st.n * 2} × ${st.n * 1.5}.`) : null,
       st.n && TEMPLATES.some(t => (t.minPx || 0) > st.n) ? h('p', { class: 'hint' }, st.n < 32 ? 'Some shapes, the material studies and the full-size poses are too small to read at 16 × 16, so they start at 32 or 64. Front-facing chibi poses work even at 16.' : 'Full-size poses are too small to read at 32 × 32, so they start at 64 × 64. Chibi poses are made for small sprites.') : null,

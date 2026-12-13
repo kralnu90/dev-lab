@@ -57,7 +57,7 @@ async function boot() {
   try {
     await goHome();
     // Pixel Art's daily card links back here to submit.
-    if (new URLSearchParams(location.search).has('daily')) { history.replaceState(null, '', location.pathname); openDaily({ settings }); }
+    if (new URLSearchParams(location.search).has('daily')) { history.replaceState(null, '', location.pathname); openDaily({ settings, open: openById }); }
   }
   catch (e) { console.error(e); root.replaceChildren(h('p', { class: 'fatal' }, 'Studio Art could not start: ' + (e.message || e) + '. Storage may be blocked (private browsing?).')); }
   await minSplash;

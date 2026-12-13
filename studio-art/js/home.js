@@ -72,7 +72,7 @@ export async function renderHome(root, { open, settings }) {
     h('div', { class: 'grid home-tiles' },
       tileBtn('＋', 'New', chooseNew),
       tileBtn('🎓', 'Art School', () => openSchool({ settings, open }), { class: 'tile school-tile', title: progress(settings).n ? `${progress(settings).n} of ${progress(settings).total} lessons done` : 'A drawing course for complete beginners' }),
-      (() => { const st = todayStatus(settings); const t = tileBtn('📅', `Day ${st.day}`, () => openDaily({ settings, onChange: () => { const n = todayStatus(settings); t.classList.toggle('due', !n.submitted); } }), { class: 'tile daily-tile' + (st.submitted ? '' : ' due'), title: st.submitted ? 'Today\'s daily challenge is done' : 'Today\'s daily pixel challenge' }); return t; })(),
+      (() => { const st = todayStatus(settings); const t = tileBtn('📅', `Day ${st.day}`, () => openDaily({ settings, open, onChange: () => { const n = todayStatus(settings); t.classList.toggle('due', !n.submitted); } }), { class: 'tile daily-tile' + (st.submitted ? '' : ' due'), title: st.submitted ? 'Today\'s daily challenge is done' : 'Today\'s daily pixel challenge' }); return t; })(),
       tileBtn('🖍️', 'Practice', () => openPractice({ settings, open }), { class: 'tile practice-tile', title: 'Ready-made line art to practise shading, shadows and colouring' }),
       tileBtn('📂', 'Import', () => importFiles(open, refresh)),
       tileBtn('⚙️', 'Settings', () => openSettings(settings)),
