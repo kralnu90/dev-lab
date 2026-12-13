@@ -29,7 +29,20 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
   let app = await launch();
   let win = await app.firstWindow();
   const errors = [];
-  const watch = w => { w.on('pageerror', e => errors.push(`${w.url()}: ${e.message}`)); w.on('console', m => { if (m.type() === 'error') errors.push(`${w.url()}: ${m.text()}`); }); };
+  // Only the app's own files count: the update check asks api.github.com for the latest release, and GitHub often
+  // turns the shared test machines away (403/429). Those failed online requests are logged, not failures
+  // (same rule as the Android smoke test).
+  const online = [];
+  const ownFile = m => { const u = (m.location && m.location().url) || ''; return !u || u.startsWith('app://'); };
+  const watch = w => {
+    w.on('pageerror', e => errors.push(`${w.url()}: ${e.message}`));
+    w.on('console', m => {
+      if (m.type() !== 'error') return;
+      if (/^Failed to load resource/.test(m.text()) && !ownFile(m)) { online.push(`${m.location().url}: ${m.text()}`); return; }
+      errors.push(`${w.url()}: ${m.text()}`);
+    });
+    w.on('response', r => { if (r.status() >= 400 && !r.url().startsWith('app://')) online.push(`${r.url()}: ${r.status()}`); });
+  };
   watch(win);
 
   await step(`launcher opens at v${VERSION}`, async () => {
@@ -120,6 +133,7 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
 
   await Promise.race([app.close().catch(() => {}), new Promise(r => setTimeout(r, 10000))]);
   try { process.kill(app.process().pid, 'SIGKILL'); } catch (e) { /* already closed */ }
+  if (online.length) console.log(`online requests that failed (not counted): ${[...new Set(online)].join(' | ')}`);
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
