@@ -9,13 +9,15 @@ let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB, 2);
+      const req = indexedDB.open(DB, 3);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains('paintings')) d.createObjectStore('paintings', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
         // v2 (part 3): timelapse frames, one record per frame: { pid, n, blob }.
         if (!d.objectStoreNames.contains('timelapse')) d.createObjectStore('timelapse', { keyPath: ['pid', 'n'] });
+        // v3 (v0.25): your own practice templates: { id, name, notes, palette, kind, w, h, outline (PNG Blob), px?, thumb, … }.
+        if (!d.objectStoreNames.contains('templates')) d.createObjectStore('templates', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => { dbp = null; reject(req.error); };
@@ -55,7 +57,13 @@ export async function savePainting(p, thumb) {
 }
 const frameRange = pid => IDBKeyRange.bound([pid, 0], [pid, Infinity]);
 export async function deletePainting(id) { await run(['paintings', 'meta', 'timelapse'], 'readwrite', (ps, ms, ts) => { ps.delete(id); ms.delete(id); ts.delete(frameRange(id)); }); }
-export async function clearAll() { await run(['paintings', 'meta', 'timelapse'], 'readwrite', (ps, ms, ts) => { ps.clear(); ms.clear(); ts.clear(); }); }
+export async function clearAll() { await run(['paintings', 'meta', 'timelapse', 'templates'], 'readwrite', (ps, ms, ts, tt) => { ps.clear(); ms.clear(); ts.clear(); tt.clear(); }); }
+
+/* ---------- your own practice templates ---------- */
+export async function listTemplateRecs() { return ((await run('templates', 'readonly', s => s.getAll())) || []).sort((a, b) => (b.created || 0) - (a.created || 0)); }
+export async function getTemplateRec(id) { return (await run('templates', 'readonly', s => s.get(id))) || null; }
+export async function putTemplateRec(rec) { await run('templates', 'readwrite', s => { s.put(rec); }); }
+export async function deleteTemplateRec(id) { await run('templates', 'readwrite', s => { s.delete(id); }); }
 
 /* ---------- timelapse frames ---------- */
 /** The frame numbers saved for a painting, oldest first. */

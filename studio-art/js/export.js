@@ -47,6 +47,8 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
   psdBtn.onclick = () => busy(psdBtn, async () => { downloadBlob(await psdBlob(painter, doc), `${fileBase(doc.name)}.psd`); toast('PSD saved: Photoshop, Krita, GIMP and Photopea open it with every layer', { type: 'ok', ms: 4500 }); });
   const pxBtn = h('button', { class: 'btn ghost' }, '🎨 Send to Pixel Art');
   pxBtn.onclick = async () => { await onFlush?.(); s.close(); openSendToPixelArt(painter, doc, settings); };
+  const tplBtn = h('button', { class: 'btn ghost', style: { gridColumn: '1 / -1' } }, '⭐ Practice template');
+  tplBtn.onclick = () => busy(tplBtn, async () => { const m = await import('./practice-mine.js'); s.close(); await m.openFromPainting(doc, l => painter.canvasOf(l.id)); });
   const fileBtn = h('button', { class: 'btn ghost' }, '💾 Studio Art file');
   fileBtn.onclick = () => busy(fileBtn, async () => { const f = await paintingFile(doc); downloadBlob(f.blob, f.name); toast('Saved: open it with Home → Import', { type: 'ok' }); });
   const animOn = doc.anim && doc.anim.on;
@@ -59,8 +61,8 @@ export function openExport(painter, doc, settings, { onFlush } = {}) {
     row('Size', segmented([{ value: 0.25, label: '¼' }, { value: 0.5, label: '½' }, { value: 1, label: 'Full' }, { value: 2, label: '2×' }], scale, v => { scale = v; settings.set('exportScale', v); updateHint(); }, 'Size')),
     row('Include the paper', toggle(paper, v => { paper = v; settings.set('exportPaper', v); }), 'Off: a PNG with a see-through background'),
     sizeHint,
-    h('div', { class: 'export-grid' }, psdBtn, zipBtn, pxBtn, fileBtn),
-    h('p', { class: 'hint' }, 'PSD keeps the layers, their opacity and blend modes for other art programs. The Studio Art file keeps everything editable here: open it with Home → Import on any device. Storyboard can use your paintings directly (Add a picture → 🖌️ Painting).'));
+    h('div', { class: 'export-grid' }, psdBtn, zipBtn, pxBtn, fileBtn, tplBtn),
+    h('p', { class: 'hint' }, 'PSD keeps the layers, their opacity and blend modes for other art programs. The Studio Art file keeps everything editable here: open it with Home → Import on any device. Storyboard can use your paintings directly (Add a picture → 🖌️ Painting). ⭐ Practice template saves a layer (your outline) to Practice → My templates.'));
   updateHint();
   return s;
 }

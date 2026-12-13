@@ -14,6 +14,7 @@ import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
 import { medianCut, quantize, hardAlpha } from './formats.js';
 import { POSE_TEMPLATES, MATERIAL_TEMPLATES, EXTRA_CATS } from './practice-extra.js';
 import { SHEETS, SHEET_CAT, sheetThumb, pixelSheetPreview, openSheetPixel, startSheet, sheetLesson } from './practice-sheets.js';
+import { MINE_CAT, mineList, mineById, mineLesson, startMine, openMinePixel, mineThumb, syncIndex, openMakeTemplate, openManage } from './practice-mine.js';
 import { SCENES, SCENE_CAT, sceneThumb, pixelScenePreview, openScenePixel, startScene, sceneLesson } from './practice-scenes.js';
 
 const W = 1600, H = 1200, TAU = Math.PI * 2;
@@ -341,7 +342,8 @@ function face(lx, rx, y, my, oh = false) {
 }
 TEMPLATES.push(...MATERIAL_TEMPLATES, ...POSE_TEMPLATES);
 CATS.push(...EXTRA_CATS, SHEET_CAT, SCENE_CAT);
-export const templateById = id => TEMPLATES.find(t => t.id === id) || SHEETS.find(t => t.id === id) || SCENES.find(t => t.id === id) || null;
+CATS.unshift(MINE_CAT);
+export const templateById = id => (typeof id === 'string' && id.startsWith('mine-') ? mineById(id) : null) || TEMPLATES.find(t => t.id === id) || SHEETS.find(t => t.id === id) || SCENES.find(t => t.id === id) || null;
 /** The light a template uses: material studies are painted for the top-left. */
 export const lightFor = (t, dir) => (t.fixedLight ? 'tl' : dir);
 const built = new Map();
@@ -805,6 +807,7 @@ export function practiceLesson(link, settings, pid) {
   const t = templateById(link.tpl); if (!t) return null;
   if (t.kind === 'sheet') return sheetLesson(t, settings);
   if (t.kind === 'scene') return sceneLesson(t, settings);
+  if (t.kind === 'mine') return mineLesson(t, settings);
   if (t.kind === 'pose') return poseLesson(t, settings);
   if (t.example) return materialLesson(t, settings);
   const many = t.palette.length > 1;
@@ -932,6 +935,7 @@ export function openPractice({ settings, open }) {
       ...STYLES.map(x => h('button', { class: 'chip' + (x.id === style ? ' on' : ''), role: 'radio', 'aria-checked': String(x.id === style), title: x.hint, onclick: () => { style = x.id; settings.set('practiceStyle', style); render(); } }, x.label)));
     const start = t => {
       if (t.kind === 'sheet') return st.n ? openSheetPixel(t, st.n) : (s.close(), startSheet(t, { settings, open }));
+      if (t.kind === 'mine') return st.n ? openMinePixel(t, st.n).catch(e => toast(e.message || String(e), { type: 'error' })) : (s.close(), startMine(t, dir, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); }));
       if (t.kind === 'scene') return st.n ? openScenePixel(t, st.n) : (s.close(), startScene(t, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); }));
       if (st.n) return openPixelSheet(t, dir, st.n);
       s.close(); startPractice(t, dir, { settings, open }).catch(e => { console.error(e); toast('Could not make that page: ' + (e.message || e), { type: 'error' }); });
@@ -944,12 +948,16 @@ export function openPractice({ settings, open }) {
       st.n && st.n < 64 ? h('p', { class: 'hint' }, 'Perspective scenes are backgrounds, so they show from Pixel 64 (a 128 × 96 scene) and Pixel 128 (256 × 192).') : st.n ? h('p', { class: 'hint' }, `Perspective scenes are backgrounds, so they open twice as wide: ${st.n * 2} × ${st.n * 1.5}.`) : null,
       st.n && TEMPLATES.some(t => (t.minPx || 0) > st.n) ? h('p', { class: 'hint' }, st.n < 32 ? 'Some shapes, the material studies and the full-size poses are too small to read at 16 × 16, so they start at 32 or 64. Front-facing chibi poses work even at 16.' : 'Full-size poses are too small to read at 32 × 32, so they start at 64 × 64. Chibi poses are made for small sprites.') : null,
       h('div', { class: 'btn-row left' }, h('button', { class: 'btn ghost', onclick: () => { const pool = TEMPLATES.filter(t => !st.n || (t.minPx || 0) <= st.n); start(pool[Math.floor(Math.random() * pool.length)]); } }, '🎲 Surprise me')),
-      ...CATS.map(c => [c, c.id === 'sheets' ? SHEETS.filter(x => !st.n || (st.n <= 64 && (x.minPx || 0) <= st.n)) : c.id === 'scenes' ? SCENES.filter(() => !st.n || st.n >= 64) : TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n))])
-        .filter(([, list]) => list.length).map(([c, list]) => h('section', { class: 'unit' },
-        h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.blurb),
+      ...CATS.map(c => [c, c.id === 'mine' ? mineList() : c.id === 'sheets' ? SHEETS.filter(x => !st.n || (st.n <= 64 && (x.minPx || 0) <= st.n)) : c.id === 'scenes' ? SCENES.filter(() => !st.n || st.n >= 64) : TEMPLATES.filter(t => t.cat === c.id && (!st.n || (t.minPx || 0) <= st.n))])
+        .filter(([c, list]) => list.length || (c.id === 'mine' && !st.n)).map(([c, list]) => h('section', { class: 'unit' + (c.id === 'mine' ? ' mine-unit' : '') },
+        h('h3', {}, `${c.icon} ${c.title}`), h('p', { class: 'hint' }, c.id === 'mine' && !list.length ? 'Save your own outlines here: a layer of any painting, a Pixel Art sprite or a picture (a photo of line art on paper works too). Then practise on them as often as you like.' : c.blurb),
+        c.id === 'mine' ? h('div', { class: 'btn-row left' },
+          h('button', { class: 'btn ghost', onclick: () => openMakeTemplate({ onSaved: () => render() }) }, '➕ Make a template'),
+          list.length ? h('button', { class: 'btn ghost', onclick: () => openManage({ onChange: () => render() }) }, '✏️ Manage') : null) : null,
         h('div', { class: 'practice-grid' + (st.n ? ' pixel' : '') }, ...list.map(t => {
           const b = h('button', { class: 'practice-card', 'aria-label': `Practise: ${t.title}`, onclick: () => start(t) }, h('span', { class: 'pc-name' }, `${t.icon} ${t.title}`));
           const ph = h('span', { class: 'pc-ph', 'aria-hidden': 'true' }, t.icon); b.prepend(ph);
+          if (t.kind === 'mine') { queue.push(() => { mineThumb(t).then(c => { if (c && ph.isConnected) { if (st.n) c.style.imageRendering = 'pixelated'; ph.replaceWith(c); } }).catch(e => console.error(e)); }); return b; }
           queue.push(() => { try { ph.replaceWith(t.kind === 'scene' ? (st.n ? pixelScenePreview(t, st.n, 240) : sceneThumb(t)) : t.kind === 'sheet' ? (st.n ? pixelSheetPreview(t, st.n, 240) : sheetThumb(t)) : st.n ? pixelPreview(t, dir, st.n, 180) : thumbCanvas(t, dir)); } catch (e) { console.error(e); } });
           return b;
         }))))].filter(Boolean));
@@ -958,5 +966,8 @@ export function openPractice({ settings, open }) {
     setTimeout(next, 0);
   };
   render();
+  // The template index lives in settings; make sure it matches what's saved on this device.
+  const before = JSON.stringify(mineList());
+  syncIndex().then(() => { if (JSON.stringify(mineList()) !== before && s.body.isConnected) render(); }).catch(e => console.error(e));
   return s;
 }
