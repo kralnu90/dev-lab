@@ -481,6 +481,30 @@ let TOTAL = 61;
     assert(!bad.length, bad.join('\n'));
   });
 
+  await step('16 × 16 versions are hand-pixelled: every 16-pixel template has one, details survive, guide follows the light', async () => {
+    const r = await E(async () => {
+      const m = await import('./js/practice.js'), h = await import('./js/pixel16.js');
+      const at16 = m.TEMPLATES.filter(t => (t.minPx || 0) <= 16).map(t => t.id);
+      const ink = (id, x, y) => m.pixelTemplate(m.templateById(id), 'tl', 16).sprite[(y * 16 + x) * 4 + 3] > 0;
+      const guideHash = (id, dir) => { const g = m.pixelTemplate(m.templateById(id), dir, 16).guide; let s = 0; for (let i = 0; i < g.length; i++) s = (s * 31 + g[i]) >>> 0; return s; };
+      const reg = (id, x, y) => m.pixelTemplate(m.templateById(id), 'tl', 16).regions[y * 16 + x];
+      return {
+        missing: at16.filter(id => !h.HAND16[id] || !m.pixelTemplate(m.templateById(id), 'tl', 16).hand),
+        extra: Object.keys(h.HAND16).filter(id => !at16.includes(id)),
+        stem: ink('apple', 7, 0) && ink('apple', 7, 1),             // the apple's stem
+        neck: reg('potion', 7, 3) === 2 && !ink('potion', 7, 3),     // the potion's neck has room to colour
+        handleHole: !ink('mug', 12, 7) && ink('mug', 13, 7) && reg('mug', 12, 7) === 0,
+        eyes: ink('slime', 4, 7) && ink('slime', 10, 7),
+        light: guideHash('sphere', 'tl') !== guideHash('sphere', 'tr') && guideHash('cube', 'tl') !== guideHash('cube', 'a90'),
+        size32: m.pixelTemplate(m.templateById('apple'), 'tl', 32).hand === undefined,
+      };
+    });
+    assert(!r.missing.length && !r.extra.length, 'hand maps for exactly the 16-pixel templates: ' + JSON.stringify(r));
+    assert(r.stem && r.neck && r.handleHole && r.eyes, 'details survive: ' + JSON.stringify(r));
+    assert(r.light, 'guide follows the light');
+    assert(r.size32, 'bigger sizes still made from the shapes');
+  });
+
   await step('pixel style: library shows pixel cards (some start at 32), 16 to 128, and a sheet with preview and save', async () => {
     await closeSheets();
     await E(() => saEditor.save());

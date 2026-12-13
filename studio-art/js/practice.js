@@ -12,6 +12,7 @@ import { savePainting } from './storage.js';
 import { canvasToBlob } from './export.js';
 import { asepriteBytes, handOffToPixelArt } from './lab-io.js';
 import { medianCut, quantize, hardAlpha } from './formats.js';
+import { handMap } from './pixel16.js';
 import { POSE_TEMPLATES, MATERIAL_TEMPLATES, EXTRA_CATS } from './practice-extra.js';
 import { SHEETS, SHEET_CAT, sheetThumb, pixelSheetPreview, openSheetPixel, startSheet, sheetLesson } from './practice-sheets.js';
 import { MINE_CAT, mineList, mineById, mineLesson, startMine, openMinePixel, mineThumb, syncIndex, openMakeTemplate, openManage } from './practice-mine.js';
@@ -640,6 +641,8 @@ export function pixelTemplate(t, dir, n = 32) {
   return v;
 }
 function makePixelTemplate(t, dir, n) {
+  const hand = n === 16 ? handMap(t.id) : null;
+  if (hand) return makeHand16(t, dir, hand);
   const sh = shapesOf(t), ss = n <= 32 ? 8 : n <= 64 ? 4 : 3, N = n * ss;
   const b = t.box || objectBox(t, dir), side = Math.max(b.x1 - b.x0, b.y1 - b.y0) * n / (n - (t.box ? 0 : 2));
   const ox = (b.x0 + b.x1) / 2 - side / 2, oy = (b.y0 + b.y1) / 2 - side / 2, k = N / side;
@@ -727,6 +730,57 @@ function makePixelTemplate(t, dir, n) {
     else if (castA / (ss * ss) > 40) put(guide, p, cast);
   }
   return { w: n, h: n, sprite, guide, regions: reg, palette };
+}
+
+/** The box (page units) round a template's parts only (no cast shadow), cached. */
+const formBoxes = new Map();
+function formsBox(t) {
+  if (formBoxes.has(t.id)) return formBoxes.get(t.id);
+  const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(0.25, 0.25);
+  for (const f of shapesOf(t).forms) g.fill(f.p, f.rule || 'nonzero');
+  const d = g.getImageData(0, 0, 400, 300).data; let x0 = 400, y0 = 300, x1 = 0, y1 = 0;
+  for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) if (d[(y * 400 + x) * 4 + 3] > 100) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+  const b = { x0: x0 * 4, y0: y0 * 4, x1: x1 * 4, y1: y1 * 4 }; formBoxes.set(t.id, b); return b;
+}
+
+/**
+ * A hand-pixelled 16 × 16 version (pixel16.js): the parts come from the map, the outline is worked out from them as
+ * for the automatic versions, and the shading guide and cast shadow are sampled from the real shapes (for any
+ * light) by stretching the map's drawing over the template's parts.
+ */
+function makeHand16(t, dir, hand) {
+  const n = 16, reg = Uint8Array.from(hand.reg), ink = hexRgb(PX_INK);
+  const at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : reg[y * n + x]);
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const line = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const r = reg[y * n + x]; if (!r) continue;
+    if (N4.some(([dx, dy]) => { const q = at(x + dx, y + dy); return q === 0 || q < r; })) line[y * n + x] = 1;
+  }
+  const sprite = new Uint8ClampedArray(n * n * 4), put = (a, p, [r, g, b]) => { a.set([r, g, b, 255], p * 4); };
+  for (let p = 0; p < n * n; p++) if (line[p] || hand.ink[p]) put(sprite, p, ink);
+  // Where the map's drawing sits, and where the template's parts sit on the page.
+  let hx0 = n, hy0 = n, hx1 = 0, hy1 = 0;
+  for (let p = 0; p < n * n; p++) if (reg[p]) { const x = p % n, y = (p / n) | 0; hx0 = Math.min(hx0, x); hy0 = Math.min(hy0, y); hx1 = Math.max(hx1, x + 1); hy1 = Math.max(hy1, y + 1); }
+  const fb = formsBox(t), sx = (fb.x1 - fb.x0) / (hx1 - hx0), sy = (fb.y1 - fb.y0) / (hy1 - hy0);
+  const G = 0.5, c = document.createElement('canvas'); c.width = W * G; c.height = H * G;
+  const gg = c.getContext('2d', { willReadFrequently: true }); gg.scale(G, G); drawGuide(gg, t, dir, { k: G, key: false });
+  const d = gg.getImageData(0, 0, c.width, c.height).data, guide = new Uint8ClampedArray(n * n * 4), cast = hexRgb(PX_CAST), SS = 4;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const p = y * n + x, votes = new Array(ZONES.length).fill(0); let castA = 0, got = 0;
+    for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) {
+      const X = Math.round((fb.x0 + (x + (i + 0.5) / SS - hx0) * sx) * G), Y = Math.round((fb.y0 + (y + (j + 0.5) / SS - hy0) * sy) * G);
+      if (X < 0 || Y < 0 || X >= c.width || Y >= c.height) continue;
+      const o = (Y * c.width + X) * 4; got++;
+      if (d[o + 3] < 200) { castA += d[o + 3]; continue; }
+      let best = 0, bd = Infinity; ZONES.forEach((z, zi) => { const dd = (z[0] - d[o]) ** 2 + (z[1] - d[o + 1]) ** 2 + (z[2] - d[o + 2]) ** 2; if (dd < bd) { bd = dd; best = zi; } });
+      votes[best]++;
+    }
+    if (reg[p]) put(guide, p, ZONES[votes.some(v => v) ? votes.indexOf(Math.max(...votes)) : 0]);
+    else if (got && castA / got > 40) put(guide, p, cast);
+  }
+  const palette = [ink, ...t.palette.flatMap(c2 => [c2.base, c2.shadow, c2.light].map(hexRgb)), hexRgb(PX_CAST), [255, 255, 255]];
+  return { w: n, h: n, sprite, guide, regions: reg, palette, hand: true };
 }
 
 /** The pixel version as a layered .aseprite: hidden shading guide under the sprite layer (outline to colour in). */
