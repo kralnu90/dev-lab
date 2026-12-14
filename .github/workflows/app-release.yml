@@ -186,6 +186,29 @@ jobs:
           echo "the installed app runs with its sandbox on"
           sudo apt-get remove -y -qq kralnu-dev-lab >/dev/null && test ! -e /etc/apparmor.d/kralnu-dev-lab && echo "removed cleanly"
 
+      - name: .deb updates over the last release (no uninstall needed)
+        timeout-minutes: 5
+        working-directory: linux-app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # What the app's Update button does (pkexec apt-get install -y FILE), with sudo instead of the password box.
+          DEB=$(ls dist/*.deb); NEW=$(dpkg-deb -f "$DEB" Version)
+          OLDTAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 10 --json tagName -q '.[].tagName' | while read t; do [ "${t#v}" != "$NEW" ] && echo "$t" && break; done)
+          [ -n "$OLDTAG" ] || { echo "::warning::no earlier release to update from"; exit 0; }
+          gh release download "$OLDTAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir old
+          sudo apt-get install -y -qq ./old/*.deb >/dev/null
+          echo "installed: $(dpkg-query -W -f '${Version}' kralnu-dev-lab)"
+          sudo apt-get install -y "./$DEB" 2>&1 | tee upgrade.log
+          grep -E "Unpacking kralnu-dev-lab \($NEW\) over \(${OLDTAG#v}\)" upgrade.log || { echo "::error::it didn't install as an update over ${OLDTAG}"; exit 1; }
+          [ "$(dpkg-query -W -f '${Version}' kralnu-dev-lab)" = "$NEW" ] || { echo "::error::wrong version after updating"; exit 1; }
+          test -x /usr/bin/kralnu-dev-lab || { echo "::error::the launcher link is gone after updating"; exit 1; }
+          if [ -d /etc/apparmor.d ]; then test -f /etc/apparmor.d/kralnu-dev-lab || { echo "::error::the sandbox permission is gone after updating"; exit 1; }; fi
+          ( sleep 22; cp upd.log early.log ) & timeout 25 kralnu-dev-lab > upd.log 2>&1 || code=$?
+          [ "${code:-0}" = "124" ] || { echo "::error::the updated app exited early"; grep -v dbus early.log | tail -20; exit 1; }
+          echo "updated from ${OLDTAG} to v$NEW in place, and it starts"
+          sudo apt-get remove -y -qq kralnu-dev-lab >/dev/null
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -237,7 +260,7 @@ jobs:
 
           **Android:** download \`kralnu-dev-lab-v$VERSION.apk\` on your phone and open it. Android will ask you to allow installs from your browser or Files app the first time. To update, install the newer APK over this one: your work stays.
 
-          **Linux (Pop!_OS, Ubuntu, Debian, Mint):** download \`kralnu-dev-lab-v$VERSION-linux-amd64.deb\` and open it with your software installer (or run \`sudo apt install ./kralnu-dev-lab-v$VERSION-linux-amd64.deb\`), then find Kralnu Dev Lab in your app list. To update, install the newer .deb: your work stays. **Any other Linux:** download the \`.AppImage\`, make it executable (right-click → Properties → Allow executing, or \`chmod +x\`) and double-click it (it needs libfuse2).
+          **Linux (Pop!_OS, Ubuntu, Debian, Mint):** download \`kralnu-dev-lab-v$VERSION-linux-amd64.deb\` and open it with your software installer (or run \`sudo apt install ./kralnu-dev-lab-v$VERSION-linux-amd64.deb\`), then find Kralnu Dev Lab in your app list. To update, press **Update** when the app says there's a new version (it asks for your password, installs over the old one and restarts), or install the newer .deb the same way: your work stays. **Any other Linux:** download the \`.AppImage\`, make it executable (right-click → Properties → Allow executing, or \`chmod +x\`) and double-click it (it needs libfuse2).
 
           Every tool is inside the apps (Pixel Art, Studio Art, Tileset Creator, Sound Lab, Audio Lab, Storyboard), so they work offline from the first launch. On Android, saving opens the share sheet; on Linux, the normal Save dialog.
 

@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.25.1';
+  const VERSION = '0.25.2';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -168,12 +168,39 @@
   // "Get Latest Version": clear caches, unregister SW, reload.
   // In the Android app it opens the latest release so the new APK can be installed.
   async function forceUpdate() {
+    if (DESKTOP && window.kdlDesktop && typeof window.kdlDesktop.installUpdate === 'function') return desktopUpdate();
     if (APP) { openExternal(RELEASES_URL); return; }
     try {
       if ('caches' in window) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
       if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); }
     } catch (e) {}
     location.reload();
+  }
+
+  // The Linux app updates itself (linux-app/updater.js): download, check, install over the old version, restart.
+  let updating = false;
+  async function desktopUpdate() {
+    if (updating) return; updating = true;
+    document.querySelectorAll('.banner.kdl-updating').forEach(b => b.remove());
+    const b = document.createElement('div');
+    b.className = 'banner kdl-updating'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite');
+    const msg = document.createElement('span'), btns = document.createElement('span');
+    b.append(msg, btns); document.body.append(b);
+    const say = t => { msg.textContent = t; };
+    const button = (label, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'btn small'; x.textContent = label; x.onclick = fn; btns.append(x); return x; };
+    const close = () => { const x = document.createElement('button'); x.type = 'button'; x.className = 'icon-btn'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '✕'; x.onclick = () => b.remove(); btns.append(x); };
+    const STAGES = { check: () => 'Checking for the new version…', download: p => `Downloading the update… ${p.pct}%`, install: () => 'Installing: type your password in the box that opens.', restart: () => 'Updated! Restarting the Dev Lab…' };
+    const off = window.kdlDesktop.onUpdateProgress(p => { const f = STAGES[p && p.stage]; if (f) say(f(p)); });
+    say('Saving your work…');
+    for (const fn of beforeReload) { try { await fn(); } catch (e) { /* keep going */ } }
+    let r;
+    try { r = await window.kdlDesktop.installUpdate(); } catch (e) { r = { ok: false, reason: 'error', message: e.message || String(e) }; }
+    off(); updating = false;
+    if (r && r.ok) { say(`Updated to v${r.version}! Restarting the Dev Lab…`); return; }
+    say((r && r.message) || 'The update didn\'t work.');
+    if (r && r.reason === 'cancelled') button('Try again', () => { b.remove(); desktopUpdate(); });
+    else if (r && r.reason !== 'up-to-date') button('Open the releases page', () => { openExternal(RELEASES_URL); b.remove(); });
+    close();
   }
 
   /* ---------- Install as an app (PWA) ----------
@@ -196,7 +223,7 @@
   }
   function installHelp() {
     if (NATIVE) return 'You are using the Android app. New versions are on ' + RELEASES_URL;
-    if (DESKTOP) return 'You are using the Linux app. New versions are on ' + RELEASES_URL;
+    if (DESKTOP) return 'You are using the Linux app. It updates itself: when the update banner shows, press Update (you\'ll be asked for your password). New versions are also on ' + RELEASES_URL;
     if (isStandalone()) return 'It is already installed: you are using the app.';
     if (isIOS()) return 'On iPhone/iPad: open this page in Safari, tap the Share button, then "Add to Home Screen".';
     return 'On Android: open this page in Chrome, tap the ⋮ menu, then "Install app" (or "Add to Home screen"). On a computer: click the install icon at the right of Chrome\'s address bar.';

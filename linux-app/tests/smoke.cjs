@@ -2,7 +2,8 @@
 // Electron driver and checks it really works as a desktop app:
 // launcher renders at the right version → it knows it's the Linux app (no service worker) → every tool opens
 // with no errors → Studio Art paints and saves a PNG through the download handler → links to websites don't
-// open inside the app → closing the window quits the app → work survives closing and reopening the app. Screenshots go to test-output/.
+// open inside the app → the Update button reaches the updater → closing the window quits the app → work survives
+// closing and reopening the app → updater dry run (real download + fingerprint check). Screenshots go to test-output/.
 // Run after `npm run dist`:  xvfb-run -a node tests/smoke.cjs
 const { _electron: electron } = require('playwright');
 const fs = require('node:fs');
@@ -103,6 +104,16 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     assert(win.url().startsWith('app://lab/'), 'navigated away: ' + win.url());
   });
 
+  await step('Update button: reaches the app\'s updater, and says so plainly when this copy can\'t update itself', async () => {
+    assert(await win.evaluate(() => typeof window.kdlDesktop.installUpdate === 'function' && typeof window.kdlDesktop.onUpdateProgress === 'function'), 'updater exposed');
+    // This test copy runs from a folder (not the .deb or an AppImage), so it must refuse and offer the releases page.
+    await win.evaluate(() => KDL.forceUpdate());
+    await win.waitForSelector('.banner.kdl-updating >> text=can\'t update itself', { timeout: 15000 });
+    assert(await win.locator('.banner.kdl-updating button', { hasText: 'Open the releases page' }).count() === 1, 'releases button');
+    await win.screenshot({ path: path.join(OUT, '07-update-banner.png') });
+    await win.locator('.banner.kdl-updating [aria-label=Dismiss]').click();
+  });
+
   await step('microphone and storage are available', async () => {
     const st = await win.evaluate(async () => ({ md: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), idb: !!window.indexedDB, secure: window.isSecureContext }));
     assert(st.md && st.idb && st.secure, JSON.stringify(st));
@@ -127,6 +138,21 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     await win.waitForSelector('.home-head');
     const names = await win.evaluate(async () => (await (await import('./js/storage.js')).listPaintings()).map(p => p.name));
     assert(names.includes('Linux test'), 'paintings: ' + names.join(', '));
+  });
+
+  await step('updater dry run: finds the latest release\'s .deb, downloads it and checks its fingerprint', async () => {
+    await Promise.race([app.close().catch(() => {}), new Promise(r => setTimeout(r, 10000))]);
+    try { process.kill(app.process().pid, 'SIGKILL'); } catch (e) { /* closed */ }
+    const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'kdl-upd-'));
+    app = await electron.launch({ executablePath: EXE, args: [`--user-data-dir=${prof}`], timeout: 60000,
+      env: { ...process.env, KDL_UPDATE_TEST_KIND: 'deb', KDL_UPDATE_TEST_AS_VERSION: '0.0.1', KDL_UPDATE_TEST_DRY_RUN: '1' } });
+    win = await app.firstWindow(); watch(win);
+    await win.waitForFunction(() => window.KDL && window.kdlDesktop, null, { timeout: 30000 });
+    const r = await win.evaluate(async () => { const seen = []; const off = window.kdlDesktop.onUpdateProgress(p => seen.push(p.stage)); const res = await window.kdlDesktop.installUpdate(); off(); return { res, seen: [...new Set(seen)] }; });
+    if (r.res.reason === 'error' && /GitHub said (403|429)/.test(r.res.message)) { console.log('     (GitHub turned this machine away: ' + r.res.message + ': skipped)'); return; }
+    assert(r.res.reason === 'dry-run' && r.res.size > 5e6, JSON.stringify(r));
+    assert(r.seen.includes('check') && r.seen.includes('download'), 'progress ' + r.seen);
+    console.log('     ' + r.res.message);
   });
 
   await step('no console errors', async () => { assert(!errors.length, errors.join('\n')); });

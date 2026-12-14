@@ -3,9 +3,10 @@
 // Saving: Electron turns the lab's <a download> links into the system Save dialog. Links to other sites open in
 // your normal browser. Microphone access (Sound Lab, Audio Lab) is allowed; nothing else is asked for.
 'use strict';
-const { app, BrowserWindow, protocol, shell, session, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, protocol, shell, session, Menu, nativeImage, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const updater = require('./updater');
 
 const WWW = path.join(__dirname, 'www');
 const START = 'app://lab/index.html';
@@ -96,6 +97,7 @@ if (!app.requestSingleInstanceLock()) {
       if (TEST_DOWNLOADS) { item.setSavePath(path.join(TEST_DOWNLOADS, name)); return; }
       item.setSaveDialogOptions({ title: `Save ${name}`, defaultPath: path.join(app.getPath('downloads'), name), buttonLabel: 'Save' });
     });
+    updater.register(ipcMain, VERSION);
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());
