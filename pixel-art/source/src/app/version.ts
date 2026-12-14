@@ -8,6 +8,7 @@ export const VERSION = typeof __LAB_VERSION__ === 'string' ? __LAB_VERSION__ : '
 declare const __DEV_LAB__: boolean | undefined;
 export const IN_DEV_LAB = typeof __DEV_LAB__ !== 'undefined' && !!__DEV_LAB__;
 
-export const REPO = IN_DEV_LAB ? 'kralnu90/dev-lab' : 'kralnu90/pixel-editor';
+// Updates come from the Dev Lab's releases (Pixel Art's old standalone repo is archived).
+export const REPO = 'kralnu90/dev-lab';
 export const VERSION_URL = `https://raw.githubusercontent.com/${REPO}/main/version.json`;
 export const RELEASES_URL = `https://github.com/${REPO}/releases/latest`;

@@ -6,6 +6,7 @@ Kris felt the Pixel Art import (session 6, from kralnu90/pixel-editor) "didn't c
 - New workflow `.github/workflows/pixel-art.yml` ("Pixel Art (build from source)"): on changes to `pixel-art/source/**`, `version.json` or itself (and by hand): secret scan → `npm ci` → `npm run build` (tsc + Vite `KDL_LAB=1` + `sw-files.js`) → `npm test` → Studio Art e2e suites that use Pixel Art (phase3, daily, practice, mine, scenes) with Playwright against the fresh build → commits the build to the same branch as github-actions[bot] (`contents: write`, no secrets). **Releases: bump `version.json` on the work branch and let this workflow commit the build before merging**, because a bot push to main doesn't start the app release.
 - Source: "Pixel Art" everywhere the user sees it (splash, home header, credits, review subject, support line, page title, manifest short name, .aseprite size error, export metadata `app`). Kept: IndexedDB `kralnu-pixel-labs` and `kdl:pixel-art:` (renaming would lose sprites/settings). `VERSION` = the lab's (`__LAB_VERSION__` from `version.json` via `vite.config.ts`); changelog keeps the 0.x history under a 0.25.1 entry. Removed `capacitor.config.ts`, `source/version.json`, the `android:sync` script; archived the standalone docs in `docs/archive/` (image links fixed); README and NOTES rewritten for the lab; Drive setup doc says the lab app needs its own Android OAuth client (`com.kralnugames.devlab` + release SHA-1). `scripts/check-secrets.sh` now excludes itself from the lab root too (it flagged its own patterns). `@capacitor/android`/`@capacitor/cli` left in package.json so the lockfile (and `npm ci`) stays valid.
 - Versions 0.25.1 (lab.js, version.json, sw.js cache, android/linux package.json), lab What's New.
+- 14 Dec: Kris archived kralnu90/pixel-editor ("everything under one roof"). Removed every pointer to it (lab README, Pixel Art README/NOTES, `REPO` in version.ts is always dev-lab, GitHub-token and Pop!_OS guides); `docs/archive/` deleted (history is in git and the archived repo); GOOGLE_DRIVE_SETUP.md rewritten for the Dev Lab app (keep the 28 Nov project, Web and rclone clients; add an Android client for `com.kralnugames.devlab` with the Dev Lab release keystore's SHA-1). Old What's New entries and session logs that mention it are left as history.
 
 ## Session 26 – 13 Dec 2026 (v0.25.0) – Practice library: perspective scenes
 First of the agreed list (then: own templates, materials at any light, hand-tidied 16 px, synced daily history, smooth daily coach page).
@@ -260,14 +261,14 @@ Kris asked for different lasso types, an animation file type, more brush presets
 **Stubs / known limits (be honest)**
 - PSD is export only (no PSD import); text, masks and adjustment layers don't exist in Studio Art so none are written. Only checked with Pillow and ImageMagick here, not in Photoshop/Krita/GIMP.
 - Pixel Art sprites are at most 256 px a side, so big paintings lose detail; colour reduction is median cut without dithering, so gradients band. Sprites and levels come in as their first frame only (no animation).
-- The Pixel Art handoff is web only and lives in the lab copy; the pixel-editor repo (APK) doesn't have it yet (drift noted in Session 6).
+- ~~The Pixel Art handoff is web only and lives in the lab copy; the pixel-editor repo (APK) doesn't have it yet.~~ Settled: Pixel Art lives only in the lab (pixel-editor archived 14 Dec).
 - Timelapse frames are only on this device (not in `.studioart.json` files, not synced); frames are snapshots every 2 s, so very quick edits between frames are skipped. Video is recorded in real time (a 30 s timelapse takes ~32 s) and the format depends on the browser (MP4 or WebM).
 - Greyscale/Squint use a CSS filter on the whole view, so the selection lines are greyed/blurred too.
 - Not yet tested on a real tablet with a pen.
 
 **Next**
 - Studio Art is complete (3 of 3). Possible later: PSD import, dithering for pixel art, selection add/subtract and magic wand, brush-textured shapes.
-- Port the Pixel Art handoff to the pixel-editor repo, or decide that Pixel Art lives only in the lab.
+- ~~Port the Pixel Art handoff to the pixel-editor repo, or decide that Pixel Art lives only in the lab.~~ Decided: only in the lab.
 
 ## Session 17 – 1 Dec 2026 (v0.17.0) – Studio Art Phase 2 (more ways to paint)
 **Done**

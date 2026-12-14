@@ -8,7 +8,7 @@ _In Kralnu Dev Lab since v0.6 (30 Nov 2026). Tidied up 13 Dec 2026 (lab v0.25): 
 - Name: "Pixel Art" everywhere the user sees it (was "Kralnu Pixel Labs"). Kept on purpose: the IndexedDB name `kralnu-pixel-labs` and the `kdl:pixel-art:` settings prefix (renaming would lose saved sprites).
 - Version: `VERSION` = the lab's, injected as `__LAB_VERSION__` by `vite.config.ts` from `../../version.json`. `changelog.ts` keeps the pre-lab history (0.x) under the new 0.25.0 entry.
 - Android: the Dev Lab APK (`com.kralnugames.devlab`, `android-app/`) bundles the same Capacitor plugins (secure storage, social login, filesystem, share, network, browser, app). Google Drive sign-in there needs an Android OAuth client for `com.kralnugames.devlab` + the release key's SHA-1 (the clients made on 28 Nov were for the old `com.kralnugames.pixellabs` app).
-- Removed: `capacitor.config.ts` and the `android:sync` script (the standalone Android project lives in pixel-editor), `version.json`. Archived: `docs/archive/` (old APK install guide, roadmap, overview, setup checklist). `@capacitor/android` and `@capacitor/cli` are still in package.json to keep the lockfile unchanged; they're unused here.
+- Removed: `capacitor.config.ts`, the `android:sync` script and `version.json`; on 14 Dec the standalone docs (old APK install guide, roadmap, overview, setup checklist) too, and the old repo kralnu90/pixel-editor was archived by Kris: everything lives in the Dev Lab now and nothing points at the old repo. The Drive and GitHub-token guides are rewritten for the Dev Lab app. `@capacitor/android` and `@capacitor/cli` are still in package.json to keep the lockfile unchanged; they're unused here.
 
 ---
 

@@ -149,7 +149,7 @@ journalctl --user -u rclone-kralnu -n 50   # recent log
    first).
 
 Limits: GNOME uses its own Google app, so new files it creates are invisible
-to Kralnu Pixel Labs, and saving over a sprite may not reach the phone. Use
+to Pixel Art, and saving over a sprite may not reach the phone. Use
 it for looking and copying; use rclone for saving.
 
 ---

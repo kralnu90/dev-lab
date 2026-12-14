@@ -1,5 +1,5 @@
 {
-  "comment": "Kralnu Pixel Labs mark: an original 16x16 pixel K. K=gold, S=shadow (auto), P=pink, T=teal",
+  "comment": "Pixel Art mark: an original 16x16 pixel K. K=gold, S=shadow (auto), P=pink, T=teal",
   "colors": { "bg": "#1b1726", "K": "#ffc94d", "S": "#b0662a", "P": "#ff5d8f", "T": "#3ddbd9" },
   "rows": [
     "................",

@@ -16,7 +16,7 @@ This works fine from Chrome on your phone. No laptop needed.
    **Settings → Developer settings → Personal access tokens → Fine-grained
    tokens → Generate new token**). In the app, **Settings → GitHub publishing →
    Create a token on GitHub** opens the same page.
-2. **Token name:** `Kralnu Pixel Labs – phone` (use a separate token per device,
+2. **Token name:** `Kralnu Dev Lab – phone` (use a separate token per device,
    e.g. `… – tablet`, so you can revoke one without the other).
 3. **Expiration:** pick **90 days** or a custom date up to a year. The app warns
    you 14 days before it runs out.

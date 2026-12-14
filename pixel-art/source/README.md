@@ -1,8 +1,8 @@
 # 🎨 Pixel Art – Kralnu Dev Lab
 
 The Dev Lab's pixel-art tool: draw, animate and export sprites, reads and writes `.aseprite`, works offline, and
-syncs with Google Drive and GitHub from the Android app. It started life as its own app, Kralnu Pixel Labs
-([kralnu90/pixel-editor](https://github.com/kralnu90/pixel-editor)), and now lives here.
+syncs with Google Drive and GitHub from the Android app. It started life as its own app (Kralnu Pixel Labs); it all
+lives here now, and the old repo is archived.
 
 ## Building
 
@@ -16,7 +16,7 @@ Pages and the Dev Lab apps serve as it is.
 - Locally (with network): `npm ci`, then `npm run build` (type check + build + offline file list) and `npm test`.
 - Version: Pixel Art shows the Dev Lab's version (`dev-lab/version.json`); there's no separate one.
 - The Android app is the Dev Lab's (`android-app/`, package `com.kralnugames.devlab`); the Capacitor plugins Pixel
-  Art uses are installed there. The old standalone APK and its setup docs are in `docs/archive/`.
+  Art uses are installed there.
 
 ![The editor on a tablet, with a pixel heart on the canvas](docs/images/editor.png)
 
@@ -37,6 +37,9 @@ Pages and the Dev Lab apps serve as it is.
 - **Palette Lab** on the home screen for brewing your own palettes: hex entry, colour wheel, mixing, sorting and `.gpl` import/export. Every palette syncs to your phone, tablet and Aseprite on the laptop.
 - **Colour wheel** that shows your whole palette as dots on a wheel. Tap one to use it, or drag to find a new colour.
 - **Colour mixing** that blends any two colours, plus **ramps** of even steps for shading. Smooth mixing keeps blends bright instead of muddy.
+
+![The colour wheel with a palette shown as dots](docs/images/wheel.png) ![Mixing two colours into a ramp](docs/images/mix.png)
+
 
 **🎞 Layers and animation**
 - Layers: add, reorder, hide, rename, and change opacity.
@@ -65,14 +68,14 @@ The app tells you when a new version is out, and **More → Get Latest Version**
 
 | | |
 |---|---|
-| 📲 Install & build | [BUILD_AND_INSTALL.md](docs/archive/BUILD_AND_INSTALL.md) (old standalone APK) |
+| 📲 Install | the Dev Lab app from the [latest dev-lab release](https://github.com/kralnu90/dev-lab/releases/latest); building: see **Building** above |
 | ☁️ Google Drive (phone/tablet) | [GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md) |
 | 💻 Google Drive on Pop!_OS | [POPOS_DRIVE.md](docs/POPOS_DRIVE.md) |
 | 🚀 GitHub publishing | [GITHUB_TOKEN.md](docs/GITHUB_TOKEN.md) |
 | 📶 Bluetooth to the laptop | [BLUETOOTH_POPOS.md](docs/BLUETOOTH_POPOS.md) |
 | 🎮 Using sprites in web games | [GAME_ASSETS.md](docs/GAME_ASSETS.md) |
 | 🧪 Testing | [TESTING.md](docs/TESTING.md) |
-| 🗂 Project overview, roadmap & notes | [PROJECT_OVERVIEW.md](docs/archive/PROJECT_OVERVIEW.md) · [ROADMAP.md](docs/archive/ROADMAP.md) · [NOTES.md](NOTES.md) |
+| 🗂 Notes | [NOTES.md](NOTES.md) |
 
 ## For developers
 
