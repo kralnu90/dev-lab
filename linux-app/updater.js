@@ -20,7 +20,9 @@ const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 // Test switches (the Linux smoke test only): KDL_UPDATE_TEST_KIND pretends to be a .deb/AppImage install,
 // KDL_UPDATE_TEST_AS_VERSION pretends to be an older version, KDL_UPDATE_TEST_DRY_RUN=1 downloads and checks the
 // file but installs nothing.
-const TEST = { kind: process.env.KDL_UPDATE_TEST_KIND || '', as: process.env.KDL_UPDATE_TEST_AS_VERSION || '', dry: process.env.KDL_UPDATE_TEST_DRY_RUN === '1' };
+const TEST = { kind: process.env.KDL_UPDATE_TEST_KIND || '', as: process.env.KDL_UPDATE_TEST_AS_VERSION || '', dry: process.env.KDL_UPDATE_TEST_DRY_RUN === '1',
+  // CI only: GitHub often turns shared test machines away (403) unless the request carries the workflow's token.
+  token: process.env.KDL_UPDATE_TEST_TOKEN || '' };
 
 /** 'deb', 'appimage' or 'other' (e.g. running from a folder while developing). */
 function installKind() {
@@ -38,7 +40,8 @@ function isNewer(a, b) {
 
 /** The latest release and the file this install needs from it, or a reason why not. */
 async function latestAsset(kind, current) {
-  const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+  const headers = { Accept: 'application/vnd.github+json' }; if (TEST.token) headers.Authorization = `Bearer ${TEST.token}`;
+  const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers, cache: 'no-store' });
   if (!r.ok) throw new Error(`GitHub said ${r.status} when asked for the latest release`);
   const j = await r.json(), version = String(j.tag_name || '').replace(/^v/, '');
   if (!isNewer(version, current)) return { upToDate: true, version };

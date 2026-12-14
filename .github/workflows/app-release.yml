@@ -152,10 +152,12 @@ jobs:
           [ "${code:-0}" = "124" ] || { echo "::error::the app exited early"; exit 1; }
           ! grep -i "FATAL" early.log
 
-      - name: Smoke test (every tool, saving, links, restart)
-        timeout-minutes: 6
+      - name: Smoke test (every tool, saving, links, restart, updater)
+        timeout-minutes: 7
         working-directory: linux-app
-        run: DEBUG=pw:browser timeout 300 node tests/smoke.cjs
+        env:
+          KDL_UPDATE_TEST_TOKEN: ${{ github.token }}  # only for the updater dry run's request to the GitHub API
+        run: DEBUG=pw:browser timeout 360 node tests/smoke.cjs
 
       - name: AppImage starts
         timeout-minutes: 3
