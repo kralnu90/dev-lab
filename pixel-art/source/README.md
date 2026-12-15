@@ -26,7 +26,7 @@ Pages and the Dev Lab apps serve as it is.
 - Canvases from 8×8 to 256×256, with templates to get started quickly.
 - Pinch to zoom and drag with two fingers to pan. A pixel grid appears as you zoom in.
 - Undo with a two-finger tap, redo with a three-finger tap.
-- Tools: pixel-perfect pencil, eraser, **shade brush** (one palette step lighter or darker per stroke), fill, line, rectangle, ellipse, eyedropper, select & move, and X/Y mirror.
+- Tools: pixel-perfect pencil, eraser, **shade brush** (one palette step lighter or darker per stroke), **dither brush** (25/50/75%), fill, **replace colour**, line, rectangle, ellipse, eyedropper, X/Y mirror, and selections: box, **lasso** and **magic wand** with add / take away, move, invert, clear, **outline**, and **turn & size** (rotate, flip, half, double).
 - **Practice checks** in the 👁 View menu: **Check my pixels** (circles lone pixels, doubled corners and lumpy curves, lists near-duplicate colours), **Greyscale check** for values, and a **1× preview** at actual size.
 - **Stylus mode** with palm rejection, so the pen draws and your hand can rest on the screen.
 - **Cursor mode** for precise pixel work with a fingertip.

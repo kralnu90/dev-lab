@@ -1,4 +1,5 @@
 import { Editor, ToolId } from '../editor/editor';
+import type { SelMode, DitherPattern } from '../core/selmask';
 import { CanvasView } from '../editor/view';
 import { Sprite } from '../core/sprite';
 import { makeThumb } from './thumbs';
@@ -25,16 +26,20 @@ import { openExportPanel } from './exportPanel';
 interface Group { id: string; label: string; tools: ToolId[]; }
 
 const GROUPS: Group[] = [
-  { id: 'draw', label: 'Draw', tools: ['pencil', 'eraser', 'shade'] },
+  { id: 'draw', label: 'Draw', tools: ['pencil', 'eraser', 'shade', 'dither'] },
   { id: 'shape', label: 'Shapes', tools: ['line', 'rect', 'ellipse'] },
-  { id: 'fill', label: 'Fill', tools: ['fill', 'picker'] },
-  { id: 'select', label: 'Select', tools: ['select'] },
+  { id: 'fill', label: 'Fill', tools: ['fill', 'replace', 'picker'] },
+  { id: 'select', label: 'Select', tools: ['select', 'lasso', 'wand'] },
 ];
 
 const TOOL_INFO: Record<ToolId, { name: string; icon: IconName }> = {
   pencil: { name: 'Pencil', icon: 'pencil' },
   eraser: { name: 'Eraser', icon: 'eraser' },
   shade: { name: 'Shade', icon: 'shade' },
+  dither: { name: 'Dither', icon: 'dither' },
+  replace: { name: 'Replace', icon: 'replace' },
+  lasso: { name: 'Lasso', icon: 'lasso' },
+  wand: { name: 'Wand', icon: 'wand' },
   line: { name: 'Line', icon: 'line' },
   rect: { name: 'Rectangle', icon: 'rect' },
   ellipse: { name: 'Ellipse', icon: 'ellipse' },
@@ -278,32 +283,115 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       html: `${icon(TOOL_INFO[t].icon)}<span>${TOOL_INFO[t].name}</span>`,
       onclick: () => { blip('tap'); closePopover(); ed.setTool(t); },
     })));
-    if (g.tools.length > 1) pop.append(toolsRow);
+    if (g.tools.length > 1 && g.id !== 'select') pop.append(toolsRow); // the Select menu builds its own
     if (g.id === 'draw' && ed.tool === 'shade') {
       pop.append(
         toggleRow('Darken', ed.opts.shadeDarker, (v) => { ed.opts.shadeDarker = v; saveSettings({ shadeDarker: v }); renderToolbar(); }, 'Off: each pixel you brush steps one palette colour lighter. On: one darker.'),
         toggleRow('Follow palette order', ed.opts.shadeByOrder, (v) => { ed.opts.shadeByOrder = v; saveSettings({ shadeByOrder: v }); }, 'Step to the swatch right next to it, so your ramps go exactly the way you laid them out'),
         h('p', { class: 'hint' }, 'Each pixel moves once per stroke; brush again for another step. It stays in the same colour family. Make a ramp in Palette → Mix if a colour has nowhere to go.'));
-    } else if (g.id === 'draw') {
+    } else if (g.id === 'draw' && ed.tool !== 'dither') {
       pop.append(toggleRow('Pixel-perfect', ed.opts.pixelPerfect, (v) => { ed.opts.pixelPerfect = v; saveSettings({ pixelPerfect: v }); }, 'Removes doubled corner pixels'));
     } else if (g.id === 'shape') {
       pop.append(toggleRow('Filled', ed.opts.filled, (v) => { ed.opts.filled = v; }, 'Rectangle and ellipse'));
     } else if (g.id === 'select') {
-      const act = (ic: IconName, label: string, fn: () => void) => h('button', { class: 'pop-tool', html: `${icon(ic)}<span>${label}</span>`, onclick: () => { blip('tap'); fn(); closePopover(); } });
-      pop.append(h('div', { class: 'pop-tools' },
-        act('select', 'All', () => ed.selectAll()),
-        act('close', 'Deselect', () => ed.deselect()),
-        act('trash', 'Clear', () => ed.clearSelection())),
-        h('div', { class: 'pop-tools' },
-          act('flipH', 'Flip H', () => ed.flipSelection('h')),
-          act('flipV', 'Flip V', () => ed.flipSelection('v')),
-          act('palette', 'Recolour', () => openRecolor())),
-        h('p', { class: 'hint' }, 'Drag to select. Drag inside the box to move.'));
+      buildSelectPopover(pop, 'main');
+    } else if (g.id === 'fill' && ed.tool === 'replace') {
+      pop.append(
+        toggleRow('All layers', ed.opts.replaceAllLayers, (v) => { ed.opts.replaceAllLayers = v; }),
+        toggleRow('All frames', ed.opts.replaceAllFrames, (v) => { ed.opts.replaceAllFrames = v; }),
+        h('p', { class: 'hint' }, 'Tap a pixel: every pixel of that colour (inside the selection, if there is one) becomes your current colour. One undo puts it back.'));
     } else if (g.id === 'fill') {
       pop.append(h('p', { class: 'hint' }, ed.tool === 'fill' ? 'Fills touching pixels of the same colour.' : 'Tap the canvas to pick a colour.'));
     }
+    if (g.id === 'draw' && ed.tool === 'dither') buildDitherOptions(pop);
     placePopover(pop, anchor);
   };
+
+  /** A row of choices where one is on. */
+  const seg = <T extends string>(items: [T, string, IconName?][], value: T, pick: (v: T) => void) => h('div', { class: 'pop-tools seg' },
+    ...items.map(([v, label, ic]) => h('button', {
+      class: `pop-tool ${v === value ? 'on' : ''}`, html: ic ? `${icon(ic)}<span>${label}</span>` : `<span>${label}</span>`,
+      onclick: () => { blip('tap'); pick(v); },
+    })));
+
+  const buildDitherOptions = (pop: HTMLElement) => {
+    const render = () => {
+      pop.querySelector('.dither-opts')?.remove();
+      const pal = ed.sprite.palette.filter((c) => c >>> 24);
+      const box = h('div', { class: 'dither-opts' },
+        h('p', { class: 'pop-title' }, 'Pattern'),
+        seg<DitherPattern>([['light', '25%'], ['checker', '50%'], ['heavy', '75%']], ed.opts.dither, (v) => { ed.opts.dither = v; render(); }),
+        h('div', { class: 'stepper' }, h('span', {}, 'Brush size'),
+          h('button', { class: 'btn btn-small', onclick: () => { ed.opts.ditherSize = Math.max(1, ed.opts.ditherSize - 1); render(); } }, '−'),
+          h('b', { class: 'num' }, String(ed.opts.ditherSize)),
+          h('button', { class: 'btn btn-small', onclick: () => { ed.opts.ditherSize = Math.min(4, ed.opts.ditherSize + 1); render(); } }, '+')),
+        h('p', { class: 'pop-title' }, 'Gaps'),
+        h('div', { class: 'dither-back' },
+          h('button', { class: `dither-none ${ed.opts.ditherBack ? '' : 'on'}`, onclick: () => { ed.opts.ditherBack = 0; render(); } }, 'Leave'),
+          ...pal.map((c) => h('button', { class: `swatch ${ed.opts.ditherBack === c ? 'on' : ''}`, style: { background: toCss(c) }, title: toHex(c), 'aria-label': `Gaps ${toHex(c)}`, onclick: () => { ed.opts.ditherBack = c; render(); } }))),
+        h('p', { class: 'hint' }, 'Paints your colour in the pattern. The gaps stay as they are, or take the colour you pick here. The pattern lines up across strokes, so you can brush in bits.'));
+      pop.append(box);
+    };
+    render();
+  };
+
+  /** The Select group's menu: tools and mode, then Edit / Turn & size / Outline pages. */
+  const buildSelectPopover = (pop: HTMLElement, page: 'main' | 'edit' | 'turn' | 'outline') => {
+    const go = (p: typeof page) => { blip('tap'); pop.replaceChildren(); buildSelectPopover(pop, p); };
+    const act = (ic: IconName, label: string, fn: () => void, keep = false) => h('button', { class: 'pop-tool', html: `${icon(ic)}<span>${label}</span>`, onclick: () => { blip('tap'); fn(); if (!keep) closePopover(); } });
+    const back = () => h('button', { class: 'pop-back', onclick: () => go('main') }, '‹ Back');
+    if (page === 'main') {
+      pop.append(h('div', { class: 'pop-tools' }, ...(['select', 'lasso', 'wand'] as ToolId[]).map((t) => h('button', {
+        class: `pop-tool ${ed.tool === t ? 'on' : ''}`, html: `${icon(TOOL_INFO[t].icon)}<span>${TOOL_INFO[t].name}</span>`,
+        onclick: () => { blip('tap'); ed.setTool(t); pop.replaceChildren(); buildSelectPopover(pop, 'main'); },
+      }))),
+      seg<SelMode>([['new', 'New'], ['add', 'Add'], ['subtract', 'Take away']], ed.opts.selMode, (v) => { ed.opts.selMode = v; pop.replaceChildren(); buildSelectPopover(pop, 'main'); }));
+      if (ed.tool === 'wand') pop.append(toggleRow('Touching only', ed.opts.wandContiguous, (v) => { ed.opts.wandContiguous = v; }, 'Off: that colour everywhere on the layer'));
+      pop.append(
+        h('div', { class: 'pop-tools' },
+          h('button', { class: 'pop-tool', html: `${icon('sparkle')}<span>Edit…</span>`, onclick: () => go('edit') }),
+          h('button', { class: 'pop-tool', html: `${icon('redo')}<span>Turn & size…</span>`, onclick: () => go('turn') })),
+        h('p', { class: 'hint' }, ed.tool === 'wand' ? 'Tap a colour to select it.' : ed.tool === 'lasso' ? 'Draw round what you want. Drag inside the selection to move it.' : 'Drag to select. Drag inside the selection to move it.'));
+    } else if (page === 'edit') {
+      pop.append(back(),
+        h('div', { class: 'pop-tools' },
+          act('select', 'All', () => ed.selectAll()),
+          act('close', 'Deselect', () => ed.deselect()),
+          act('filmAdd', 'Invert', () => ed.invertSelection())),
+        h('div', { class: 'pop-tools' },
+          act('trash', 'Clear', () => ed.clearSelection()),
+          act('palette', 'Recolour', () => openRecolor()),
+          h('button', { class: 'pop-tool', html: `${icon('rect')}<span>Outline…</span>`, onclick: () => go('outline') })));
+    } else if (page === 'turn') {
+      const what = ed.selection ? 'the selection' : 'the whole layer';
+      pop.append(back(),
+        h('div', { class: 'pop-tools' },
+          act('undo', 'Left 90°', () => ed.transformSelection('ccw'), true),
+          act('redo', 'Right 90°', () => ed.transformSelection('cw'), true),
+          act('flipH', 'Flip H', () => ed.transformSelection('flipH'), true),
+          act('flipV', 'Flip V', () => ed.transformSelection('flipV'), true)),
+        h('div', { class: 'pop-tools' },
+          act('zoomOut', 'Half', () => ed.transformSelection({ scale: 0.5 }), true),
+          act('zoomIn', 'Double', () => ed.transformSelection({ scale: 2 }), true),
+          act('duplicate', '180°', () => ed.transformSelection('180'), true)),
+        h('p', { class: 'hint' }, `Works on ${what}. Pixels stay crisp, and stay picked up so you can drag them into place. Anything pushed off the edge comes back if you turn it back before putting it down.`));
+    } else {
+      const o = outlineOpts;
+      pop.append(back(),
+        h('p', { class: 'pop-title' }, 'Outline in your current colour'),
+        seg<'outside' | 'inside'>([['outside', 'Outside'], ['inside', 'Inside']], o.inside ? 'inside' : 'outside', (v) => { o.inside = v === 'inside'; pop.replaceChildren(); buildSelectPopover(pop, 'outline'); }),
+        toggleRow('Corners', o.corners, (v) => { o.corners = v; }, 'Fill the diagonal corners too (a solid outline)'),
+        toggleRow('All frames', o.allFrames, (v) => { o.allFrames = v; }),
+        h('button', { class: 'btn btn-primary wide', onclick: () => {
+          const n = ed.outline(o);
+          blip(n ? 'ok' : 'error');
+          toast(n ? `Outlined: ${n} pixel${n === 1 ? '' : 's'}` : 'Nothing to outline here');
+          closePopover();
+        } }, 'Add outline'),
+        h('p', { class: 'hint' }, `Around everything on "${ed.layer.name}"${ed.selection ? ', inside the selection' : ''}. Outside goes on the empty pixels next to your shapes; Inside paints their edge.`));
+    }
+  };
+  const outlineOpts = { inside: false, corners: false, allFrames: false };
 
   const openMirrorPopover = (anchor: HTMLElement) => {
     const pop = h('div', { class: 'popover' },
@@ -469,7 +557,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   window.addEventListener('pagehide', saveNow);
 
   // ---------------------------------------------------------------- keyboard (desktop / BT keyboard)
-  const keys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', s: 'shade', l: 'line', u: 'rect', o: 'ellipse', g: 'fill', i: 'picker', m: 'select' };
+  const keys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', s: 'shade', d: 'dither', r: 'replace', q: 'lasso', w: 'wand', l: 'line', u: 'rect', o: 'ellipse', g: 'fill', i: 'picker', m: 'select' };
   const onKey = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const k = e.key.toLowerCase();
@@ -491,6 +579,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
 
   // ---------------------------------------------------------------- wiring
   ed.on((what) => {
+    if (what === 'replace-none') { blip('error'); toast('Tap a pixel of the colour to replace (not your current colour)'); }
+    if (what === 'too-big') { blip('error'); toast('That would be bigger than 1024 pixels'); }
     if (what === 'tool') {
       const g = GROUPS.find((gr) => gr.tools.includes(ed.tool));
       if (g) lastTool[g.id] = ed.tool;

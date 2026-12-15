@@ -1,4 +1,5 @@
 import { greyscaleInPlace } from '../core/shading';
+import { maskEdges } from '../core/selmask';
 import { Editor } from './editor';
 import { compositeFrame } from '../core/sprite';
 
@@ -81,6 +82,8 @@ export class CanvasView {
   preview1x = false;
   /** Pixel checker marks to draw over the canvas (sprite coordinates). */
   checkMarks: { x: number; y: number; color: string }[] = [];
+  private selEdgesFor: object | null = null;
+  private selEdges: [number, number, number, number][] = [];
   reference: ReferenceImage | null = null;
   /** When true, one-finger drags move the reference image instead of drawing. */
   adjustReference = false;
@@ -224,7 +227,7 @@ export class CanvasView {
 
   private loop = () => {
     if (this.destroyed) return;
-    const animSel = !!this.ed.selection;
+    const animSel = !!this.ed.selection || !!this.ed.lassoPath;
     if (this.dirty || this.lastRev !== this.ed.revision || animSel) this.render();
     this.raf = requestAnimationFrame(this.loop);
   };
@@ -344,19 +347,39 @@ export class CanvasView {
       ctx.setLineDash([]);
     }
 
-    // Selection marching ants
+    // Selection marching ants (around any shape)
     const sel = this.ed.selection;
     if (sel) {
-      const rx = x0 + sel.x * s + 0.5, ry = y0 + sel.y * s + 0.5, rw = sel.w * s - 1, rh = sel.h * s - 1;
       ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (!sel.mask) ctx.rect(x0 + sel.x * s + 0.5, y0 + sel.y * s + 0.5, sel.w * s - 1, sel.h * s - 1);
+      else {
+        if (this.selEdgesFor !== sel) { this.selEdgesFor = sel; this.selEdges = maskEdges(sel); }
+        for (const [ax, ay, bx, by] of this.selEdges) {
+          ctx.moveTo(x0 + ax * s + 0.5, y0 + ay * s + 0.5);
+          ctx.lineTo(x0 + bx * s + 0.5, y0 + by * s + 0.5);
+        }
+      }
       ctx.strokeStyle = '#000';
       ctx.setLineDash([4, 4]);
       ctx.lineDashOffset = -((performance.now() / 60) % 8);
-      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.stroke();
       ctx.strokeStyle = '#fff';
       ctx.lineDashOffset += 4;
-      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.stroke();
       ctx.setLineDash([]);
+    }
+    // Lasso being drawn
+    const lp = this.ed.lassoPath;
+    if (lp && lp.length > 1) {
+      ctx.beginPath();
+      lp.forEach((p, i) => { const X = x0 + (p.x + 0.5) * s, Y = y0 + (p.y + 0.5) * s; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(77,210,255,0.15)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#4dd2ff';
+      ctx.stroke();
     }
 
     // Pixel checker marks

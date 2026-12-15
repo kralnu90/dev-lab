@@ -261,11 +261,12 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
     assert((await px(4, 4)) === g, 'cancel restores');
   });
 
-  await step('Recolour: Apply is one undo step and recolours the used swatches; Select menu has it too', async () => {
+  await step('Recolour: Apply is one undo step and recolours the used swatches; Select → Edit has it too', async () => {
     const g = await px(4, 4), r2 = await px(5, 10);
     const pal0 = await E(() => globalThis.__pixelEditor.ed.sprite.palette.slice());
     await toolBtn('Select').click(); // switch to Select…
     await toolBtn('Select').click(); // …and open its menu
+    await page.locator('.popover .pop-tool', { hasText: 'Edit…' }).click();
     await page.locator('.popover .pop-tool', { hasText: 'Recolour' }).click();
     const bar = page.locator('.recolor-bar');
     await bar.waitFor();

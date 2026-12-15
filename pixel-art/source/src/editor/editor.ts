@@ -1,14 +1,19 @@
 import { shadeStep, shadeStepByOrder } from '../core/shading';
+import { Sel, SelMode, selHas, combine, sameSel, fromFull, toFull, lassoMask, wandMask, turnBlock, scaleBlock, Turn, outlineCel, ditherOn, DitherPattern } from '../core/selmask';
 import { RGBA, TRANSPARENT } from '../core/color';
 import { Sprite, Layer, Frame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
 import { History, Command, pixelDiffCommand, simpleCommand } from '../core/history';
 import { line, rect, ellipse, floodFill, PixelPerfectTracker, Pt } from '../core/raster';
 
-export type ToolId = 'pencil' | 'eraser' | 'shade' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select';
+export type ToolId = 'pencil' | 'eraser' | 'shade' | 'dither' | 'line' | 'rect' | 'ellipse' | 'fill' | 'replace' | 'picker' | 'select' | 'lasso' | 'wand';
+
+/** Tools that pick pixels out rather than change them. */
+export const SELECT_TOOLS: ToolId[] = ['select', 'lasso', 'wand'];
+const isSelectTool = (t: ToolId) => SELECT_TOOLS.includes(t);
 
 export interface Rect { x: number; y: number; w: number; h: number; }
 
-interface Floating { buf: Uint32Array; w: number; h: number; x: number; y: number; base: Uint32Array; }
+interface Floating { buf: Uint32Array; mask?: Uint8Array; w: number; h: number; x: number; y: number; base: Uint32Array; }
 
 interface DocState { layers: Layer[]; frames: Frame[]; cels: Map<string, Uint32Array>; layerId: number; frameId: number; }
 
@@ -24,8 +29,12 @@ interface Stroke {
   shaded?: Set<number>;
   // select tool
   selMode?: 'new' | 'move';
-  selStart?: Rect | null;
+  selStart?: Sel | null;
   moved?: boolean;
+  /** Lasso: the points dragged through so far. */
+  lasso?: Pt[];
+  /** Dither brush: pixels already painted in this stroke. */
+  dithered?: Set<number>;
 }
 
 export interface ToolOptions {
@@ -37,6 +46,17 @@ export interface ToolOptions {
   wrap: boolean;
   /** Shading brush: step towards darker palette colours instead of lighter. */
   shadeDarker: boolean;
+  /** How a new selection meets the old one. */
+  selMode: SelMode;
+  /** Magic wand: only touching pixels (off = that colour everywhere). */
+  wandContiguous: boolean;
+  /** Dither brush pattern, size (1–4 px square) and the colour for the gaps (0 = leave them). */
+  dither: DitherPattern;
+  ditherSize: number;
+  ditherBack: RGBA;
+  /** Replace colour: also in every layer / every frame. */
+  replaceAllLayers: boolean;
+  replaceAllFrames: boolean;
   /** Shading brush: step to the next palette slot (your own ramp order) instead of the nearest lighter/darker colour. */
   shadeByOrder: boolean;
 }
@@ -51,8 +71,11 @@ export class Editor {
   frameId: number;
   color: RGBA;
   tool: ToolId = 'pencil';
-  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false, shadeDarker: false, shadeByOrder: false };
-  selection: Rect | null = null;
+  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false, shadeDarker: false, shadeByOrder: false,
+    selMode: 'new', wandContiguous: true, dither: 'checker', ditherSize: 3, ditherBack: 0, replaceAllLayers: false, replaceAllFrames: false };
+  selection: Sel | null = null;
+  /** Lasso being drawn (for the view). */
+  lassoPath: Pt[] | null = null;
   private floating: Floating | null = null;
   private stroke: Stroke | null = null;
   private listeners = new Set<(what: string) => void>();
@@ -83,11 +106,11 @@ export class Editor {
 
   /** True if the current tool would change pixels on a hidden layer. */
   get blockedByHiddenLayer() {
-    return !this.layer.visible && this.tool !== 'picker' && this.tool !== 'select';
+    return !this.layer.visible && this.tool !== 'picker' && !isSelectTool(this.tool);
   }
 
   setTool(t: ToolId) {
-    if (t !== 'select') this.anchor();
+    if (!isSelectTool(t)) this.anchor();
     this.tool = t;
     this.emit('tool');
   }
@@ -104,9 +127,11 @@ export class Editor {
 
   begin(p: Pt) {
     if (this.stroke) this.cancel();
-    if (this.tool === 'fill' || this.tool === 'picker' || this.tool === 'select') p = this.wrapPt(p);
+    if (this.tool === 'fill' || this.tool === 'picker' || this.tool === 'replace' || isSelectTool(this.tool)) p = this.wrapPt(p);
+    if (this.tool === 'replace') { this.replaceAt(p); return; }
+    if (this.tool === 'wand') { this.wandAt(p); return; }
     const cel = this.activeCel;
-    if (this.tool !== 'select') this.anchor();
+    if (!isSelectTool(this.tool)) this.anchor();
     const s: Stroke = {
       tool: this.tool,
       key: celKey(this.layerId, this.frameId),
@@ -126,6 +151,10 @@ export class Editor {
         s.shaded = new Set();
         this.shadeAt(s, p);
         break;
+      case 'dither':
+        s.dithered = new Set();
+        this.ditherAt(s, p);
+        break;
       case 'fill': {
         const c = this.tool === 'fill' ? this.color : TRANSPARENT;
         for (const q of this.mirrorPoints(p.x, p.y)) {
@@ -137,6 +166,7 @@ export class Editor {
         this.pick(p);
         break;
       case 'select':
+      case 'lasso':
         this.selectBegin(s, p);
         break;
       default:
@@ -146,7 +176,7 @@ export class Editor {
   }
 
   move(p: Pt) {
-    if (this.tool === 'picker' || this.tool === 'select') p = this.wrapPt(p);
+    if (this.tool === 'picker' || isSelectTool(this.tool)) p = this.wrapPt(p);
     const s = this.stroke;
     if (!s || (p.x === s.last.x && p.y === s.last.y)) return;
     switch (s.tool) {
@@ -157,12 +187,16 @@ export class Editor {
       case 'shade':
         line(s.last.x, s.last.y, p.x, p.y, (x, y) => this.shadeAt(s, { x, y }));
         break;
+      case 'dither':
+        line(s.last.x, s.last.y, p.x, p.y, (x, y) => this.ditherAt(s, { x, y }));
+        break;
       case 'picker':
         this.pick(p);
         break;
       case 'fill':
         break;
       case 'select':
+      case 'lasso':
         this.selectMove(s, p);
         break;
       default:
@@ -177,7 +211,7 @@ export class Editor {
     const s = this.stroke;
     if (!s) return;
     this.stroke = null;
-    if (s.tool === 'select') {
+    if (s.tool === 'select' || s.tool === 'lasso') {
       this.selectEnd(s);
       return;
     }
@@ -191,7 +225,7 @@ export class Editor {
     if (!s) return;
     this.stroke = null;
     s.cel.set(s.snapshot);
-    if (s.tool === 'select') this.selection = s.selStart ?? null;
+    if (s.tool === 'select' || s.tool === 'lasso') { this.selection = s.selStart ?? null; this.lassoPath = null; }
     this.emit('pixels');
     this.emit('selection');
   }
@@ -218,10 +252,7 @@ export class Editor {
 
   // ------------------------------------------------------------- plotting
 
-  private inSel(x: number, y: number) {
-    const r = this.selection;
-    return !r || (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
-  }
+  private inSel(x: number, y: number) { return selHas(this.selection, x, y); }
 
   mirrorPoints(x: number, y: number): Pt[] {
     const pts: Pt[] = [{ x, y }];
@@ -273,6 +304,32 @@ export class Editor {
     }
   }
 
+  /** Dither brush: a square of the pattern, fixed to the canvas so strokes join up. */
+  private ditherAt(s: Stroke, p: Pt) {
+    const n = Math.max(1, Math.min(4, this.opts.ditherSize)), off = Math.floor((n - 1) / 2);
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      for (let q of this.mirrorPoints(p.x - off + dx, p.y - off + dy)) {
+        q = this.wrapPt(q);
+        if (q.x < 0 || q.y < 0 || q.x >= this.w || q.y >= this.h || !this.inSel(q.x, q.y)) continue;
+        const i = q.y * this.w + q.x;
+        if (s.dithered!.has(i)) continue;
+        s.dithered!.add(i);
+        if (ditherOn(q.x, q.y, this.opts.dither)) s.cel[i] = this.color;
+        else if (this.opts.ditherBack >>> 24) s.cel[i] = this.opts.ditherBack;
+      }
+    }
+  }
+
+  /** Replace colour: every pixel of the tapped colour becomes the current colour (keeping its own alpha). */
+  private replaceAt(p: Pt) {
+    if (p.x < 0 || p.y < 0 || p.x >= this.w || p.y >= this.h) return;
+    const target = this.activeCel[p.y * this.w + p.x];
+    if ((target >>> 24) === 0 || (target & 0xffffff) === (this.color & 0xffffff)) { this.emit('replace-none'); return; }
+    const rgb = target & 0xffffff, to = this.color & 0xffffff;
+    const keys = this.recolorTargets(this.opts.replaceAllLayers, this.opts.replaceAllFrames);
+    this.mapPixels('Replace colour', keys, (c) => ((c >>> 24) !== 0 && (c & 0xffffff) === rgb ? ((c & 0xff000000) | to) >>> 0 : c));
+  }
+
   private drawShape(s: Stroke, p: Pt) {
     const plot = (x: number, y: number) => this.plot(s.cel, x, y, this.color);
     const a = s.start;
@@ -293,7 +350,8 @@ export class Editor {
   private selectBegin(s: Stroke, p: Pt) {
     s.selStart = this.selection ? { ...this.selection } : null;
     s.moved = false;
-    if (this.selection && this.inSelStrict(p)) {
+    // Starting inside the selection (in "new" mode) drags it; anywhere else makes a selection.
+    if (this.selection && this.opts.selMode === 'new' && this.inSelStrict(p)) {
       s.selMode = 'move';
       if (!this.floating) this.lift();
       else s.snapshot = s.cel.slice();
@@ -301,22 +359,26 @@ export class Editor {
       this.anchor();
       s.snapshot = s.cel.slice();
       s.selMode = 'new';
-      this.selection = { x: p.x, y: p.y, w: 1, h: 1 };
+      if (s.tool === 'lasso') { s.lasso = [{ ...p }]; this.lassoPath = s.lasso; }
+      else this.selection = combine(s.selStart ?? null, { x: p.x, y: p.y, w: 1, h: 1 }, this.opts.selMode, this.w, this.h);
     }
     this.emit('selection');
   }
 
-  private inSelStrict(p: Pt) {
-    const r = this.selection!;
-    return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
-  }
+  private inSelStrict(p: Pt) { return !!this.selection && selHas(this.selection, p.x, p.y); }
 
   private selectMove(s: Stroke, p: Pt) {
     s.moved = true;
     if (s.selMode === 'new') {
-      const x0 = Math.max(0, Math.min(s.start.x, p.x)), y0 = Math.max(0, Math.min(s.start.y, p.y));
-      const x1 = Math.min(this.w - 1, Math.max(s.start.x, p.x)), y1 = Math.min(this.h - 1, Math.max(s.start.y, p.y));
-      this.selection = { x: x0, y: y0, w: Math.max(1, x1 - x0 + 1), h: Math.max(1, y1 - y0 + 1) };
+      if (s.tool === 'lasso') {
+        const last = s.lasso![s.lasso!.length - 1];
+        if (last.x !== p.x || last.y !== p.y) s.lasso!.push({ ...p });
+      } else {
+        const x0 = Math.max(0, Math.min(s.start.x, p.x)), y0 = Math.max(0, Math.min(s.start.y, p.y));
+        const x1 = Math.min(this.w - 1, Math.max(s.start.x, p.x)), y1 = Math.min(this.h - 1, Math.max(s.start.y, p.y));
+        const box = { x: x0, y: y0, w: Math.max(1, x1 - x0 + 1), h: Math.max(1, y1 - y0 + 1) };
+        this.selection = combine(s.selStart ?? null, box, this.opts.selMode, this.w, this.h);
+      }
     } else if (this.floating) {
       const f = this.floating;
       f.x += p.x - s.last.x;
@@ -328,11 +390,12 @@ export class Editor {
 
   private selectEnd(s: Stroke) {
     if (s.selMode === 'new') {
-      if (!s.moved) this.selection = null; // a tap deselects
-      const before = s.selStart ?? null, after = this.selection ? { ...this.selection } : null;
-      if (JSON.stringify(before) !== JSON.stringify(after)) {
-        this.history.push(simpleCommand('Select', () => this.setSel(before), () => this.setSel(after)));
-      }
+      if (s.tool === 'lasso') {
+        this.lassoPath = null;
+        const shape = s.moved && s.lasso!.length > 1 ? fromFull(lassoMask(s.lasso!, this.w, this.h), this.w, this.h) : null;
+        this.selection = shape ? combine(s.selStart ?? null, shape, this.opts.selMode, this.w, this.h) : (this.opts.selMode === 'new' ? null : s.selStart ?? null);
+      } else if (!s.moved && this.opts.selMode === 'new') this.selection = null; // a tap deselects
+      this.pushSel('Select', s.selStart ?? null);
     } else {
       const before = s.selStart, after = this.selection ? { ...this.selection } : null;
       this.commitPixels(s, 'Move', { undo: () => this.setSel(before ?? null), redo: () => this.setSel(after) });
@@ -340,7 +403,25 @@ export class Editor {
     this.emit('selection');
   }
 
-  private setSel(r: Rect | null) {
+  /** Record a selection change (if anything changed). */
+  private pushSel(label: string, before: Sel | null) {
+    const after = this.selection ? { ...this.selection } : null;
+    if (sameSel(before, after)) return;
+    this.history.push(simpleCommand(label, () => this.setSel(before), () => this.setSel(after)));
+  }
+
+  /** Magic wand: select the tapped colour's area (or that colour everywhere) on this layer. */
+  private wandAt(p: Pt) {
+    if (p.x < 0 || p.y < 0 || p.x >= this.w || p.y >= this.h) return;
+    this.anchor();
+    const before = this.selection ? { ...this.selection } : null;
+    const got = fromFull(wandMask(this.activeCel, this.w, this.h, p.x, p.y, this.opts.wandContiguous), this.w, this.h);
+    this.selection = combine(before, got, this.opts.selMode, this.w, this.h);
+    this.pushSel('Select', before);
+    this.emit('selection');
+  }
+
+  private setSel(r: Sel | null) {
     this.floating = null;
     this.selection = r ? { ...r } : null;
     this.emit('selection');
@@ -354,11 +435,12 @@ export class Editor {
       for (let x = 0; x < r.w; x++) {
         const sx = r.x + x, sy = r.y + y;
         if (sx < 0 || sy < 0 || sx >= this.w || sy >= this.h) continue;
+        if (r.mask && !r.mask[y * r.w + x]) continue;
         buf[y * r.w + x] = cel[sy * this.w + sx];
         cel[sy * this.w + sx] = 0;
       }
     }
-    this.floating = { buf, w: r.w, h: r.h, x: r.x, y: r.y, base: cel.slice() };
+    this.floating = { buf, mask: r.mask, w: r.w, h: r.h, x: r.x, y: r.y, base: cel.slice() };
     this.stampFloating();
   }
 
@@ -373,7 +455,7 @@ export class Editor {
         cel[dy * this.w + dx] = c;
       }
     }
-    this.selection = { x: f.x, y: f.y, w: f.w, h: f.h };
+    this.selection = f.mask ? { x: f.x, y: f.y, w: f.w, h: f.h, mask: f.mask } : { x: f.x, y: f.y, w: f.w, h: f.h };
   }
 
   /** Drop any floating pixels where they are. */
@@ -381,9 +463,9 @@ export class Editor {
 
   selectAll() {
     this.anchor();
-    const before = this.selection, after = { x: 0, y: 0, w: this.w, h: this.h };
-    this.selection = after;
-    this.history.push(simpleCommand('Select all', () => this.setSel(before), () => this.setSel(after)));
+    const before = this.selection;
+    this.selection = { x: 0, y: 0, w: this.w, h: this.h };
+    this.pushSel('Select all', before);
     this.emit('selection');
   }
 
@@ -392,7 +474,18 @@ export class Editor {
     this.anchor();
     const before = this.selection;
     this.selection = null;
-    this.history.push(simpleCommand('Deselect', () => this.setSel(before), () => this.setSel(null)));
+    this.pushSel('Deselect', before);
+    this.emit('selection');
+  }
+
+  /** Swap what's selected and what isn't. */
+  invertSelection() {
+    this.anchor();
+    const before = this.selection;
+    const full = before ? toFull(before, this.w, this.h) : new Uint8Array(this.w * this.h);
+    for (let i = 0; i < full.length; i++) full[i] = 1 - full[i];
+    this.selection = fromFull(full, this.w, this.h);
+    this.pushSel('Invert selection', before);
     this.emit('selection');
   }
 
@@ -402,7 +495,7 @@ export class Editor {
     this.anchor();
     const cel = this.activeCel, before = cel.slice();
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-      if (x >= 0 && y >= 0 && x < this.w && y < this.h) cel[y * this.w + x] = 0;
+      if (x >= 0 && y >= 0 && x < this.w && y < this.h && this.inSel(x, y)) cel[y * this.w + x] = 0;
     }
     const key = celKey(this.layerId, this.frameId);
     const cmd = pixelDiffCommand('Clear', () => this.celByKey(key), before, cel.slice());
@@ -410,21 +503,64 @@ export class Editor {
     this.emit('pixels');
   }
 
-  flipSelection(axis: 'h' | 'v') {
-    const r = this.selection ?? { x: 0, y: 0, w: this.w, h: this.h };
-    this.anchor();
-    const cel = this.activeCel, before = cel.slice();
-    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
-      const sx = axis === 'h' ? r.x + r.w - 1 - x : r.x + x;
-      const sy = axis === 'v' ? r.y + r.h - 1 - y : r.y + y;
-      const dx = r.x + x, dy = r.y + y;
-      if (dx < 0 || dy < 0 || dx >= this.w || dy >= this.h || sx < 0 || sy < 0 || sx >= this.w || sy >= this.h) continue;
-      cel[dy * this.w + dx] = before[sy * this.w + sx];
-    }
+  flipSelection(axis: 'h' | 'v') { this.transformSelection(axis === 'h' ? 'flipH' : 'flipV'); }
+
+  /**
+   * Turn, flip or resize the selection (or the whole layer when nothing is
+   * selected). The pixels stay picked up afterwards, so you can drag them on;
+   * pixels pushed past the edge are kept until you put them down.
+   * `scale` is a size factor (2 = twice as big, 0.5 = half), nearest-neighbour.
+   */
+  transformSelection(t: Turn | { scale: number }) {
+    if (this.stroke) this.cancel();
+    const whole = !this.selection;
+    const before = this.selection ? { ...this.selection } : null;
     const key = celKey(this.layerId, this.frameId);
-    const cmd = pixelDiffCommand('Flip', () => this.celByKey(key), before, cel.slice());
-    if (cmd) this.history.push(cmd);
+    const cel = this.activeCel;
+    const pixelsBefore = cel.slice();
+    if (whole) this.selection = { x: 0, y: 0, w: this.w, h: this.h };
+    if (!this.floating) this.lift();
+    const f = this.floating!;
+    let buf = f.buf, mask = f.mask, w = f.w, h = f.h;
+    if (typeof t === 'string') {
+      const r = turnBlock(buf, w, h, t);
+      if (mask) mask = turnBlock(mask, w, h, t).buf;
+      buf = r.buf; w = r.w; h = r.h;
+    } else {
+      const nw = Math.max(1, Math.round(w * t.scale)), nh = Math.max(1, Math.round(h * t.scale));
+      if (nw > 1024 || nh > 1024) { this.emit('too-big'); return; }
+      buf = scaleBlock(buf, w, h, nw, nh);
+      if (mask) mask = scaleBlock(mask, w, h, nw, nh);
+      w = nw; h = nh;
+    }
+    // Keep it centred where it was (flips stay put).
+    f.x += Math.floor((f.w - w) / 2);
+    f.y += Math.floor((f.h - h) / 2);
+    f.buf = buf; f.mask = mask; f.w = w; f.h = h;
+    this.stampFloating();
+    if (whole) { this.floating = null; this.selection = null; }
+    const after = this.selection ? { ...this.selection } : null;
+    const label = typeof t === 'string' ? (t.startsWith('flip') ? 'Flip' : 'Rotate') : 'Resize';
+    const cmd = pixelDiffCommand(label, () => this.celByKey(key), pixelsBefore, cel.slice());
+    this.history.push({
+      label, bytes: (cmd?.bytes ?? 0) + 64,
+      undo: () => { cmd?.undo(); this.setSel(before); },
+      redo: () => { cmd?.redo(); this.setSel(after); },
+    });
     this.emit('pixels');
+    this.emit('selection');
+  }
+
+  /** Add a one-pixel outline in the current colour around what's on this layer (inside the selection, if any). */
+  outline(o: { inside: boolean; corners: boolean; allFrames: boolean }): number {
+    const keys = this.recolorTargets(false, o.allFrames);
+    let changed = 0;
+    this.editCels('Outline', keys, (cel) => {
+      const out = outlineCel(cel, this.w, this.h, { color: this.color, inside: o.inside, corners: o.corners }, this.selection ? (x, y) => this.inSel(x, y) : undefined);
+      if (out) for (let i = 0; i < out.length; i++) if (out[i] !== cel[i]) changed++;
+      return out;
+    });
+    return changed;
   }
 
   // ------------------------------------------------------------- layers & frames
@@ -568,14 +704,8 @@ export class Editor {
    * Returns how many pixels changed.
    */
   mapPixels(label: string, keys: string[], fn: (c: RGBA) => RGBA, paletteFn?: (c: RGBA) => RGBA): number {
-    this.endPreview();
-    if (this.stroke) this.cancel();
-    this.anchor();
-    const sp = this.sprite;
-    const before = new Map<string, Uint32Array>(), after = new Map<string, Uint32Array>();
     let changed = 0;
-    for (const k of keys) {
-      const cel = this.celByKey(k);
+    this.editCels(label, keys, (cel) => {
       let copy: Uint32Array | null = null;
       for (let i = 0; i < cel.length; i++) {
         if (!this.inSel(i % this.w, (i / this.w) | 0)) continue;
@@ -585,12 +715,31 @@ export class Editor {
         copy[i] = v;
         changed++;
       }
+      return copy;
+    }, paletteFn);
+    return changed;
+  }
+
+  /**
+   * Replace whole cels: `fn` gets each cel and returns a changed copy, or null
+   * to leave it. With `paletteFn` the palette swatches change too. One undo
+   * step for everything. Returns whether anything changed.
+   */
+  editCels(label: string, keys: string[], fn: (cel: Uint32Array) => Uint32Array | null, paletteFn?: (c: RGBA) => RGBA): boolean {
+    this.endPreview();
+    if (this.stroke) this.cancel();
+    this.anchor();
+    const sp = this.sprite;
+    const before = new Map<string, Uint32Array>(), after = new Map<string, Uint32Array>();
+    for (const k of keys) {
+      const cel = this.celByKey(k);
+      const copy = fn(cel);
       if (copy) { before.set(k, cel); after.set(k, copy); }
     }
     const palBefore = sp.palette.slice();
     const palAfter = paletteFn ? palBefore.map((c) => ((c >>> 24) === 0 ? c : paletteFn(c))) : palBefore;
     const palChanged = palAfter.some((c, i) => c !== palBefore[i]);
-    if (!changed && !palChanged) return 0;
+    if (!after.size && !palChanged) return false;
     const apply = (cels: Map<string, Uint32Array>, pal: RGBA[]) => {
       for (const [k, c] of cels) sp.cels.set(k, c);
       if (palChanged) { sp.palette = pal.slice(); this.emit('palette'); }
@@ -601,7 +750,7 @@ export class Editor {
     for (const c of after.values()) bytes += c.byteLength * 2;
     this.history.push({ label, bytes, undo: () => apply(before, palBefore), redo: () => apply(after, palAfter) });
     this.emit('pixels');
-    return changed;
+    return true;
   }
 
   private nextLayerName() {
@@ -751,5 +900,5 @@ export class Editor {
 }
 
 function labelFor(t: ToolId): string {
-  return ({ pencil: 'Pencil', eraser: 'Eraser', shade: 'Shade', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', fill: 'Fill', picker: 'Pick', select: 'Select' } as const)[t];
+  return ({ pencil: 'Pencil', eraser: 'Eraser', shade: 'Shade', dither: 'Dither', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', fill: 'Fill', replace: 'Replace colour', picker: 'Pick', select: 'Select', lasso: 'Lasso', wand: 'Magic wand' } as const)[t];
 }
