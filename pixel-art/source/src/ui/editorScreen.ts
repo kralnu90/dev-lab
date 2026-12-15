@@ -165,6 +165,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   };
   if (st.cursorMode) { view.cursorMode = true; drawBtn.style.display = ''; }
   view.preview1x = !!st.preview1x;
+  // End-to-end tests (…/pixel-art/?e2e) reach the editor and view directly.
+  if (/[?&]e2e\b/.test(location.search)) (globalThis as unknown as { __pixelEditor: unknown }).__pixelEditor = { ed, view };
   view.onion = { ...st.onion };
 
   // ---------------------------------------------------------------- playback
