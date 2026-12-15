@@ -51,6 +51,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   const ed = new Editor(sprite);
   ed.opts.pixelPerfect = st.pixelPerfect;
   ed.opts.shadeDarker = !!st.shadeDarker;
+  ed.opts.shadeByOrder = !!st.shadeByOrder;
   const lastTool: Record<string, ToolId> = { draw: 'pencil', shape: 'line', fill: 'fill', select: 'select' };
 
   // ---------------------------------------------------------------- layout
@@ -277,7 +278,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     if (g.id === 'draw' && ed.tool === 'shade') {
       pop.append(
         toggleRow('Darken', ed.opts.shadeDarker, (v) => { ed.opts.shadeDarker = v; saveSettings({ shadeDarker: v }); renderToolbar(); }, 'Off: each pixel you brush steps one palette colour lighter. On: one darker.'),
-        h('p', { class: 'hint' }, 'Uses your palette: it moves to the nearest lighter or darker colour of the same family, and each pixel moves once per stroke. Brush again for another step. Make a ramp in Palette → Mix if a colour has nowhere to go.'));
+        toggleRow('Follow palette order', ed.opts.shadeByOrder, (v) => { ed.opts.shadeByOrder = v; saveSettings({ shadeByOrder: v }); }, 'Step to the swatch right next to it, so your ramps go exactly the way you laid them out'),
+        h('p', { class: 'hint' }, 'Each pixel moves once per stroke; brush again for another step. It stays in the same colour family. Make a ramp in Palette → Mix if a colour has nowhere to go.'));
     } else if (g.id === 'draw') {
       pop.append(toggleRow('Pixel-perfect', ed.opts.pixelPerfect, (v) => { ed.opts.pixelPerfect = v; saveSettings({ pixelPerfect: v }); }, 'Removes doubled corner pixels'));
     } else if (g.id === 'shape') {

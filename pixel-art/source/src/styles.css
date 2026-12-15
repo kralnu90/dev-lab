@@ -376,3 +376,6 @@ h1, h2, h3 { margin: 0; }
 .check-pair { display: flex; align-items: center; gap: 6px; }
 .check-pair .swatch { display: inline-block; }
 .cp-label small { color: var(--muted); font-weight: normal; }
+.check-pair { flex-wrap: wrap; }
+.check-keep { display: inline-flex; align-items: center; gap: 6px; }
+.check-keep .swatch { width: 20px; height: 20px; }

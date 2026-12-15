@@ -11,6 +11,8 @@
 //   are left alone.
 // - Lumpy curves: along a one-pixel line, a run of pixels that is suddenly
 //   much longer or shorter than the runs either side (e.g. 3-1-3 or 1-4-1).
+//   Solid shapes are checked along their outside edge too (the silhouette),
+//   so it works for thick, multi-colour or soft-edged outlines as well.
 //   Even steps (2-1-2-1) are fine: that's a straight line at an angle. So is
 //   a long run where the curve turns back, like the flat top of a circle.
 // - Close colours: two colours in use that look almost the same.
@@ -67,7 +69,14 @@ export function checkPixels(px: Uint32Array, w: number, h: number): CheckResult 
     if (corners.length < MAX_MARKS) corners.push({ x, y });
   }
 
+  // Lumps along 1-px lines of one colour, then along the edge of solid shapes
+  // (whatever colours their edge is drawn in), without counting a pixel twice.
   const lumps = findLumps(px, w, h, at);
+  const lumpSeen = new Set(lumps.map((p) => p.y * w + p.x));
+  for (const p of silhouetteLumps(px, w, h)) {
+    if (lumps.length >= MAX_MARKS) break;
+    if (!lumpSeen.has(p.y * w + p.x)) { lumpSeen.add(p.y * w + p.x); lumps.push(p); }
+  }
 
   const used = [...counts.keys()];
   const close: CheckResult['close'] = [];
@@ -131,6 +140,76 @@ function findLumps(px: Uint32Array, w: number, h: number, at: (x: number, y: num
     }
   }
   return out.slice(0, MAX_MARKS);
+}
+
+// Moore-neighbour tracing directions, clockwise from west.
+const MOORE: [number, number][] = [[-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1]];
+
+/** Trace the edges of solid shapes (anything opaque) and look for lumps along them. */
+export function silhouetteLumps(px: Uint32Array, w: number, h: number): Pt[] {
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && (px[y * w + x] >>> 24) !== 0;
+  const traced = new Uint8Array(w * h);
+  const out: Pt[] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!solid(x, y) || solid(x - 1, y) || traced[y * w + x]) continue;
+    const path = traceEdge(x, y, solid, w * h * 4);
+    for (const p of path) traced[p.y * w + p.x] = 1;
+    // Only shapes with some body to them: 1-px lines are checked by colour already.
+    const chunky = path.some((p) => solid(p.x + 1, p.y) && solid(p.x, p.y + 1) && solid(p.x + 1, p.y + 1))
+      || path.some((p) => solid(p.x - 1, p.y) && solid(p.x, p.y - 1) && solid(p.x - 1, p.y - 1));
+    if (!chunky || path.length < 8) continue;
+    for (const seg of uniqueStretches(path)) out.push(...lumpsOnPath(seg));
+  }
+  return out;
+}
+
+/** Moore-neighbour edge trace from a solid pixel whose left side is empty. */
+function traceEdge(sx: number, sy: number, solid: (x: number, y: number) => boolean, limit: number): Pt[] {
+  const path: Pt[] = [{ x: sx, y: sy }];
+  let cx = sx, cy = sy, back = 0; // backtrack: the empty pixel to the west
+  for (let guard = 0; guard < limit; guard++) {
+    let found = -1;
+    for (let k = 1; k <= 8; k++) {
+      const d = (back + k) % 8;
+      if (solid(cx + MOORE[d][0], cy + MOORE[d][1])) { found = d; break; }
+    }
+    if (found < 0) break; // a single pixel on its own
+    const prev = (found + 7) % 8;
+    const nx = cx + MOORE[found][0], ny = cy + MOORE[found][1];
+    // The last empty pixel checked becomes the new backtrack, seen from the new pixel.
+    const bx = cx + MOORE[prev][0] - nx, by = cy + MOORE[prev][1] - ny;
+    back = MOORE.findIndex(([dx, dy]) => dx === bx && dy === by);
+    cx = nx; cy = ny;
+    if (cx === sx && cy === sy && back === 0) break; // back where we started, the same way
+    path.push({ x: cx, y: cy });
+  }
+  return path;
+}
+
+/**
+ * Parts of a traced edge where no pixel is visited twice. (Where a shape has a
+ * 1-pixel spike the trace goes out and back along it; those bits are skipped.)
+ * A clean closed edge is turned to start at a corner so no run is cut in two.
+ */
+function uniqueStretches(path: Pt[]): Pt[][] {
+  const count = new Map<number, number>();
+  const key = (p: Pt) => p.y * 65536 + p.x;
+  for (const p of path) count.set(key(p), (count.get(key(p)) ?? 0) + 1);
+  if (path.every((p) => count.get(key(p)) === 1)) {
+    const i = path.findIndex((p, j) => {
+      const q = path[(j + 1) % path.length];
+      return p.x !== q.x && p.y !== q.y; // a diagonal step
+    });
+    return [i < 0 ? path : [...path.slice(i + 1), ...path.slice(0, i + 1)]];
+  }
+  const out: Pt[][] = [];
+  let cur: Pt[] = [];
+  for (const p of path) {
+    if (count.get(key(p)) === 1) cur.push(p);
+    else { if (cur.length >= 5) out.push(cur); cur = []; }
+  }
+  if (cur.length >= 5) out.push(cur);
+  return out;
 }
 
 /** Split a traced path into straight runs and flag the odd ones out. */

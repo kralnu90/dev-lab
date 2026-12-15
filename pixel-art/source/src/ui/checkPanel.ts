@@ -4,8 +4,8 @@ import { Editor } from '../editor/editor';
 import { CanvasView } from '../editor/view';
 import { compositeFrame } from '../core/sprite';
 import { checkPixels, CheckResult } from '../core/checker';
-import { toCss, toHex } from '../core/color';
-import { h, openPanel, toggleRow } from './dom';
+import { RGBA, toCss, toHex } from '../core/color';
+import { h, openPanel, toggleRow, toast } from './dom';
 import { blip } from '../app/sound';
 
 export const MARK_COLOURS = { lone: '#ff5d8f', corners: '#ffc94d', lumps: '#4dd2ff' } as const;
@@ -33,35 +33,41 @@ export function applyMarks(view: CanvasView, r: CheckResult | null) {
 }
 
 export function openCheckPanel(ed: Editor, view: CanvasView) {
-  const r = runCheck(ed);
-  applyMarks(view, r);
   openPanel('Check my pixels', (body) => {
-    const total = r.lone.length + r.corners.length + r.lumps.length;
-    const rows = KINDS.map((k) => {
-      const n = r[k.id].length;
-      return h('div', { class: 'check-row' },
+    const render = () => {
+      const r = runCheck(ed);
+      applyMarks(view, r);
+      const total = r.lone.length + r.corners.length + r.lumps.length;
+      const rows = KINDS.map((k) => h('div', { class: 'check-row' },
         h('i', { class: 'check-dot', style: { borderColor: MARK_COLOURS[k.id] } }),
         h('div', { class: 'check-text' },
-          toggleRow(`${k.title}: ${n}`, shown[k.id], (v) => { shown[k.id] = v; applyMarks(view, r); }),
-          h('small', {}, k.why)));
-    });
-    const close = r.close.length
-      ? h('div', { class: 'check-close' }, ...r.close.map((p) => h('div', { class: 'check-pair' },
-          h('i', { class: 'swatch', style: { background: toCss(p.a) }, title: toHex(p.a) }),
-          h('i', { class: 'swatch', style: { background: toCss(p.b) }, title: toHex(p.b) }),
-          h('span', { class: 'mono' }, `${toHex(p.a).toUpperCase()} · ${toHex(p.b).toUpperCase()}`))))
-      : null;
-    body.append(
-      h('p', { class: 'hint' }, total || r.close.length
-        ? `Checked this frame (all visible layers). The circles stay on the canvas until you draw or check again. Nothing is changed for you – every rule here is fine to break on purpose.`
-        : 'Nothing to flag on this frame. Nice and clean!'),
-      ...rows,
-      h('h3', {}, `Close colours: ${r.close.length}`),
-      h('p', { class: 'hint' }, r.close.length
-        ? 'These pairs look almost the same, so they read as one colour. Pick one of each pair, or push them further apart.'
-        : `No near-duplicates among the ${r.colors} colour${r.colors === 1 ? '' : 's'} in use.`),
-      close ?? '',
-      h('button', { class: 'btn wide', onclick: () => { blip('tap'); applyMarks(view, null); } }, 'Clear the circles'),
-    );
+          toggleRow(`${k.title}: ${r[k.id].length}`, shown[k.id], (v) => { shown[k.id] = v; applyMarks(view, r); }),
+          h('small', {}, k.why))));
+      const keep = (c: RGBA, other: RGBA) => h('button', {
+        class: 'btn btn-small check-keep', 'aria-label': `Keep ${toHex(c)}`,
+        onclick: () => {
+          const n = ed.replaceColor(other, c);
+          blip(n ? 'ok' : 'error');
+          toast(n ? `Swapped ${n} pixel${n === 1 ? '' : 's'} to ${toHex(c).toUpperCase()} (undo puts them back)` : 'Nothing to swap');
+          render();
+        },
+      }, h('i', { class: 'swatch', style: { background: toCss(c) } }), h('span', {}, `Keep ${toHex(c).toUpperCase()}`));
+      const close = r.close.length
+        ? h('div', { class: 'check-close' }, ...r.close.map((p) => h('div', { class: 'check-pair' }, keep(p.a, p.b), keep(p.b, p.a))))
+        : null;
+      body.replaceChildren(
+        h('p', { class: 'hint' }, total || r.close.length
+          ? 'Checked this frame (all visible layers): one-pixel lines by colour, and the outside edge of solid shapes. The circles stay on the canvas until you draw or check again. Nothing is changed for you – every rule here is fine to break on purpose.'
+          : 'Nothing to flag on this frame. Nice and clean!'),
+        ...rows,
+        h('h3', {}, `Close colours: ${r.close.length}`),
+        h('p', { class: 'hint' }, r.close.length
+          ? 'These pairs look almost the same, so they read as one colour. Tap the one to keep and the other is swapped for it in every layer and frame (one undo puts it back). The spare swatch stays in your palette.'
+          : `No near-duplicates among the ${r.colors} colour${r.colors === 1 ? '' : 's'} in use.`),
+        close ?? '',
+        h('button', { class: 'btn wide', onclick: () => { blip('tap'); applyMarks(view, null); } }, 'Clear the circles'),
+      );
+    };
+    render();
   });
 }

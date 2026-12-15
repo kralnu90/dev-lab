@@ -16,6 +16,23 @@ export function colorDistance(a: RGBA, b: RGBA): number {
 export const SHADE_FAMILY = 0.16;
 
 /**
+ * Close enough in hue and strength to belong to one ramp. A ramp can drift in
+ * hue (hue shifting) and fade a little, but a strong colour and a grey, or a
+ * green and an orange, are different families.
+ */
+export function sameFamily(A: Lab, P: Lab): boolean {
+  if (Math.hypot(P[1] - A[1], P[2] - A[2]) > SHADE_FAMILY) return false;
+  const ca = Math.hypot(A[1], A[2]), cp = Math.hypot(P[1], P[2]);
+  // Very dark and very light colours lose strength anyway, so only mid tones are compared.
+  const mid = (L: number) => L > 0.3 && L < 0.85;
+  if (mid(A[0]) && mid(P[0]) && Math.max(ca, cp) > 0.09 && Math.min(ca, cp) / Math.max(ca, cp) < 0.3) return false; // colour vs grey
+  if (Math.min(ca, cp) <= 0.06) return true; // hue means little when one is nearly grey
+  let dh = Math.abs(Math.atan2(A[2], A[1]) - Math.atan2(P[2], P[1]));
+  if (dh > Math.PI) dh = 2 * Math.PI - dh;
+  return dh <= (70 * Math.PI) / 180;
+}
+
+/**
  * The palette colour one step lighter (dir = 1) or darker (dir = -1) than `c`,
  * staying in the same colour family. Picks the nearest lightness step, and
  * prefers colours of a similar hue. Returns null when there is no such step
@@ -30,13 +47,37 @@ export function shadeStep(c: RGBA, palette: RGBA[], dir: 1 | -1): RGBA | null {
     const P = lab(p);
     const dL = (P[0] - A[0]) * dir;
     if (dL < 0.012) continue; // not lighter/darker enough to be a step
+    if (!sameFamily(A, P)) continue;
     const dC = Math.hypot(P[1] - A[1], P[2] - A[2]);
-    if (dC > SHADE_FAMILY) continue;
     const score = dL + 1.6 * dC;
     if (score < bestScore) { bestScore = score; best = p; }
   }
   if (best == null) return null;
   return rgba(red(best), green(best), blue(best), alpha(c));
+}
+
+/**
+ * Palette-order shading (like Aseprite's shading ink): the colour must be in
+ * the palette, and the step is to the slot right next to it, whichever side
+ * is lighter (or darker), as long as it's the same colour family. Your ramps
+ * then work exactly as you laid them out. Falls back to `shadeStep` for a
+ * colour that isn't in the palette.
+ */
+export function shadeStepByOrder(c: RGBA, palette: RGBA[], dir: 1 | -1): RGBA | null {
+  if (alpha(c) === 0) return null;
+  const i = palette.findIndex((p) => alpha(p) !== 0 && (p & 0xffffff) === (c & 0xffffff));
+  if (i < 0) return shadeStep(c, palette, dir);
+  const A = lab(c);
+  let best: RGBA | null = null, bestL = 0;
+  for (const j of [i - 1, i + 1]) {
+    const p = palette[j];
+    if (p == null || alpha(p) === 0) continue;
+    const P = lab(p);
+    const dL = (P[0] - A[0]) * dir;
+    if (dL <= 0.004 || !sameFamily(A, P)) continue;
+    if (best == null || dL < bestL) { best = p; bestL = dL; }
+  }
+  return best == null ? null : rgba(red(best), green(best), blue(best), alpha(c));
 }
 
 /** The colour as a grey of the same lightness (alpha kept). For the values check. */

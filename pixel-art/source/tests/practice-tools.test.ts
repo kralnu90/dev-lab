@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { Editor } from '../src/editor/editor';
 import { createSprite } from '../src/core/sprite';
 import { rgba, alpha, red, green, blue } from '../src/core/color';
-import { shadeStep, shadeRamp, toGrey, greyscaleInPlace, colorDistance } from '../src/core/shading';
+import { shadeStep, shadeStepByOrder, shadeRamp, toGrey, greyscaleInPlace, colorDistance } from '../src/core/shading';
 import { checkPixels, lumpsOnPath } from '../src/core/checker';
-import { ellipse, line } from '../src/core/raster';
+import { ellipse, line, rect } from '../src/core/raster';
 import { rgbToOklab } from '../src/core/color';
 
 const L = (c: number) => rgbToOklab(red(c), green(c), blue(c))[0];
@@ -39,6 +39,27 @@ describe('shading brush step', () => {
   });
 });
 
+describe('shading by palette order', () => {
+  // Two greens that are near neighbours by lightness, laid out as separate ramps.
+  const A1 = rgba(30, 90, 40), A2 = rgba(60, 140, 60), A3 = rgba(120, 200, 110);
+  const B1 = rgba(35, 95, 45), B2 = rgba(70, 150, 75);
+  const ORDER = [A1, A2, A3, B1, B2];
+  it('steps to the slot beside it, keeping your ramp', () => {
+    expect(shadeStepByOrder(A1, ORDER, 1)).toBe(A2);
+    expect(shadeStepByOrder(A2, ORDER, 1)).toBe(A3);
+    expect(shadeStepByOrder(B1, ORDER, 1)).toBe(B2);
+    expect(shadeStepByOrder(A2, ORDER, -1)).toBe(A1);
+  });
+  it('stops at the end of a ramp, not at the next ramp in the row', () => {
+    expect(shadeStepByOrder(A3, ORDER, 1)).toBeNull();
+    expect(shadeStepByOrder(B1, ORDER, -1)).toBeNull();
+    expect(shadeStepByOrder(R1, PAL, 1)).toBeNull(); // its neighbours in PAL are greens
+  });
+  it('falls back to nearest lightness for colours not in the palette', () => {
+    expect(shadeStepByOrder(rgba(45, 115, 55), PAL, 1)).toBe(G3);
+  });
+});
+
 describe('shade tool in the editor', () => {
   const mk = () => {
     const ed = new Editor(createSprite({ name: 't', width: 8, height: 8, palette: PAL, paletteName: 'x' }));
@@ -66,6 +87,23 @@ describe('shade tool in the editor', () => {
     expect(px(ed, 1, 2)).toBe(0);
     ed.undo();
     expect(px(ed, 1, 0)).toBe(G2);
+  });
+  it('can follow palette order', () => {
+    const ed = mk();
+    ed.opts.shadeByOrder = true;
+    ed.begin({ x: 0, y: 0 }); ed.end();
+    // G2 sits between R3 and GREY in PAL: neither is a green, so nowhere to go.
+    expect(px(ed, 0, 0)).toBe(G2);
+  });
+  it('replace colour swaps it everywhere in one undo step', () => {
+    const ed = mk();
+    ed.addFrame(true); // a copy, so the line is in two frames
+    const n = ed.replaceColor(G2, R2);
+    expect(n).toBe(12);
+    expect(px(ed, 3, 0)).toBe(R2);
+    ed.undo();
+    expect(px(ed, 3, 0)).toBe(G2);
+    expect(ed.replaceColor(rgba(1, 2, 3), R2)).toBe(0);
   });
   it('follows mirror mode', () => {
     const ed = mk();
@@ -100,6 +138,17 @@ describe('shade ramp maker', () => {
     const plain = shadeRamp(R2, 5, 0), shifted = shadeRamp(R2, 5, 1);
     expect(blue(shifted[0])).toBeGreaterThan(blue(plain[0]));
     expect(colorDistance(plain[4], shifted[4])).toBeGreaterThan(0.01);
+  });
+  it('the shade brush walks every made ramp end to end, both ways', () => {
+    for (const base of [rgba(200, 60, 60), rgba(60, 160, 70), rgba(70, 90, 200), rgba(220, 190, 60), rgba(150, 90, 60), GREY, rgba(180, 80, 200)]) {
+      for (const shift of [0, 0.5, 1]) for (const n of [5, 7, 9]) {
+        const r = shadeRamp(base, n, shift, 0.5);
+        for (let i = 0; i < r.length - 1; i++) {
+          expect(shadeStep(r[i], r, 1)).toBe(r[i + 1]);
+          expect(shadeStepByOrder(r[i + 1], r, -1)).toBe(r[i]);
+        }
+      }
+    }
   });
   it('clamps the step count', () => {
     expect(shadeRamp(GREY, 1)).toHaveLength(3);
@@ -192,5 +241,20 @@ describe('pixel checker', () => {
       const r = checkPixels(buf, w, h);
       expect(r.lumps.length + r.corners.length + r.lone.length).toBe(0);
     }
+  });
+
+  it('checks the edge of solid shapes: clean circles pass, a bump is found', () => {
+    for (const [W, H] of [[6, 6], [8, 8], [16, 16], [24, 16], [32, 32], [13, 21]]) {
+      const w = 40, h = 40, buf = new Uint32Array(w * h);
+      ellipse(2, 2, 1 + W, 1 + H, true, (x, y) => { buf[y * w + x] = 0xff000000; });
+      rect(36, 2, 39, 30, true, (x, y) => { buf[y * w + x] = 0xff0000ff; });
+      expect(checkPixels(buf, w, h).lumps).toHaveLength(0);
+    }
+    const w = 20, h = 20, buf = new Uint32Array(w * h);
+    ellipse(1, 1, 16, 16, true, (x, y) => { buf[y * w + x] = 0xff000000; });
+    buf[3 * w + 14] = 0xff000000; buf[3 * w + 15] = 0xff000000;
+    const r = checkPixels(buf, w, h);
+    expect(has(r.lumps, 15, 3)).toBe(true);
+    expect(r.lumps.length).toBeLessThan(5);
   });
 });

@@ -17,6 +17,8 @@ export interface Settings {
   stylusOffered: boolean;
   /** Shading brush steps darker instead of lighter. */
   shadeDarker: boolean;
+  /** Shading brush follows palette order. */
+  shadeByOrder: boolean;
   /** Small actual-size preview in the corner of the canvas. */
   preview1x: boolean;
 }
@@ -63,6 +65,7 @@ const DEFAULTS: Settings = {
   cursorMode: false,
   stylusOffered: false,
   shadeDarker: false,
+  shadeByOrder: false,
   preview1x: false,
 };
 

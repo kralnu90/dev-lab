@@ -1,4 +1,4 @@
-import { shadeStep } from '../core/shading';
+import { shadeStep, shadeStepByOrder } from '../core/shading';
 import { RGBA, TRANSPARENT } from '../core/color';
 import { Sprite, Layer, Frame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
 import { History, Command, pixelDiffCommand, simpleCommand } from '../core/history';
@@ -37,6 +37,8 @@ export interface ToolOptions {
   wrap: boolean;
   /** Shading brush: step towards darker palette colours instead of lighter. */
   shadeDarker: boolean;
+  /** Shading brush: step to the next palette slot (your own ramp order) instead of the nearest lighter/darker colour. */
+  shadeByOrder: boolean;
 }
 
 /**
@@ -49,7 +51,7 @@ export class Editor {
   frameId: number;
   color: RGBA;
   tool: ToolId = 'pencil';
-  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false, shadeDarker: false };
+  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false, shadeDarker: false, shadeByOrder: false };
   selection: Rect | null = null;
   private floating: Floating | null = null;
   private stroke: Stroke | null = null;
@@ -266,7 +268,7 @@ export class Editor {
       const i = q.y * this.w + q.x;
       if (s.shaded!.has(i)) continue;
       s.shaded!.add(i);
-      const next = shadeStep(s.snapshot[i], pal, dir);
+      const next = (this.opts.shadeByOrder ? shadeStepByOrder : shadeStep)(s.snapshot[i], pal, dir);
       if (next != null) s.cel[i] = next;
     }
   }
@@ -468,15 +470,44 @@ export class Editor {
   }
 
   /** Run a structural change (layers/frames) as one undoable step. */
-  private structural(label: string, mutate: () => void) {
+  private structural(label: string, mutate: () => void, extraBytes = 0) {
     if (this.stroke) this.cancel();
     this.anchor();
     const before = this.snapshotDoc();
     mutate();
     const after = this.snapshotDoc();
-    const bytes = 128 + (after.layers.length + after.frames.length) * 64 + after.cels.size * 48;
+    const bytes = 128 + (after.layers.length + after.frames.length) * 64 + after.cels.size * 48 + extraBytes;
     this.history.push({ label, bytes, undo: () => this.restoreDoc(before), redo: () => this.restoreDoc(after) });
     this.emit('doc');
+  }
+
+  /**
+   * Swap one colour for another in every layer and frame (each pixel keeps its
+   * own transparency). One undo step. Returns how many pixels changed.
+   */
+  replaceColor(from: RGBA, to: RGBA): number {
+    const rgb = from & 0xffffff, sp = this.sprite;
+    const hit = (c: number) => (c >>> 24) !== 0 && (c & 0xffffff) === rgb;
+    let changed = 0, bytes = 0;
+    for (const cel of sp.cels.values()) {
+      let n = 0;
+      for (let i = 0; i < cel.length; i++) if (hit(cel[i])) n++;
+      if (n) { changed += n; bytes += cel.byteLength; } // the old arrays stay alive in the undo step
+    }
+    if (!changed || (from & 0xffffff) === (to & 0xffffff)) return 0;
+    this.structural('Replace colour', () => {
+      for (const [k, cel] of [...sp.cels]) {
+        let copy: Uint32Array | null = null;
+        for (let i = 0; i < cel.length; i++) {
+          if (!hit(cel[i])) continue;
+          copy ??= cel.slice();
+          copy[i] = ((cel[i] & 0xff000000) | (to & 0xffffff)) >>> 0;
+        }
+        if (copy) sp.cels.set(k, copy);
+      }
+    }, bytes);
+    this.emit('pixels');
+    return changed;
   }
 
   private nextLayerName() {
