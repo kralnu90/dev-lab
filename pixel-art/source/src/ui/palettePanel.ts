@@ -22,7 +22,7 @@ export function setPalette(ed: Editor, colors: RGBA[], name: string) {
   ed.record(simpleCommand('Palette', () => apply(before), () => apply(after)));
 }
 
-export function openPalettePanel(ed: Editor) {
+export function openPalettePanel(ed: Editor, onRecolor?: () => void) {
   openPanel('Palette', (body, panel) => {
     const tabs = h('div', { class: 'tabs' });
     const content = h('div', { class: 'tab-content' });
@@ -167,6 +167,7 @@ export function openPalettePanel(ed: Editor) {
       else if (tab === 'mix') renderMixTab(content, target);
       else renderPalettes();
     };
+    if (onRecolor) body.append(h('button', { class: 'btn wide recolor-open', onclick: () => { panel.close(); onRecolor(); } }, '🎨 Recolour the drawing (hue shift)…'));
     body.append(tabs, content);
     render();
     void panel;

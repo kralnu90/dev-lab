@@ -510,6 +510,100 @@ export class Editor {
     return changed;
   }
 
+  // ------------------------------------------------------------- recolour
+
+  /** Keys of the cels a recolour would touch: this layer or all, this frame or all. */
+  recolorTargets(allLayers: boolean, allFrames: boolean): string[] {
+    const sp = this.sprite;
+    const layers = allLayers ? sp.layers : sp.layers.filter((l) => l.id === this.layerId);
+    const frames = allFrames ? sp.frames : sp.frames.filter((f) => f.id === this.frameId);
+    const keys: string[] = [];
+    for (const l of layers) for (const f of frames) if (peekCel(sp, l.id, f.id)) keys.push(celKey(l.id, f.id));
+    return keys;
+  }
+
+  private preview: Map<string, Uint32Array> | null = null;
+
+  /** Start a live preview on these cels (the originals are kept aside). */
+  beginPreview(keys: string[]) {
+    this.endPreview();
+    if (this.stroke) this.cancel();
+    this.anchor();
+    this.preview = new Map(keys.map((k) => [k, this.celByKey(k).slice()]));
+  }
+
+  /** Show the cels with `fn` applied (inside the selection, if there is one). Not saved, not in history. */
+  previewPixels(fn: (c: RGBA) => RGBA) {
+    if (!this.preview) return;
+    for (const [k, orig] of this.preview) {
+      const cel = this.celByKey(k);
+      for (let i = 0; i < cel.length; i++) cel[i] = this.inSel(i % this.w, (i / this.w) | 0) ? fn(orig[i]) : orig[i];
+    }
+    this.emit('preview');
+  }
+
+  /** Put the original pixels back. */
+  endPreview() {
+    if (!this.preview) return;
+    for (const [k, orig] of this.preview) this.celByKey(k).set(orig);
+    this.preview = null;
+    this.emit('preview');
+  }
+
+  get previewing() { return !!this.preview; }
+
+  /** The opaque colours used in these cels (inside the selection), ignoring any preview. */
+  colorsIn(keys: string[]): Set<RGBA> {
+    const out = new Set<RGBA>();
+    for (const k of keys) {
+      const cel = this.preview?.get(k) ?? this.celByKey(k);
+      for (let i = 0; i < cel.length; i++) if ((cel[i] >>> 24) !== 0 && this.inSel(i % this.w, (i / this.w) | 0)) out.add(cel[i]);
+    }
+    return out;
+  }
+
+  /**
+   * Change pixel colours with `fn` in these cels (inside the selection, if any)
+   * and, optionally, the palette swatches with `paletteFn` – as one undo step.
+   * Returns how many pixels changed.
+   */
+  mapPixels(label: string, keys: string[], fn: (c: RGBA) => RGBA, paletteFn?: (c: RGBA) => RGBA): number {
+    this.endPreview();
+    if (this.stroke) this.cancel();
+    this.anchor();
+    const sp = this.sprite;
+    const before = new Map<string, Uint32Array>(), after = new Map<string, Uint32Array>();
+    let changed = 0;
+    for (const k of keys) {
+      const cel = this.celByKey(k);
+      let copy: Uint32Array | null = null;
+      for (let i = 0; i < cel.length; i++) {
+        if (!this.inSel(i % this.w, (i / this.w) | 0)) continue;
+        const v = fn(cel[i]);
+        if (v === cel[i]) continue;
+        copy ??= cel.slice();
+        copy[i] = v;
+        changed++;
+      }
+      if (copy) { before.set(k, cel); after.set(k, copy); }
+    }
+    const palBefore = sp.palette.slice();
+    const palAfter = paletteFn ? palBefore.map((c) => ((c >>> 24) === 0 ? c : paletteFn(c))) : palBefore;
+    const palChanged = palAfter.some((c, i) => c !== palBefore[i]);
+    if (!changed && !palChanged) return 0;
+    const apply = (cels: Map<string, Uint32Array>, pal: RGBA[]) => {
+      for (const [k, c] of cels) sp.cels.set(k, c);
+      if (palChanged) { sp.palette = pal.slice(); this.emit('palette'); }
+      this.emit('doc');
+    };
+    apply(after, palAfter);
+    let bytes = 128;
+    for (const c of after.values()) bytes += c.byteLength * 2;
+    this.history.push({ label, bytes, undo: () => apply(before, palBefore), redo: () => apply(after, palAfter) });
+    this.emit('pixels');
+    return changed;
+  }
+
   private nextLayerName() {
     const used = new Set(this.sprite.layers.map((l) => l.name));
     let n = this.sprite.layers.length + 1;

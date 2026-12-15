@@ -3,7 +3,8 @@
 // (Lighten/Darken label, one step per stroke, palette-order option, undo) → View menu: 1× preview, Greyscale check
 // (canvas shows greys, the sprite is untouched), Check my pixels (lone pixel circled, counts, Clear the circles,
 // circles clear when you draw, Keep one of two close colours swaps it and undo brings it back) → Palette → Mix →
-// Shade ramp from A (steps, sliders, add to palette) → phone size. No console errors.
+// Shade ramp from A (steps, sliders, add to palette) → Recolour (live preview, drawing paused, Cancel, "only colours
+// like this", Apply = one undo step with the used swatches) → phone size. No console errors.
 // SHOTS=dir saves screenshots; CHROME=/path/to/chrome uses that browser instead of Playwright's.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -234,6 +235,55 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
     assert(n1 > n0, `palette grew ${n0} → ${n1}`);
     await shot('pa-05-ramp');
     await closePanel();
+  });
+
+  const slide = (sel, v) => page.locator(sel).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+
+  await step('Recolour: live preview on the canvas, drawing is paused, Cancel puts it back', async () => {
+    await E((c) => globalThis.__pixelEditor.ed.setColor(c), G3);
+    await page.locator('button.cur-color').click();
+    await page.locator('.panel button', { hasText: 'Recolour the drawing' }).click();
+    const bar = page.locator('.recolor-bar');
+    await bar.waitFor();
+    const steps = await E(() => globalThis.__pixelEditor.ed.history.size);
+    const g = await px(4, 4);
+    await slide('.recolor-bar input[aria-label="Hue"]', 150);
+    const p = await px(4, 4);
+    assert(p !== g, 'preview recolours');
+    assert(((p & 255) > ((p >>> 8) & 255)), 'green turned red-ish: ' + p.toString(16));
+    assert(await bar.locator('.num', { hasText: '+150°' }).isVisible());
+    assert((await E(() => globalThis.__pixelEditor.ed.history.size)) === steps, 'no history while previewing');
+    await shot('pa-07-recolour');
+    await tap(28, 28);
+    assert((await px(28, 28)) === 0, 'drawing paused while the bar is open');
+    await bar.locator('button', { hasText: 'Cancel' }).click();
+    await bar.waitFor({ state: 'detached' });
+    assert((await px(4, 4)) === g, 'cancel restores');
+  });
+
+  await step('Recolour: Apply is one undo step and recolours the used swatches; Select menu has it too', async () => {
+    const g = await px(4, 4), r2 = await px(5, 10);
+    const pal0 = await E(() => globalThis.__pixelEditor.ed.sprite.palette.slice());
+    await toolBtn('Select').click(); // switch to Select…
+    await toolBtn('Select').click(); // …and open its menu
+    await page.locator('.popover .pop-tool', { hasText: 'Recolour' }).click();
+    const bar = page.locator('.recolor-bar');
+    await bar.waitFor();
+    await bar.locator('summary', { hasText: 'Which pixels' }).click();
+    await bar.locator('.toggle-row', { hasText: 'Only colours like this' }).locator('input.switch').click(); // the current colour is a green
+    await slide('.recolor-bar input[aria-label="Hue"]', 150);
+    assert((await px(5, 10)) === r2, 'reds left alone');
+    await bar.locator('button', { hasText: 'Apply' }).click();
+    await bar.waitFor({ state: 'detached' });
+    const after = await px(4, 4);
+    assert(after !== g, 'applied');
+    const pal1 = await E(() => globalThis.__pixelEditor.ed.sprite.palette.slice());
+    assert(pal1.includes(after) && !pal1.includes(g), 'the swatch moved with the pixels');
+    assert(pal1.includes(pal0[5]), 'unrelated swatches kept');
+    await page.locator('button[aria-label="Undo"]').click();
+    assert((await px(4, 4)) === g, 'one undo restores the pixels');
+    assert(JSON.stringify(await E(() => globalThis.__pixelEditor.ed.sprite.palette)) === JSON.stringify(pal0), '...and the palette');
+    await toolBtn('Pencil').click();
   });
 
   await step('phone size: View menu items fit on screen', async () => {

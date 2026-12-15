@@ -10,6 +10,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
       'Check my pixels (👁 View menu): circles stray pixels, doubled corners and lumpy curves (on 1-pixel lines and around the edge of solid shapes) on the frame you\'re on, and lists colours that look almost the same: tap the one to keep and the other is swapped for it everywhere. Nothing else is changed for you.',
       'Greyscale check (👁 View menu): see the drawing as light and dark only, to check your values. Your colours aren\'t changed.',
       '1× preview (👁 View menu): your sprite at actual size (and 2×) in the corner while you draw.',
+      'Recolour (hue shift): from the Palette (🎨 Recolour the drawing) or the Select menu. Turn the Hue to make a green slime red or blue with the shading kept, plus Strength and Lightness, with a live preview on the canvas. Choose this layer or all, this frame or all, inside a selection, or only colours like your current one; the swatches you used change with it. Apply is one undo step.',
     ],
   },
   {

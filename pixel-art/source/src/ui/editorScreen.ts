@@ -19,6 +19,7 @@ import { blip } from '../app/sound';
 import { openSettingsPanel, openHowTo } from './menus';
 import { createTimeline } from './timeline';
 import { openCheckPanel, applyMarks } from './checkPanel';
+import { openRecolorBar, RecolorBar } from './recolorBar';
 import { openExportPanel } from './exportPanel';
 
 interface Group { id: string; label: string; tools: ToolId[]; }
@@ -97,7 +98,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   const doneBtn = h('button', { class: 'btn btn-primary done-btn', style: { display: 'none' }, onclick: () => refCtl.endAdjust() }, 'Done moving reference');
   stage.append(status, fitBtn, drawBtn, doneBtn);
 
-  const colorBtn = h('button', { class: 'cur-color', 'aria-label': 'Palette', onclick: () => { blip('tap'); openPalettePanel(ed); } });
+  const colorBtn = h('button', { class: 'cur-color', 'aria-label': 'Palette', onclick: () => { blip('tap'); openPalettePanel(ed, () => openRecolor()); } });
   onLongPress(colorBtn, async () => {
     const c = await pickColor(ed.color, 'Current colour', ed.sprite.palette);
     if (c != null) ed.setColor(c);
@@ -116,6 +117,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     onZoom: (s) => { zoomLabel.textContent = `${Math.round(s * 100)}%`; },
     onBeforeDraw: () => {
       if (playing) { stopPlayback(); return false; }
+      if (recolorBar) { blip('error'); toast('Apply or cancel the recolour first', 1600); return false; }
       if (ed.blockedByHiddenLayer) { blip('error'); toast(`"${ed.layer.name}" is hidden – show it to draw`, 1800); return false; }
       return true;
     },
@@ -294,7 +296,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
         act('trash', 'Clear', () => ed.clearSelection())),
         h('div', { class: 'pop-tools' },
           act('flipH', 'Flip H', () => ed.flipSelection('h')),
-          act('flipV', 'Flip V', () => ed.flipSelection('v'))),
+          act('flipV', 'Flip V', () => ed.flipSelection('v')),
+          act('palette', 'Recolour', () => openRecolor())),
         h('p', { class: 'hint' }, 'Drag to select. Drag inside the box to move.'));
     } else if (g.id === 'fill') {
       pop.append(h('p', { class: 'hint' }, ed.tool === 'fill' ? 'Fills touching pixels of the same colour.' : 'Tap the canvas to pick a colour.'));
@@ -348,12 +351,14 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   };
   const doUndo = (gesture = false) => {
     stopPlayback();
+    recolorBar?.cancel();
     const c = ed.undo();
     blip(c ? 'undo' : 'error');
     if (gesture) toast(c ? `Undo: ${c.label}` : 'Nothing to undo', 900);
   };
   const doRedo = (gesture = false) => {
     stopPlayback();
+    recolorBar?.cancel();
     const c = ed.redo();
     blip(c ? 'redo' : 'error');
     if (gesture) toast(c ? `Redo: ${c.label}` : 'Nothing to redo', 900);
@@ -366,6 +371,15 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     const apply = (v: string) => { ed.sprite.name = v; meta.name = v; nameBtn.textContent = v; ed.emit('doc'); };
     apply(n);
     ed.record(simpleCommand('Rename', () => apply(before), () => apply(n)));
+  };
+
+  let recolorBar: RecolorBar | null = null;
+  const openRecolor = () => {
+    if (recolorBar) return;
+    stopPlayback();
+    closePopover();
+    saveNow();
+    recolorBar = openRecolorBar(stage, ed, () => { recolorBar = null; });
   };
 
   const openSpriteMenu = () => {
@@ -435,6 +449,9 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   let dirty = false;
   const saveNow = () => {
     clearTimeout(saveTimer);
+    // Never save a recolour preview. The bar opens with nothing unsaved, so there's
+    // nothing to lose by waiting – unless the app is going away: then cancel it.
+    if (ed.previewing) { if (document.visibilityState === 'hidden') recolorBar?.cancel(); else return saving; }
     if (!dirty) return saving;
     dirty = false;
     meta.updatedAt = Date.now();
@@ -503,6 +520,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       stopPlayback();
       timeline.destroy();
       closePopover();
+      recolorBar?.cancel();
       await saveNow();
       view.destroy();
       mq.removeEventListener('change', applyOrientation);
@@ -512,6 +530,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     },
     handleBack() {
       if (popover) { closePopover(); return true; }
+      if (recolorBar) { recolorBar.cancel(); return true; }
       if (view.adjustReference) { refCtl.endAdjust(); return true; }
       return false;
     },
