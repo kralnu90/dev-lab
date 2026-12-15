@@ -181,6 +181,18 @@ describe('pixel checker', () => {
     expect(r.lone).toHaveLength(1);
   });
 
+  it('finds a speck in a flat area, but not the steps of a shaded line', () => {
+    const { buf, w, h } = grid([
+      'aaaaa.....',
+      'aadaa.....',
+      'aaaaa.....',
+      '..........',
+      '.bcdbcd...',
+    ]);
+    const r = checkPixels(buf, w, h);
+    expect(r.lone).toEqual([{ x: 2, y: 1 }]);
+  });
+
   it('flags jaggy elbows but not box corners', () => {
     const { buf, w, h } = grid([
       'aaaa......',

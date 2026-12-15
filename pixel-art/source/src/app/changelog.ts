@@ -5,9 +5,9 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     version: '0.26.0',
     date: '2026-12-15',
     items: [
-      'Shade brush (Draw group): each pixel you brush moves one step lighter along your palette, staying in its colour family. Tap the tool again to switch to Darken. Each pixel moves once per stroke, so brush again for another step.',
+      'Shade brush (Draw group): each pixel you brush moves one step lighter along your palette, staying in its colour family. Tap the tool again to switch to Darken, or to Follow palette order so it steps through your ramps exactly as you laid them out. Each pixel moves once per stroke, so brush again for another step.',
       'Shade ramp maker in Palette → Mix: shadows and highlights around colour A, with hue shift (cool shadows, warm light) and contrast sliders. Add it to your palette, then shade with it.',
-      'Check my pixels (👁 View menu): circles lone pixels, doubled corners and lumpy curves on the frame you\'re on, and lists colours that look almost the same. It only points things out; nothing is changed.',
+      'Check my pixels (👁 View menu): circles stray pixels, doubled corners and lumpy curves (on 1-pixel lines and around the edge of solid shapes) on the frame you\'re on, and lists colours that look almost the same: tap the one to keep and the other is swapped for it everywhere. Nothing else is changed for you.',
       'Greyscale check (👁 View menu): see the drawing as light and dark only, to check your values. Your colours aren\'t changed.',
       '1× preview (👁 View menu): your sprite at actual size (and 2×) in the corner while you draw.',
     ],

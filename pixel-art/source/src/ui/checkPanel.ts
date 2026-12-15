@@ -12,7 +12,7 @@ export const MARK_COLOURS = { lone: '#ff5d8f', corners: '#ffc94d', lumps: '#4dd2
 type Kind = keyof typeof MARK_COLOURS;
 
 const KINDS: { id: Kind; title: string; why: string }[] = [
-  { id: 'lone', title: 'Lone pixels', why: 'A pixel with no touching neighbour of the same colour. Often a stray tap – keep it if it\'s a sparkle or an eye.' },
+  { id: 'lone', title: 'Lone pixels', why: 'A pixel floating on its own, or a one-pixel speck of another colour in the middle of a flat area. Often a stray tap – keep it if it\'s a sparkle or an eye.' },
   { id: 'corners', title: 'Doubled corners', why: 'An L-shaped elbow in a 1-pixel line. Stepping diagonally instead usually looks smoother. Pixel-perfect on the pencil stops these as you draw.' },
   { id: 'lumps', title: 'Lumpy curves', why: 'A run of pixels much longer or shorter than the runs either side (like 3-1-3). Curves look smoothest when runs grow or shrink steadily.' },
 ];

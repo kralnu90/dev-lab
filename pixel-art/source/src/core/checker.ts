@@ -2,9 +2,10 @@
 // teacher would circle in red. It only points things out; it never changes
 // the drawing, because every rule here has good reasons to be broken.
 //
-// - Lone pixels: an opaque pixel with no touching pixel (diagonals count) of
-//   the same colour. Often a stray tap. (Dithering is fine: its pixels touch
-//   corner to corner.)
+// - Lone pixels: an opaque pixel floating on its own, or a one-pixel speck of
+//   a different colour in the middle of one other colour. Often a stray tap.
+//   (Dithering is fine: its pixels touch corner to corner. So is a pixel
+//   among several colours, like a shaded line.)
 // - Doubled corners: an L-shaped elbow in a one-pixel line, where the line
 //   could step diagonally instead (what the pencil's pixel-perfect option
 //   removes as you draw). Box corners, where both sides carry on straight,
@@ -54,7 +55,19 @@ export function checkPixels(px: Uint32Array, w: number, h: number): CheckResult 
     if (!opaque(c)) continue;
     counts.set(c, (counts.get(c) ?? 0) + 1);
     const n = sameCount(x, y, c);
-    if (n === 0) { if (lone.length < MAX_MARKS) lone.push({ x, y }); continue; }
+    if (n === 0) {
+      // Lone = floating on its own, or a one-pixel speck in an area of one other
+      // colour. A pixel among several different colours (a shaded line, say) is fine.
+      let other = -1, speck = true;
+      for (const [dx, dy] of N8) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const v = (px[ny * w + nx] >>> 24) === 0 ? 0 : px[ny * w + nx];
+        if (other === -1) other = v; else if (v !== other) { speck = false; break; }
+      }
+      if (speck && lone.length < MAX_MARKS) lone.push({ x, y });
+      continue;
+    }
     if (n > 4) continue;
     // Elbow: same colour on exactly two perpendicular sides (one across, one up or
     // down), not on the diagonal between them. On a staircase the line also

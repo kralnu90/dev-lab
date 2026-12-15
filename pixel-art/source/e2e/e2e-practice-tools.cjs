@@ -10,7 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.resolve(__dirname, '../../..');
+const ROOT = process.env.ROOT || path.resolve(__dirname, '../../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 function serve() {
   return new Promise((res) => {
@@ -70,6 +70,11 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
   const pickTool = async (group, tool) => { await toolBtn(group).click(); await page.locator('.popover .pop-tool', { hasText: tool }).click(); };
   const toggle = (label) => page.locator('.popover .toggle-row, .panel .toggle-row', { hasText: label }).locator('input.switch');
   const closePanel = () => page.locator('.panel-back').last().click();
+  // Close a popover by tapping the canvas well away from the sprite (that tap never draws).
+  const closePop = async () => {
+    const r = await page.locator('.view-canvas').boundingBox();
+    await page.mouse.click(r.x + r.width - 6, r.y + r.height - 6);
+  };
 
   await step('new 32×32 sprite opens in the editor', async () => {
     await page.goto(`${base}/pixel-art/?e2e`);
@@ -109,7 +114,7 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
   await step('Darken toggle flips the label and the direction; undo takes back a stroke', async () => {
     await toolBtn('Lighten').click();
     await toggle('Darken').click();
-    await page.mouse.click(5, 5);
+    await closePop();
     assert(await toolBtn('Darken').isVisible(), 'toolbar says Darken');
     await drag([[8, 4], [10, 4]]);
     assert((await px(9, 4)) === G1, 'one step darker');
@@ -122,7 +127,7 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
     assert(await page.locator('.popover .toggle-row', { hasText: 'Follow palette order' }).isVisible());
     await toggle('Follow palette order').click();
     await toggle('Darken').click(); // back to lighten
-    await page.mouse.click(5, 5);
+    await closePop();
     await tap(11, 4);
     assert((await px(11, 4)) === G3);
     assert((await E(() => globalThis.__pixelEditor.ed.opts.shadeByOrder)) === true);
@@ -133,7 +138,7 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
   await step('1× preview shows the sprite at actual size in the corner', async () => {
     await viewMenu();
     await toggle('1× preview').click();
-    await page.mouse.click(5, 5);
+    await closePop();
     assert((await E(() => globalThis.__pixelEditor.view.preview1x)) === true);
     await page.waitForTimeout(200);
     // The green line, 1:1, inside the dark preview box at the top right of the canvas.
@@ -151,7 +156,7 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
   await step('Greyscale check: the canvas shows greys, the sprite keeps its colours', async () => {
     await viewMenu();
     await toggle('Greyscale check').click();
-    await page.mouse.click(5, 5);
+    await closePop();
     await page.waitForTimeout(200);
     const p = await at(4, 4);
     const sample = await E(([x, y]) => {
@@ -163,7 +168,7 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
     await shot('pa-03-greyscale');
     await viewMenu();
     await toggle('Greyscale check').click();
-    await page.mouse.click(5, 5);
+    await closePop();
   });
 
   await step('Check my pixels circles a lone pixel; Clear and drawing both clear the circles', async () => {
@@ -174,7 +179,8 @@ const PAL = [G1, G2, G3, G4, R1, R2, R3, INK, NEAR];
     await page.locator('.popover button', { hasText: 'Check my pixels' }).click();
     const panel = page.locator('.panel', { hasText: 'Check my pixels' });
     await panel.waitFor();
-    assert(await panel.locator('.toggle-row', { hasText: 'Lone pixels: 1' }).isVisible(), 'one lone pixel');
+    await shot('pa-04-check');
+    assert(await panel.locator('.toggle-row', { hasText: 'Lone pixels: 1' }).isVisible(), 'one lone pixel: ' + (await panel.locator('.toggle-row').allInnerTexts()).join(' / ') + ' px=' + (await px(20, 20)));
     const marks = await E(() => globalThis.__pixelEditor.view.checkMarks);
     assert(marks.some((m) => m.x === 20 && m.y === 20), 'circle on it');
     await shot('pa-04-check');
