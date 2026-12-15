@@ -476,6 +476,25 @@ await test('perspective and animation are saved and travel in files; brushes hav
   eq(M.dabFor({ pressureSize: 1, flow: 1, minSize: 0.1 }, { size: 100, opacity: 1 }, 0).size, 10, 'G-pen never vanishes');
 });
 
+await test('shading brushes: lighter/darker to the eye, warm light and cool shadow, hue shift setting only on them', () => {
+  const L = c => M.rgbToOklab(...c)[0];
+  for (const c of [[200, 60, 60], [60, 160, 70], [70, 90, 200], [128, 128, 128], [240, 220, 120], [30, 30, 40]]) {
+    // a step is about a fifth of the way to white (or black), so pale colours move less
+    ok(L(M.shadeRGB(...c, 1)) > L(c) + 0.15 * (1 - L(c)), 'lighter ' + c);
+    ok(L(M.shadeRGB(...c, -1)) < L(c) * 0.85, 'darker ' + c);
+  }
+  // A grey: the light step turns warm (more red+green than blue), the shadow step cool (more blue).
+  const lit = M.shadeRGB(128, 128, 128, 1, 1), dark = M.shadeRGB(128, 128, 128, -1, 1);
+  ok(lit[0] > lit[2] && lit[1] > lit[2], 'warm light ' + lit);
+  ok(dark[2] > dark[1], 'cool shadow ' + dark);
+  const plain = M.shadeRGB(128, 128, 128, 1, 0);
+  ok(Math.abs(plain[0] - plain[2]) <= 1, 'no hue shift = still grey ' + plain);
+  eq(M.oklabToRgb(...M.rgbToOklab(12, 200, 99)), [12, 200, 99], 'round trip');
+  ok(M.BRUSHES.some(b => b.id === 'shade-light' && b.shade === 1) && M.BRUSHES.some(b => b.id === 'shade-dark' && b.shade === -1));
+  eq(M.BRUSH_SETTINGS.find(s => s.key === 'hueShift').only, 'shade');
+  eq(M.brushWith('shade-dark', { hueShift: 5 }).hueShift, 1);
+});
+
 console.log(results.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

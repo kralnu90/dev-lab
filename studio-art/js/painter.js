@@ -2,7 +2,7 @@
 // made of soft round dabs. A stroke is painted into its own buffer and laid onto the layer at the brush's
 // opacity, so going over the same spot in one stroke never builds past it (like real markers), while
 // separate strokes do build up. Undo entries keep only the changed rectangle.
-import { blurRGBA, dabFor, dabsAlong, smoothPoint, floodFill, floodRegion, colourRegion, hexToRgb, hexToHsv, hsvToHex, mirrors, adjustPixels, polysBox, transformCorners } from './model.js';
+import { shadeRGB, blurRGBA, dabFor, dabsAlong, smoothPoint, floodFill, floodRegion, colourRegion, hexToRgb, hexToHsv, hsvToHex, mirrors, adjustPixels, polysBox, transformCorners } from './model.js';
 
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const ctx2d = (c, read = false) => c.getContext('2d', read ? { willReadFrequently: true } : undefined);
@@ -224,6 +224,7 @@ export class Painter {
   _applyStroke(g, layerCanvas, x, y, w, h, copy) {
     const s = this.stroke;
     if (copy) { g.clearRect(x, y, w, h); g.drawImage(layerCanvas, x, y, w, h, x, y, w, h); }
+    if (s.shade) { this._applyShade(g, x, y, w, h); return; }
     g.save();
     g.globalAlpha = s.opacity;
     g.globalCompositeOperation = s.erase ? 'destination-out' : s.alphaLock ? 'source-atop' : s.glow ? 'lighter' : 'source-over';
@@ -231,6 +232,54 @@ export class Painter {
     if (s.wet) src = this._wetEdges(src, x, y, w, h, s.wet, Math.max(1.5, s.size * 0.07));
     g.drawImage(src, x, y, w, h, x, y, w, h);
     g.restore();
+  }
+  /**
+   * Shading brushes: the stroke is a mask. Under it, the paint as it was when
+   * the stroke began is swapped for a lighter (or darker) version of itself,
+   * blended in by the mask and the brush opacity. Empty areas stay empty.
+   */
+  _applyShade(g, x, y, w, h) {
+    const s = this.stroke;
+    x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y));
+    w = Math.min(this.w - x, Math.ceil(w)); h = Math.min(this.h - y, Math.ceil(h));
+    if (w <= 0 || h <= 0) return;
+    this._shadeTiles(x, y, w, h);
+    const t = this.shadeTmp || (this.shadeTmp = mk(this.w, this.h)), tg = ctx2d(t, true);
+    tg.save();
+    tg.clearRect(x, y, w, h);
+    tg.drawImage(this.shadeCanvas, x, y, w, h, x, y, w, h);
+    tg.globalCompositeOperation = 'destination-in';
+    tg.drawImage(this._clipped(this.buf, x, y, w, h), x, y, w, h, x, y, w, h);
+    tg.restore();
+    g.save();
+    g.globalAlpha = s.opacity;
+    g.globalCompositeOperation = 'source-atop';
+    g.drawImage(t, x, y, w, h, x, y, w, h);
+    g.restore();
+  }
+  /** Work out the shaded version of the layer (as it was at the start of the stroke), 64 px tiles at a time. */
+  _shadeTiles(x, y, w, h) {
+    const sh = this.stroke.shade, T = 64;
+    const c = this.shadeCanvas && this.shadeCanvas.width === this.w && this.shadeCanvas.height === this.h ? this.shadeCanvas : (this.shadeCanvas = mk(this.w, this.h));
+    const cg = ctx2d(c, true), bg = ctx2d(this.backup, true);
+    if (!sh.tiles.size) cg.clearRect(0, 0, this.w, this.h);
+    const cache = sh.cache || (sh.cache = new Map());
+    for (let ty = Math.floor(y / T); ty <= Math.floor((y + h - 1) / T); ty++) for (let tx = Math.floor(x / T); tx <= Math.floor((x + w - 1) / T); tx++) {
+      const key = ty * 100000 + tx;
+      if (sh.tiles.has(key)) continue;
+      sh.tiles.add(key);
+      const X = tx * T, Y = ty * T, W = Math.min(T, this.w - X), H = Math.min(T, this.h - Y);
+      if (W <= 0 || H <= 0) continue;
+      const img = bg.getImageData(X, Y, W, H), d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        let v = cache.get(k);
+        if (v === undefined) { const [r, gg, b] = shadeRGB(d[i], d[i + 1], d[i + 2], sh.dir, sh.shift); v = (r << 16) | (gg << 8) | b; cache.set(k, v); }
+        d[i] = v >> 16; d[i + 1] = (v >> 8) & 255; d[i + 2] = v & 255;
+      }
+      cg.putImageData(img, X, Y);
+    }
   }
   /**
    * Watercolour edges: the middle of the stroke gets lighter and its rim darker (where the stroke's alpha is
@@ -274,6 +323,7 @@ export class Painter {
     this.stroke = {
       brush: b, size: settings.size, opacity: b.erase ? 1 : settings.opacity * b.opacity, color: settings.color,
       erase: !!b.erase, alphaLock: !!l.alphaLock, pen: pointerType === 'pen', smudge: !!b.smudge, carryC: null,
+      shade: b.shade && !b.erase ? { dir: b.shade, shift: b.hueShift ?? 0.5, tiles: new Set() } : null,
       glow: !!b.glow && !b.erase, wet: b.erase ? 0 : b.wet || 0, dir: 0, start: { x: pt.x, y: pt.y },
       last: null, raw: null, carry: 0, travelled: 0,
       x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, seed: 1,
@@ -376,14 +426,15 @@ export class Painter {
     const id = this.doc.active, c = this.canvasOf(id), g = ctx2d(c, true);
     const x = Math.max(0, Math.floor(s.x0) - 1), y = Math.max(0, Math.floor(s.y0) - 1);
     const w = Math.min(this.w, Math.ceil(s.x1) + 2) - x, h = Math.min(this.h, Math.ceil(s.y1) + 2) - y;
-    if (!s.smudge) this._applyStroke(g, c, 0, 0, this.w, this.h, false);
+    if (s.shade) { if (w > 0 && h > 0) this._applyStroke(g, c, x, y, w, h, false); } // only the stroke's box needs shading
+    else if (!s.smudge) this._applyStroke(g, c, 0, 0, this.w, this.h, false);
     this.stroke = null;
     this.bufg.clearRect(0, 0, this.w, this.h);
     if (w <= 0 || h <= 0) return null;
     const before = ctx2d(this.backup, true).getImageData(x, y, w, h), after = g.getImageData(x, y, w, h);
     this.dirtyLayers.add(id);
     this.composeRect(x, y, w, h);
-    return this.pixelEntry(s.label || (s.erase ? 'Erase' : s.smudge ? 'Smudge' : 'Paint'), id, x, y, before, after);
+    return this.pixelEntry(s.label || (s.erase ? 'Erase' : s.smudge ? 'Smudge' : s.shade ? (s.shade.dir > 0 ? 'Lighten' : 'Darken') : 'Paint'), id, x, y, before, after);
   }
   cancel() {
     if (!this.stroke) return;

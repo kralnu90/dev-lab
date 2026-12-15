@@ -2,7 +2,7 @@
 // Selection (rectangle, lasso, painting stays inside, fill stays inside, invert, deselect by tap) →
 // transform (drag inside the selection to move, corner to scale, handle to turn, flip, cancel, undo) →
 // copy / cut / paste onto a new layer → shapes (line, outline and filled rectangle, ellipse, snap) and
-// gradients → symmetry → smudge, charcoal, calligraphy → brush settings → colour adjustments (+ cancel) →
+// gradients → symmetry → smudge, charcoal, calligraphy → brush settings → shading brushes → colour adjustments (+ cancel) →
 // canvas rotation (two-finger turn, Alt+wheel, straighten) and flip view keep painting in the right place →
 // touch-and-hold eyedropper → reference picture (pick a colour, kept after reload) → phone. No console errors.
 const { chromium } = require('playwright');
@@ -37,7 +37,7 @@ const SHOTS = process.env.SHOTS;
   const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'sa2-e2e-'));
   const srv = await serve();
   const base = `http://localhost:${srv.address().port}`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, hasTouch: true });
   ctx.setDefaultTimeout(8000);
   const page = await ctx.newPage();
@@ -248,6 +248,38 @@ const SHOTS = process.env.SHOTS;
     await sheetEl().locator('button', { hasText: 'Marker settings' }).click();
     await sheetEl().locator('button', { hasText: 'Reset this brush' }).click();
     assert(await E(() => localStorage.getItem('kdl:studio-art:bo:marker')) === null, 'reset');
+  });
+
+  await step('shading brushes: Lighten and Darken change what\'s painted, leave empty areas, have a Hue shift setting, undo', async () => {
+    await clearLayer();
+    await fill(100, 100, 300, 200, '#3a7bd5');
+    const before = await px(250, 200);
+    await brush('Lighten');
+    await drag([[150, 200], [550, 200]], { steps: 20 });
+    const lit = await px(250, 200);
+    const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    assert(lum(lit) > lum(before) + 10, `lighter: ${before} → ${lit}`);
+    assert(lit[2] > lit[0], 'still blue: ' + lit);
+    assert(await alpha(500, 200) === 0, 'empty canvas stays empty');
+    assert(JSON.stringify(await px(250, 120)) === JSON.stringify(before), 'outside the brush untouched');
+    await shot('sa2-shade-light');
+    await page.keyboard.press('Control+z');
+    assert(JSON.stringify(await px(250, 200)) === JSON.stringify(before), 'undo');
+    await brush('Darken');
+    await drag([[150, 200], [350, 200]], { steps: 12 });
+    const dark = await px(250, 200);
+    assert(lum(dark) < lum(before) - 10, `darker: ${before} → ${dark}`);
+    await drag([[150, 200], [350, 200]], { steps: 12 });
+    assert(lum(await px(250, 200)) < lum(dark) - 4, 'a second stroke goes darker still');
+    await tool('brush');
+    await sheetEl().locator('button', { hasText: 'Darken settings' }).click();
+    assert(await sheetEl().locator('input[aria-label="Hue shift"]').isVisible(), 'Hue shift setting');
+    await closeSheets();
+    await brush('Marker');
+    await tool('brush');
+    await sheetEl().locator('button', { hasText: 'Marker settings' }).click();
+    assert(await sheetEl().locator('input[aria-label="Hue shift"]').count() === 0, 'not on other brushes');
+    await closeSheets();
   });
 
   await step('adjust colours: preview, cancel restores, apply is undoable', async () => {

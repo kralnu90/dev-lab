@@ -9,7 +9,7 @@ export function openBrushSettings(id, settings, { makePreview, onChange } = {}) 
   const s = sheet({ title: `${brushById(id).icon} ${brushById(id).label} settings` });
   const prevHost = h('div', { class: 'bs-prev' });
   const drawPrev = () => prevHost.replaceChildren(makePreview(brushWith(id, ov)));
-  const rows = BRUSH_SETTINGS.map(d => {
+  const rows = BRUSH_SETTINGS.filter(d => !d.only || brushById(id)[d.only]).map(d => {
     const cur = brushWith(id, ov)[d.key] ?? 0;
     const r = h('input', { type: 'range', class: 'slider', min: d.min, max: d.max, step: d.step, value: cur, 'aria-label': d.label });
     const val = h('span', { class: 'val' }, Math.round(cur * 100) + '%');

@@ -183,12 +183,15 @@ export const BRUSHES = [
   { id: 'stars', label: 'Stars and sparkles', icon: '✨', cat: 'nature', size: 26, hardness: 1, flow: 1, opacity: 1, spacing: 1.5, pressureSize: 0.4, pressureFlow: 0, smoothing: 0, shape: 'star', scatter: 2, sizeJitter: 0.75, angleJitter: 0.05 },
   { id: 'glow', label: 'Soft glow', icon: '🔆', cat: 'nature', size: 90, hardness: 0, flow: 0.12, opacity: 1, spacing: 0.08, pressureSize: 0.3, pressureFlow: 0.8, smoothing: 0.25, glow: true },
   { id: 'neon', label: 'Neon tube', icon: '💡', cat: 'nature', size: 26, hardness: 1, flow: 0.9, opacity: 1, spacing: 0.06, pressureSize: 0.2, pressureFlow: 0, smoothing: 0.5, shape: 'glow', glow: true },
+  // Shading: change what's already painted instead of laying colour (Opacity = how far one stroke goes).
+  { id: 'shade-light', label: 'Lighten', icon: '☀️', cat: 'shade', size: 40, hardness: 0.4, flow: 0.5, opacity: 0.6, spacing: 0.1, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, shade: 1, hueShift: 0.5 },
+  { id: 'shade-dark', label: 'Darken', icon: '🌑', cat: 'shade', size: 40, hardness: 0.4, flow: 0.5, opacity: 0.6, spacing: 0.1, pressureSize: 0.3, pressureFlow: 0.6, smoothing: 0.2, shade: -1, hueShift: 0.5 },
   { id: 'texture-eraser', label: 'Rough eraser', icon: '🪨', cat: 'erase', size: 50, hardness: 0.55, flow: 0.6, opacity: 1, spacing: 0.12, pressureSize: 0.4, pressureFlow: 0.6, smoothing: 0.1, texture: 0.8, erase: true },
 ];
 /** Brush groups for the brush list (Kralnu standard: no shotgun grids). */
 export const BRUSH_CATS = [
   { id: 'sketch', label: 'Sketch', icon: '✏️' }, { id: 'ink', label: 'Ink', icon: '🖋️' }, { id: 'paint', label: 'Paint', icon: '🖌️' },
-  { id: 'texture', label: 'Texture', icon: '⣿' }, { id: 'nature', label: 'Nature & FX', icon: '🍃' }, { id: 'erase', label: 'Erasers', icon: '🧽' },
+  { id: 'shade', label: 'Shading', icon: '🌗' }, { id: 'texture', label: 'Texture', icon: '⣿' }, { id: 'nature', label: 'Nature & FX', icon: '🍃' }, { id: 'erase', label: 'Erasers', icon: '🧽' },
 ];
 export const brushById = id => BRUSHES.find(b => b.id === id) || BRUSHES[0];
 
@@ -204,7 +207,37 @@ export const BRUSH_SETTINGS = [
   { key: 'sizeJitter', label: 'Size wobble', min: 0, max: 1, step: 0.05, hint: 'Some dabs smaller than others' },
   { key: 'angleJitter', label: 'Turn wobble', min: 0, max: 1, step: 0.05, hint: 'Turns shaped dabs at random' },
   { key: 'colorJitter', label: 'Colour wobble', min: 0, max: 1, step: 0.05, hint: 'Varies the colour a little per dab' },
+  { key: 'hueShift', label: 'Hue shift', min: 0, max: 1, step: 0.05, hint: 'Light leans warm, shadow leans cool', only: 'shade' },
 ];
+
+/* ---------- shading brush maths (OKLab, so "lighter" means lighter to the eye) ---------- */
+const toLin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const toSrgb = c => { const v = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; return Math.round(clamp(v, 0, 1) * 255); };
+export function rgbToOklab(r, g, b) {
+  const R = toLin(r), G = toLin(g), B = toLin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+export function oklabToRgb(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [toSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), toSrgb(-0.0041960771 * l - 0.7034186147 * m + 1.707614701 * s)];
+}
+/**
+ * One shading step for a colour: dir 1 = lighter, -1 = darker, by about a
+ * sixth of the way to white or black. With hue shift, light leans warm
+ * (yellow) and shadow cool (blue-purple), and the ends lose a little strength,
+ * the way painters shade. Returns [r, g, b].
+ */
+export function shadeRGB(r, g, b, dir, hueShift = 0.5) {
+  const [L, A, B] = rgbToOklab(r, g, b);
+  const step = 0.16;
+  const L2 = dir > 0 ? L + (1 - L) * step * 1.4 : L * (1 - step * 1.4);
+  const k = clamp(hueShift, 0, 1) * 0.35, fade = 0.94;
+  const [ta, tb] = dir > 0 ? [0.01, 0.1] : [0.02, -0.11]; // warm yellow / cool blue-purple directions
+  return oklabToRgb(L2, A * fade + ta * k, B * fade + tb * k);
+}
 /** A preset with someone's overrides applied (unknown or out-of-range values ignored). */
 export function brushWith(id, overrides) {
   const b = { ...brushById(id) };

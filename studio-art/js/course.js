@@ -970,7 +970,7 @@ const HANDBOOK = [
     'Gesture: a quick, loose drawing that catches movement or pose.',
   ] },
   { id: 'tools', icon: '🧰', title: 'Studio Art tools to know', body: [
-    '↶ Undo (or a two-finger tap). ↷ Redo.', '🖌️ Brush: tap again for 34 brushes. Start with Pencil, Fineliner, Ink pen, Marker, Paint and Airbrush.',
+    '↶ Undo (or a two-finger tap). ↷ Redo.', '🖌️ Brush: tap again for 36 brushes. Start with Pencil, Fineliner, Ink pen, Marker, Paint and Airbrush.',
     '🧽 Eraser: tap again for a soft or rough one.', 'Size and Opacity sliders sit above the toolbar.',
     '🎨 Colour: wheel and sliders. Press and hold on the painting to pick up a colour.',
     '🪣 Fill & shapes: bucket, gradient, lines, rectangles, ellipses.', '⬚ Select: paint only inside an area, or move and resize things.',
