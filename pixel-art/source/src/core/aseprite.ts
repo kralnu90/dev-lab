@@ -5,7 +5,7 @@
 
 import { zlibSync, unzlibSync } from 'fflate';
 import { RGBA, rgba, alpha } from './color';
-import { Sprite, Layer, Frame, celKey, MAX_SIZE, MIN_SIZE } from './sprite';
+import { Sprite, Layer, Frame, Tag, TAG_COLORS, tagRange, celKey, MAX_SIZE, MIN_SIZE } from './sprite';
 
 export const ASE_MAGIC = 0xa5e0;
 export const FRAME_MAGIC = 0xf1fa;
@@ -159,6 +159,25 @@ export function writeAseprite(sp: Sprite, opts: { level?: 0 | 1 | 2 | 3 | 4 | 5 
         });
         chunks++;
       }
+      // Animation tags.
+      const tags = (sp.tags ?? []).map((t) => ({ t, r: tagRange(sp, t) })).filter((x) => x.r);
+      if (tags.length) {
+        chunk(w, CHUNK.TAGS, (c) => {
+          c.u16(tags.length);
+          c.zeros(8);
+          for (const { t, r } of tags) {
+            c.u16(r![0]); c.u16(r![1]);
+            c.u8(t.play === 'pingpong' ? (t.reverse ? 3 : 2) : t.reverse ? 1 : 0);
+            c.u16(t.play === 'once' ? 1 : 0); // repeat: 0 = for ever
+            c.zeros(6);
+            const n = parseInt(t.color.slice(1), 16) || 0;
+            c.u8((n >> 16) & 255); c.u8((n >> 8) & 255); c.u8(n & 255);
+            c.u8(0);
+            c.str(t.name);
+          }
+        });
+        chunks++;
+      }
     }
 
     // Cels: one compressed image per non-empty layer, cropped to its content.
@@ -257,6 +276,7 @@ export function readAseprite(bytes: Uint8Array, name = 'Imported'): AseImportRes
   const frames: Frame[] = [];
   // Per frame: layer index -> pixels (outW*outH)
   const celsByFrame: Map<number, Uint32Array>[] = [];
+  const fileTags: { from: number; to: number; dir: number; repeat: number; color: string; name: string }[] = [];
   let nextId = 1;
 
   const decodePixels = (data: Uint8Array, count: number): Uint32Array => {
@@ -357,6 +377,17 @@ export function readAseprite(bytes: Uint8Array, name = 'Imported'): AseImportRes
           if (ef & 1) r.str();
           palette[i] = c;
         }
+      } else if (type === CHUNK.TAGS) {
+        const count = r.u16();
+        r.skip(8);
+        for (let k = 0; k < count && r.pos < cEnd; k++) {
+          const from = r.u16(), to = r.u16(), dir = r.u8(), repeat = r.u16();
+          r.skip(6);
+          const R = r.u8(), G = r.u8(), B = r.u8();
+          r.skip(1);
+          const tagName = r.str();
+          fileTags.push({ from, to, dir, repeat, color: '#' + [R, G, B].map((v) => v.toString(16).padStart(2, '0')).join(''), name: tagName });
+        }
       } else if (type === CHUNK.OLD_PALETTE && !hasNewPalette) {
         const packets = r.u16();
         let idx = 0;
@@ -400,6 +431,21 @@ export function readAseprite(bytes: Uint8Array, name = 'Imported'): AseImportRes
     }
   });
 
+  // Tags point at frames by index in the file; ours point at frame ids.
+  const tags: Tag[] = [];
+  for (const ft of fileTags) {
+    const a = frames[Math.min(ft.from, ft.to)], b = frames[Math.max(ft.from, ft.to)];
+    if (!a || !b) continue;
+    const pingpong = ft.dir === 2 || ft.dir === 3;
+    tags.push({
+      name: ft.name || `Tag ${tags.length + 1}`, from: a.id, to: b.id,
+      play: pingpong ? 'pingpong' : ft.repeat === 1 ? 'once' : 'loop',
+      ...(ft.dir === 1 || ft.dir === 3 ? { reverse: true } : {}),
+      color: ft.color === '#000000' ? TAG_COLORS[tags.length % TAG_COLORS.length] : ft.color,
+    });
+  }
+  if (fileTags.some((ft) => ft.repeat > 1)) warnings.add('Tags that repeat a set number of times play as loops here.');
+
   if (!palette.length) palette = [rgba(0, 0, 0), rgba(255, 255, 255)];
   if (palette.length > 256) { palette = palette.slice(0, 256); warnings.add('Only the first 256 palette colours were kept.'); }
 
@@ -415,6 +461,7 @@ export function readAseprite(bytes: Uint8Array, name = 'Imported'): AseImportRes
       paletteName: `${name} palette`,
       grid: importGrid(gridW, gridH, outW, outH),
       nextId,
+      ...(tags.length ? { tags } : {}),
     },
     warnings: [...warnings],
   };

@@ -6,7 +6,7 @@ import { TileSheet, LayerCache, thumbnail, tileCanvas } from './render.js';
 import { MapView } from './mapview.js';
 import { TilePanel } from './tilepanel.js';
 import { History } from './history.js';
-import { openAddTiles } from './importer.js';
+import { openAddTiles, addFromPixelArt } from './importer.js';
 import { openExport } from './export.js';
 import { addStarterContent } from './starter.js';
 import { paintTerrain, slotCount } from './terrain.js';
@@ -893,5 +893,5 @@ export function openEditor(root, p, { onHome, version, settings }) {
   if (!p.tiles.length) setTimeout(() => openAddTiles(p, applyImport), 300);
 
   // Exposed for tests and the app shell.
-  return { project: p, state: st, view, history, save, close, destroy, applyImport, addStarter, addStarterTerrains, setTool, undo, redo, openLayers, openMapSize, openTerrains: () => openTerrains(ctx), turnStamp, openLevels, switchLevel };
+  return { project: p, state: st, view, history, save, close, destroy, applyImport, importPixelArt: (id, name) => addFromPixelArt(p, id, name, applyImport), addStarter, addStarterTerrains, setTool, undo, redo, openLayers, openMapSize, openTerrains: () => openTerrains(ctx), turnStamp, openLevels, switchLevel };
 }

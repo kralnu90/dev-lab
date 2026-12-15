@@ -1,7 +1,7 @@
 import { Editor, ToolId } from '../editor/editor';
 import type { SelMode, DitherPattern } from '../core/selmask';
 import { CanvasView } from '../editor/view';
-import { Sprite } from '../core/sprite';
+import { Sprite, playOrder } from '../core/sprite';
 import { makeThumb } from './thumbs';
 import { toCss, toHex, isEmptySlot } from '../core/color';
 import { emptySlot } from '../core/palettes';
@@ -22,6 +22,7 @@ import { createTimeline } from './timeline';
 import { openCheckPanel, applyMarks } from './checkPanel';
 import { openRecolorBar, RecolorBar } from './recolorBar';
 import { openExportPanel } from './exportPanel';
+import { TILESET_HANDOFF_KEY } from '../app/handoff';
 
 interface Group { id: string; label: string; tools: ToolId[]; }
 
@@ -126,6 +127,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       if (ed.blockedByHiddenLayer) { blip('error'); toast(`"${ed.layer.name}" is hidden – show it to draw`, 1800); return false; }
       return true;
     },
+    onHoldPick: (c) => { blip('tap'); toast(`Picked ${toHex(c).toUpperCase()}`, 1200); },
     onPenSeen: async () => {
       if (view.stylusMode || settings().stylusOffered) return;
       saveSettings({ stylusOffered: true });
@@ -162,6 +164,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       h('p', { class: 'pop-title' }, 'View'),
       toggleRow('Pixel grid', view.showGrid, (v) => { view.showGrid = v; saveSettings({ showGrid: v }); view.invalidate(); }),
       toggleRow('Tile mode', view.tileMode, (v) => setTileMode(v), 'Live 3×3 repeat; drawing wraps at the edges'),
+      toggleRow('Hold to pick a colour', view.holdPick, (v) => { view.holdPick = v; saveSettings({ holdPick: v }); }, 'Touch and hold the drawing (finger or pen) to take its colour'),
       toggleRow('1× preview', view.preview1x, (v) => { view.preview1x = v; saveSettings({ preview1x: v }); view.invalidate(); }, 'Actual size (1× and 2×) in the corner'),
       toggleRow('Greyscale check', view.greyscale, (v) => { view.greyscale = v; view.invalidate(); }, 'See your values: light and dark only. Your colours aren\'t changed'),
       h('button', { class: 'btn wide', style: { marginTop: '4px' }, onclick: () => { closePopover(); openCheckPanel(ed, view); } }, 'Check my pixels…'),
@@ -172,6 +175,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   };
   if (st.cursorMode) { view.cursorMode = true; drawBtn.style.display = ''; }
   view.preview1x = !!st.preview1x;
+  view.holdPick = st.holdPick !== false;
   // End-to-end tests (…/pixel-art/?e2e) reach the editor and view directly.
   if (/[?&]e2e\b/.test(location.search)) (globalThis as unknown as { __pixelEditor: unknown }).__pixelEditor = { ed, view };
   view.onion = { ...st.onion };
@@ -180,28 +184,46 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   let playing = false;
   let playTimer = 0;
   let playStartFrame = ed.frameId;
+  /** Which tag the play button plays (by name, so it survives undo); null = every frame. */
+  let playTagName: string | null = null;
+  let playSeq: number[] = [], playPos = 0, playOnce = false;
+  const currentPlayTag = () => ed.tags.find((t) => t.name === playTagName) ?? null;
   const tick = () => {
     playTimer = window.setTimeout(() => {
-      const fr = ed.sprite.frames;
-      ed.setFrame(fr[(ed.frameIndex + 1) % fr.length].id);
+      playPos++;
+      if (playPos >= playSeq.length) {
+        if (playOnce) { stopPlayback(false); return; }
+        playPos = 0;
+      }
+      const f = ed.sprite.frames[playSeq[playPos]];
+      if (!f) { stopPlayback(); return; }
+      ed.setFrame(f.id);
       tick();
     }, ed.frame.duration);
   };
-  const startPlayback = () => {
-    if (ed.sprite.frames.length < 2) { toast('Add a second frame to play an animation'); return; }
+  const startPlayback = (tagName: string | null = playTagName) => {
+    playTagName = tagName;
+    const tag = currentPlayTag();
+    if (!tag) playTagName = null;
+    playSeq = playOrder(ed.sprite, tag);
+    if (playSeq.length < 2 && !(tag && playSeq.length === 1)) { toast(tag ? 'That tag has no frames' : 'Add a second frame to play an animation'); return; }
     closePopover();
     playing = true;
     view.playing = true;
     playStartFrame = ed.frameId;
+    playPos = 0;
+    playOnce = tag?.play === 'once';
+    ed.setFrame(ed.sprite.frames[playSeq[0]].id);
     timeline.refresh();
     tick();
   };
-  function stopPlayback() {
+  /** Stop playing; back to the frame you were on (a "once" tag that finished stays on its last frame). */
+  function stopPlayback(goBack = true) {
     if (!playing) return;
     clearTimeout(playTimer);
     playing = false;
     view.playing = false;
-    ed.setFrame(playStartFrame);
+    if (goBack && ed.sprite.frames.some((f) => f.id === playStartFrame)) ed.setFrame(playStartFrame);
     view.invalidate();
     timeline.refresh();
   }
@@ -209,6 +231,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   const timeline = createTimeline(ed, {
     isPlaying: () => playing,
     togglePlay: () => (playing ? stopPlayback() : startPlayback()),
+    playTag: () => currentPlayTag(),
+    play: (name) => { stopPlayback(); startPlayback(name); },
     onion: () => view.onion,
     setOnion: (o) => { view.onion = o; saveSettings({ onion: o }); view.invalidate(); timeline.refresh(); },
     placePopover: (pop, anchor) => placePopover(pop, anchor),
@@ -461,6 +485,15 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     ed.record(simpleCommand('Rename', () => apply(before), () => apply(n)));
   };
 
+  /** Save, then open Tileset Creator, which picks this sprite up and offers to make tiles from it. */
+  const sendToTiles = async () => {
+    await saveNow();
+    try {
+      localStorage.setItem(TILESET_HANDOFF_KEY, JSON.stringify({ kind: 'kdl-handoff', from: 'pixel-art', format: 'pixel-art-project', id: meta.id, name: ed.sprite.name, at: Date.now() }));
+    } catch { toast('Could not hand the sprite over (storage is full or blocked)'); return; }
+    location.href = '../tileset-creator/';
+  };
+
   let recolorBar: RecolorBar | null = null;
   const openRecolor = () => {
     if (recolorBar) return;
@@ -474,7 +507,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     openPanel('Sprite', (body, p) => {
       body.append(h('div', { class: 'tile-grid' },
         tileBtn('star', 'Publish', () => { p.close(); saveNow().then(() => openPublishPanel(ed, meta.id)); }),
-        tileBtn('share', 'Export', () => { p.close(); openExportPanel(ed, meta.id); }),
+        tileBtn('share', 'Export', () => { p.close(); openExportPanel(ed, meta.id, sendToTiles); }),
         tileBtn('import', 'Send to PC', () => { p.close(); sendToPc(); }),
         tileBtn('clock', 'Snapshots', () => { p.close(); openSnapshots(); }),
         tileBtn('pencil', 'Rename', () => { p.close(); rename(); }),

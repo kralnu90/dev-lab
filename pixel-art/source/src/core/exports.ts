@@ -1,4 +1,4 @@
-import { Sprite, compositeFrame } from './sprite';
+import { Sprite, Tag, compositeFrame, tagRange, playOrder } from './sprite';
 import { encodePng, scalePixels } from './png';
 import { encodeGif } from './gif';
 import { writeAseprite } from './aseprite';
@@ -8,7 +8,8 @@ import { writeAseprite } from './aseprite';
 //   <name>.png               frame 1 as a still image
 //   <name>.gif               animated preview
 //   <name>-sheet.png         all frames in one image
-//   <name>-sheet.json        frame rectangles + durations for the sheet
+//   <name>-sheet.json        frame rectangles + durations + tags for the sheet (Aseprite's JSON shape)
+//   <name>.tres              Godot 4 SpriteFrames: one animation per tag, using <name>-sheet.png
 // A scale above 1 adds "@2x" etc. before the extension.
 
 export function slugify(name: string): string {
@@ -24,6 +25,7 @@ export const fileNames = (name: string, scale = 1) => {
     gif: `${base}${sfx}.gif`,
     sheetPng: `${base}-sheet${sfx}.png`,
     sheetJson: `${base}-sheet${sfx}.json`,
+    godot: `${base}${sfx}.tres`,
   };
 };
 
@@ -66,7 +68,7 @@ export interface SheetJson {
     format: 'RGBA8888';
     size: { w: number; h: number };
     scale: string;
-    frameTags: never[];
+    frameTags: { name: string; from: number; to: number; direction: 'forward' | 'reverse' | 'pingpong' | 'pingpong_reverse'; color: string; repeat?: string }[];
     layers: { name: string; opacity: number; blendMode: 'normal' }[];
   };
 }
@@ -107,7 +109,7 @@ export function exportSheet(sp: Sprite, opts: { scale?: number; layout?: SheetLa
       format: 'RGBA8888',
       size: { w: W, h: H },
       scale: String(s),
-      frameTags: [],
+      frameTags: sheetTags(sp),
       layers: sp.layers.filter((l) => l.visible).map((l) => ({ name: l.name, opacity: l.opacity, blendMode: 'normal' as const })),
     },
   };
@@ -136,4 +138,70 @@ export function publishFiles(sp: Sprite, folder: string, c: PublishChoice): { pa
   if (c.gif) { const f = exportGif(sp, c.scale); out.push({ path: at(f.name), data: f.data }); }
   if (c.source) { const f = exportAseprite(sp); out.push({ path: at(f.name), data: f.data }); }
   return out;
+}
+
+/** Tags in the shape Aseprite writes them in its sheet JSON (frame indexes, direction words, "#rrggbbff"). */
+function sheetTags(sp: Sprite): SheetJson['meta']['frameTags'] {
+  const out: SheetJson['meta']['frameTags'] = [];
+  for (const t of sp.tags ?? []) {
+    const r = tagRange(sp, t);
+    if (!r) continue;
+    const direction = t.play === 'pingpong' ? (t.reverse ? 'pingpong_reverse' : 'pingpong') : t.reverse ? 'reverse' : 'forward';
+    out.push({ name: t.name, from: r[0], to: r[1], direction, color: `${t.color}ff`, ...(t.play === 'once' ? { repeat: '1' } : {}) });
+  }
+  return out;
+}
+
+const gdStr = (v: string) => '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+const gdNum = (n: number) => { const s = String(Math.round(n * 1000) / 1000); return /[.e]/.test(s) ? s : s + '.0'; };
+
+/** Unique, Godot-friendly animation names ("walk", "walk_2"…). */
+function animNames(tags: Tag[]): string[] {
+  const used = new Set<string>(['default']);
+  return tags.map((t) => {
+    let base = t.name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'anim';
+    if (/^[0-9]/.test(base)) base = `anim_${base}`;
+    let n = base, k = 2;
+    while (used.has(n)) n = `${base}_${k++}`;
+    used.add(n);
+    return n;
+  });
+}
+
+/**
+ * Godot 4 SpriteFrames resource (.tres) over the sprite sheet: a "default"
+ * animation with every frame, plus one animation per tag. Each frame is an
+ * AtlasTexture region of the sheet; frame durations become Godot's per-frame
+ * duration at 10 frames per second (100 ms = 1.0). Ping-pong is written out as
+ * frames (Godot has no ping-pong), reverse as frames in reverse, Once as
+ * loop = false. The sheet path is relative ("hero-sheet.png"), so keep both
+ * files in the same folder of the Godot project.
+ */
+export function exportGodot(sp: Sprite, opts: { scale?: number; layout?: SheetLayout } = {}): { sheet: ExportFile; tres: ExportFile; text: string } {
+  const s = opts.scale ?? 1;
+  const sheet = exportSheet(sp, { scale: s, layout: opts.layout });
+  const regions = sheet.data.frames.map((f) => f.frame);
+  const tags = sp.tags ?? [];
+  const names = animNames(tags);
+  const anims: { name: string; order: number[]; loop: boolean }[] = [
+    { name: 'default', order: sp.frames.map((_, i) => i), loop: true },
+    ...tags.map((t, k) => ({ name: names[k], order: playOrder(sp, t), loop: t.play !== 'once' })).filter((a) => a.order.length),
+  ];
+  const lines: string[] = [];
+  lines.push(`[gd_resource type="SpriteFrames" load_steps=${regions.length + 2} format=3]`, '');
+  lines.push(`[ext_resource type="Texture2D" path=${gdStr(sheet.png.name)} id="1_sheet"]`, '');
+  regions.forEach((r, i) => {
+    lines.push(`[sub_resource type="AtlasTexture" id="AtlasTexture_${i}"]`, 'atlas = ExtResource("1_sheet")', `region = Rect2(${r.x}, ${r.y}, ${r.w}, ${r.h})`, '');
+  });
+  const anim = (a: (typeof anims)[number]) => [
+    '{',
+    '"frames": [' + a.order.map((i) => `{\n"duration": ${gdNum(sp.frames[i].duration / 100)},\n"texture": SubResource("AtlasTexture_${i}")\n}`).join(', ') + '],',
+    `"loop": ${a.loop},`,
+    `"name": &${gdStr(a.name)},`,
+    '"speed": 10.0',
+    '}',
+  ].join('\n');
+  lines.push('[resource]', `animations = [${anims.map(anim).join(', ')}]`, '');
+  const text = lines.join('\n');
+  return { sheet: sheet.png, tres: { name: fileNames(sp.name, s).godot, data: new TextEncoder().encode(text), mime: 'text/plain' }, text };
 }

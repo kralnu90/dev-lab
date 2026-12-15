@@ -1,5 +1,5 @@
 import { Editor } from '../editor/editor';
-import { exportAseprite, exportPng, exportGif, exportSheet, fileNames, ExportFile } from '../core/exports';
+import { exportAseprite, exportPng, exportGif, exportSheet, exportGodot, fileNames, ExportFile } from '../core/exports';
 import { h, openPanel, toast } from './dom';
 import { icon, IconName } from './icons';
 import { settings, saveSettings } from '../app/settings';
@@ -11,7 +11,7 @@ import { publishPrefs } from '../app/githubConfig';
 import { isOnline } from '../app/publishQueue';
 
 /** Export panel: .aseprite source, PNG, GIF and a game-ready sprite sheet + JSON. */
-export function openExportPanel(ed: Editor, projectId: string) {
+export function openExportPanel(ed: Editor, projectId: string, sendToTiles?: () => void) {
   openPanel('Export', (body, panel) => {
     const sp = ed.sprite;
     let scale = settings().exportScale || 1;
@@ -55,6 +55,11 @@ export function openExportPanel(ed: Editor, projectId: string) {
           const s = exportSheet(sp, { scale, layout, appVersion: VERSION });
           return [s.png, s.json];
         })),
+        row('play', `Godot · ${1 + (sp.tags?.length ?? 0)} animation${sp.tags?.length ? 's' : ''}`, [n.sheetPng, n.godot], () => run('Export for Godot', () => {
+          const g = exportGodot(sp, { scale, layout });
+          return [g.sheet, g.tres];
+        })),
+        ...(sendToTiles ? [row('tiles', 'Send to Tileset Creator', ['Opens Tileset Creator with this sprite, ready to cut into tiles'], () => { blip('tap'); panel.close(); sendToTiles(); })] : []),
         ...(driveConfig().connected ? [row('import', 'Drive · Game Assets', [`${publishPrefs(projectId).folder || '.'}/${n.sheetPng}`, n.sheetJson, n.png], async () => {
           if (!(await isOnline())) { toast('You\'re offline – try again when connected'); return; }
           try {
@@ -71,7 +76,8 @@ export function openExportPanel(ed: Editor, projectId: string) {
       tiles,
       h('h3', {}, 'Size (PNG, GIF, sheet)'), scaleRow,
       h('h3', {}, 'Sheet layout'), layoutRow,
-      h('p', { class: 'hint' }, 'The .aseprite file keeps every layer, frame, duration and the palette, and opens directly in Aseprite. PNG, GIF and sheets leave out hidden layers.'),
+      h('p', { class: 'hint' }, 'The .aseprite file keeps every layer, frame, duration, tag and the palette, and opens directly in Aseprite. PNG, GIF and sheets leave out hidden layers. The sheet JSON lists your tags like Aseprite does.'),
+      h('p', { class: 'hint' }, 'Godot: a SpriteFrames file (.tres) for an AnimatedSprite2D, with "default" (every frame) and one animation per tag, using the sheet PNG. Put both files in the same folder of your Godot project, then drag the .tres onto the Sprite Frames of an AnimatedSprite2D.'),
     );
     render();
   }, { wide: true });

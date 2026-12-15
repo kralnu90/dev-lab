@@ -1,7 +1,7 @@
 import { shadeStep, shadeStepByOrder } from '../core/shading';
 import { Sel, SelMode, selHas, combine, sameSel, fromFull, toFull, lassoMask, wandMask, turnBlock, scaleBlock, Turn, outlineCel, ditherOn, DitherPattern } from '../core/selmask';
 import { RGBA, TRANSPARENT } from '../core/color';
-import { Sprite, Layer, Frame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
+import { Sprite, Layer, Frame, Tag, TAG_COLORS, tagsWithoutFrame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
 import { History, Command, pixelDiffCommand, simpleCommand } from '../core/history';
 import { line, rect, ellipse, floodFill, PixelPerfectTracker, Pt } from '../core/raster';
 
@@ -15,7 +15,7 @@ export interface Rect { x: number; y: number; w: number; h: number; }
 
 interface Floating { buf: Uint32Array; mask?: Uint8Array; w: number; h: number; x: number; y: number; base: Uint32Array; }
 
-interface DocState { layers: Layer[]; frames: Frame[]; cels: Map<string, Uint32Array>; layerId: number; frameId: number; }
+interface DocState { layers: Layer[]; frames: Frame[]; cels: Map<string, Uint32Array>; tags: Tag[]; layerId: number; frameId: number; }
 
 interface Stroke {
   tool: ToolId;
@@ -587,6 +587,7 @@ export class Editor {
       layers: sp.layers.map((l) => ({ ...l })),
       frames: sp.frames.map((f) => ({ ...f })),
       cels: new Map(sp.cels), // pixel arrays are shared; pixel commands mutate them in order
+      tags: (sp.tags ?? []).map((t) => ({ ...t })),
       layerId: this.layerId,
       frameId: this.frameId,
     };
@@ -599,6 +600,7 @@ export class Editor {
     sp.layers = d.layers.map((l) => ({ ...l, visible: vis.get(l.id) ?? l.visible }));
     sp.frames = d.frames.map((f) => ({ ...f }));
     sp.cels = new Map(d.cels);
+    sp.tags = d.tags.map((t) => ({ ...t }));
     this.layerId = d.layerId;
     this.frameId = d.frameId;
     this.floating = null;
@@ -853,6 +855,7 @@ export class Editor {
     if (sp.frames.length <= 1) return false;
     this.structural('Delete frame', () => {
       const i = this.frameIndex;
+      sp.tags = tagsWithoutFrame(sp, sp.frames[i].id);
       const [gone] = sp.frames.splice(i, 1);
       for (const l of sp.layers) sp.cels.delete(celKey(l.id, gone.id));
       this.frameId = sp.frames[Math.min(i, sp.frames.length - 1)].id;
@@ -867,6 +870,53 @@ export class Editor {
       [sp.frames[i], sp.frames[j]] = [sp.frames[j], sp.frames[i]];
     });
     return true;
+  }
+
+  // ------------------------------------------------------------- tags
+
+  get tags(): Tag[] { return this.sprite.tags ?? []; }
+
+  /** Tag frames `fromIndex`–`toIndex` (one undo step). Returns the new tag's position in the list. */
+  addTag(name: string, fromIndex: number, toIndex: number): number {
+    const sp = this.sprite, n = sp.frames.length;
+    const a = Math.max(0, Math.min(n - 1, Math.min(fromIndex, toIndex))), b = Math.max(0, Math.min(n - 1, Math.max(fromIndex, toIndex)));
+    const used = new Set(this.tags.map((t) => t.color));
+    const color = TAG_COLORS.find((c) => !used.has(c)) ?? TAG_COLORS[this.tags.length % TAG_COLORS.length];
+    this.structural('Add tag', () => {
+      sp.tags = [...this.tags, { name: name.trim() || 'Tag', from: sp.frames[a].id, to: sp.frames[b].id, play: 'loop', color }];
+    });
+    return this.tags.length - 1;
+  }
+
+  /** Change a tag: name, play mode, colour, reverse, or its frame range (as indexes). */
+  updateTag(index: number, patch: Partial<Omit<Tag, 'from' | 'to'>> & { fromIndex?: number; toIndex?: number }) {
+    const sp = this.sprite, t = this.tags[index];
+    if (!t) return;
+    const n = sp.frames.length;
+    const next: Tag = { ...t };
+    if (patch.name !== undefined) next.name = patch.name.trim() || t.name;
+    if (patch.play) next.play = patch.play;
+    if (patch.color) next.color = patch.color;
+    if (patch.reverse !== undefined) next.reverse = patch.reverse;
+    if (patch.fromIndex !== undefined) next.from = sp.frames[Math.max(0, Math.min(n - 1, patch.fromIndex))].id;
+    if (patch.toIndex !== undefined) next.to = sp.frames[Math.max(0, Math.min(n - 1, patch.toIndex))].id;
+    // Keep from ≤ to.
+    const fi = sp.frames.findIndex((f) => f.id === next.from), ti = sp.frames.findIndex((f) => f.id === next.to);
+    if (fi > ti) [next.from, next.to] = [next.to, next.from];
+    if (JSON.stringify(next) === JSON.stringify(t)) return;
+    this.structural('Edit tag', () => { sp.tags = this.tags.map((x, i) => (i === index ? next : { ...x })); });
+  }
+
+  deleteTag(index: number) {
+    if (!this.tags[index]) return;
+    this.structural('Delete tag', () => { this.sprite.tags = this.tags.filter((_, i) => i !== index); });
+  }
+
+  /** The colour at a pixel as you see it (all visible layers), or null where it's empty. */
+  colorAt(p: Pt): RGBA | null {
+    if (p.x < 0 || p.y < 0 || p.x >= this.w || p.y >= this.h) return null;
+    const c = compositeFrame(this.sprite, this.frameId, new Uint32Array(this.w * this.h))[p.y * this.w + p.x];
+    return c >>> 24 ? c : null;
   }
 
   /** Set the duration (ms) of the current frame, or of every frame. */

@@ -38,16 +38,21 @@ async function pixelArtPicker(p, parent, onDone) {
   const list = h('div', { class: 'sprite-list' });
   for (const sp of sprites) {
     list.append(h('button', { class: 'sprite-item', onclick: async () => {
-      const doc = await loadSprite(sp.id);
-      if (!doc) { toast('Could not open that sprite', { type: 'error' }); return; }
-      const img = spriteToImage(doc);
-      s.close(); parent.close();
-      sliceSheet(p, img, { name: sp.name, hint: doc.grid && doc.grid.w ? { w: doc.grid.w, h: doc.grid.h } : { w: doc.width, h: doc.height }, frames: doc.frames.length, frameW: doc.width, frameH: doc.height, durations: doc.frames.map(f => f.duration || 100) }, onDone);
+      if (await addFromPixelArt(p, sp.id, sp.name, onDone)) { s.close(); parent.close(); }
     } },
     sp.thumb ? h('img', { src: sp.thumb, alt: '' }) : h('span', { class: 'ph' }, '🎨'),
     h('span', {}, h('b', {}, sp.name || 'Untitled'), h('small', {}, `${sp.width} × ${sp.height}${sp.frames > 1 ? ` · ${sp.frames} frames` : ''}`))));
   }
   s.body.append(h('p', { class: 'hint' }, 'Every frame is placed side by side, so animation frames become neighbouring tiles.'), list);
+}
+
+/** Open the slice step for one Pixel Art sprite (by its id in Pixel Art). Resolves false if it can't be read. */
+export async function addFromPixelArt(p, id, name, onDone) {
+  const doc = await loadSprite(id);
+  if (!doc) { toast('Could not open that sprite', { type: 'error' }); return false; }
+  const img = spriteToImage(doc);
+  sliceSheet(p, img, { name: name || doc.name, hint: doc.grid && doc.grid.w ? { w: doc.grid.w, h: doc.grid.h } : { w: doc.width, h: doc.height }, frames: doc.frames.length, frameW: doc.width, frameH: doc.height, durations: doc.frames.map(f => f.duration || 100) }, onDone);
+  return true;
 }
 
 /**

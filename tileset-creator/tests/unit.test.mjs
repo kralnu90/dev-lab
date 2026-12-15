@@ -9,6 +9,7 @@ import { tiledMap, tiledTileset, kdlTilemapData, kdlTilesetData, packNames, slug
 import * as T from '../js/terrain.js';
 import * as G from '../js/godot.js';
 import { History } from '../js/history.js';
+import { takeHandoff, HANDOFF_KEY } from '../js/handoff.js';
 import fs from 'node:fs';
 
 let pass = 0, fail = 0;
@@ -658,6 +659,18 @@ test('sw.js caches every Tileset Creator file', () => {
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? (e.name === 'tests' ? [] : walk(new URL(e.name + '/', d))) : [new URL(e.name, d)]);
   const missing = walk(root).map(u => './tileset-creator/' + u.pathname.slice(root.pathname.length)).filter(f => !f.endsWith('index.html') && !sw.includes(`'${f}'`));
   eq(missing.join(', '), '', 'missing from sw.js');
+});
+
+test('handoff from Pixel Art: read once, checked, old notes dropped', () => {
+  const store = new Map();
+  const st = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  const note = extra => JSON.stringify({ kind: 'kdl-handoff', from: 'pixel-art', format: 'pixel-art-project', id: 'abc', name: 'Grass tiles', at: 1000, ...extra });
+  st.setItem(HANDOFF_KEY, note());
+  eq(takeHandoff(st, 2000), { id: 'abc', name: 'Grass tiles' });
+  eq(takeHandoff(st, 2000), null, 'only once');
+  st.setItem(HANDOFF_KEY, note()); eq(takeHandoff(st, 1000 + 11 * 60 * 1000), null, 'too old');
+  st.setItem(HANDOFF_KEY, note({ from: 'studio-art' })); eq(takeHandoff(st, 2000), null, 'not from Pixel Art');
+  st.setItem(HANDOFF_KEY, '{nope'); eq(takeHandoff(st, 2000), null, 'broken');
 });
 
 console.log(results.join('\n'));

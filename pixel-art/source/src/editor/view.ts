@@ -14,7 +14,13 @@ export interface ViewCallbacks {
   onPenSeen?(): void;
   /** The reference image was dragged (to save its new position). */
   onReferenceMoved?(): void;
+  /** Touch and hold picked up a colour from the canvas. */
+  onHoldPick?(color: number): void;
 }
+
+/** How long a finger or pen must stay still to pick a colour instead of drawing. */
+export const HOLD_PICK_MS = 450;
+const HOLD_PICK_TOOLS = ['pencil', 'eraser', 'shade', 'dither', 'fill'];
 
 export interface OnionSettings {
   enabled: boolean;
@@ -82,6 +88,10 @@ export class CanvasView {
   preview1x = false;
   /** Pixel checker marks to draw over the canvas (sprite coordinates). */
   checkMarks: { x: number; y: number; color: string }[] = [];
+  /** Touch and hold (finger or pen, drawing tools) picks the colour under it. */
+  holdPick = true;
+  private holdTimer = 0;
+  private holdAt: { x: number; y: number; id: number } | null = null;
   private selEdgesFor: object | null = null;
   private selEdges: [number, number, number, number][] = [];
   reference: ReferenceImage | null = null;
@@ -528,7 +538,30 @@ export class CanvasView {
     this.mode = 'draw';
     this.drawPtr = e.pointerId;
     this.hover = null;
-    this.ed.begin(this.toSprite(e.clientX, e.clientY));
+    const at = this.toSprite(e.clientX, e.clientY);
+    this.clearHold();
+    const canHold = this.holdPick && e.pointerType !== 'mouse' && HOLD_PICK_TOOLS.includes(this.ed.tool);
+    const under = canHold ? this.ed.colorAt(at) : null; // before the stroke paints over it
+    this.ed.begin(at);
+    if (canHold && under != null) {
+      this.holdAt = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      this.holdTimer = window.setTimeout(() => {
+        this.holdTimer = 0;
+        if (this.mode !== 'draw' || this.drawPtr !== this.holdAt?.id) return;
+        const c = under;
+        this.ed.cancel();
+        this.ed.setColor(c);
+        this.mode = 'gesture'; this.gestureMax = 1; this.gestureMoved = true; this.drawPtr = -1;
+        this.cb.onHoldPick?.(c);
+        this.invalidate();
+      }, HOLD_PICK_MS);
+    }
+  }
+
+  private clearHold() {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = 0;
+    this.holdAt = null;
   }
 
   private onDown = (e: PointerEvent) => {
@@ -611,6 +644,7 @@ export class CanvasView {
     }
     if (this.mode === 'draw') {
       if (e.pointerId !== this.drawPtr) return;
+      if (this.holdAt && Math.hypot(e.clientX - this.holdAt.x, e.clientY - this.holdAt.y) > TAP_SLOP) this.clearHold();
       // Use coalesced events for smooth fast strokes where available.
       const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
       for (const ce of evs.length ? evs : [e]) this.ed.move(this.toSprite(ce.clientX, ce.clientY));
@@ -653,6 +687,7 @@ export class CanvasView {
     this.ptrs.delete(e.pointerId);
     if (e.pointerType === 'pen') this.penDown = false;
     if (p.ignored) return;
+    if (this.holdAt?.id === e.pointerId) this.clearHold();
     const n = this.active().length;
     if (this.mode === 'draw') {
       if (e.pointerId === this.drawPtr || n === 0) { this.ed.end(); this.mode = 'idle'; this.drawPtr = -1; }

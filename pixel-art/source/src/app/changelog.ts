@@ -2,6 +2,18 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.27.0',
+    date: '2026-12-15',
+    items: [
+      'Animation tags: frame menu → Tags. Name a run of frames ("walk", "idle"), choose Loop, Once or Ping-pong (and Backwards), pick a colour. Tags show as coloured bars on the timeline.',
+      'Hold ▶ to choose what plays: all frames or one tag. The play button remembers it.',
+      'Export → Godot: the sprite sheet plus a SpriteFrames .tres for an AnimatedSprite2D, with "default" and one animation per tag, keeping each frame\'s timing.',
+      'Tags are saved in .aseprite files (and read from Aseprite\'s) and listed in the sprite sheet JSON like Aseprite does.',
+      'Export → Send to Tileset Creator: opens your sprite there, ready to cut into tiles in a new map or one of yours.',
+      'Touch and hold the drawing to pick its colour (finger or pen; turn it off in the eye menu).',
+    ],
+  },
+  {
     version: '0.26.0',
     date: '2026-12-15',
     items: [

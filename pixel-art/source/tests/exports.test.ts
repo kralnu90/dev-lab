@@ -167,6 +167,6 @@ describe('file names', () => {
     expect(slugify('***')).toBe('sprite');
     expect(fileNames('Hero Walk', 4)).toEqual({
       aseprite: 'hero-walk.aseprite', png: 'hero-walk@4x.png', gif: 'hero-walk@4x.gif',
-      sheetPng: 'hero-walk-sheet@4x.png', sheetJson: 'hero-walk-sheet@4x.json' });
+      sheetPng: 'hero-walk-sheet@4x.png', sheetJson: 'hero-walk-sheet@4x.json', godot: 'hero-walk@4x.tres' });
   });
 });

@@ -21,6 +21,8 @@ export interface Settings {
   shadeByOrder: boolean;
   /** Small actual-size preview in the corner of the canvas. */
   preview1x: boolean;
+  /** Touch and hold the canvas to pick a colour. */
+  holdPick: boolean;
 }
 
 // Inside the Kralnu Dev Lab every tool's localStorage keys share the prefix
@@ -67,6 +69,7 @@ const DEFAULTS: Settings = {
   shadeDarker: false,
   shadeByOrder: false,
   preview1x: false,
+  holdPick: true,
 };
 
 let cache: Settings | null = null;

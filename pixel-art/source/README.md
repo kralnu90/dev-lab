@@ -39,6 +39,7 @@ Pages and the Dev Lab apps serve as it is.
 - **Colour wheel** that shows your whole palette as dots on a wheel. Tap one to use it, or drag to find a new colour.
 - **Colour mixing** that blends any two colours, plus **ramps** of even steps for shading. Smooth mixing keeps blends bright instead of muddy.
 - **Recolour (hue shift)**: turn the hue, strength and lightness of a layer, every frame, a selection or one colour family, with a live preview; the used swatches follow.
+- **Animation tags** (Loop / Once / Ping-pong, Backwards), play one tag, **Godot SpriteFrames export**, **Send to Tileset Creator**, and touch-and-hold colour picking.
 - **Shade ramp maker**: shadows and highlights around one colour, with hue shifting (cool shadows, warm light).
 
 ![The colour wheel with a palette shown as dots](docs/images/wheel.png) ![Mixing two colours into a ramp](docs/images/mix.png)

@@ -6,6 +6,8 @@ import { readAseprite } from '../core/aseprite';
 import { Sprite } from '../core/sprite';
 
 export const HANDOFF_KEY = 'kdl:handoff:pixel-art';
+/** Pixel Art → Tileset Creator: { kind: 'kdl-handoff', from: 'pixel-art', format: 'pixel-art-project', id, name }. The sprite stays in Pixel Art's database; Tileset Creator reads it from there. */
+export const TILESET_HANDOFF_KEY = 'kdl:handoff:tileset-creator';
 
 /** auto: open it straight away without asking (the daily challenge: you asked for it a moment ago in Studio Art). */
 export interface Handoff { name: string; from: string; sprite: Sprite; warnings: string[]; auto: boolean; }

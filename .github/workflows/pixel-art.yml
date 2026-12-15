@@ -57,7 +57,7 @@ jobs:
           for t in e2e-phase3 e2e-daily e2e-practice e2e-mine e2e-scenes; do
             echo "::group::$t"; node studio-art/tests/$t.cjs || { echo "::error::$t failed"; exit 1; }; echo "::endgroup::"
           done
-          for t in e2e-practice-tools e2e-selection-tools; do
+          for t in e2e-practice-tools e2e-selection-tools e2e-animation-tools; do
             echo "::group::pixel-art $t"; node pixel-art/source/e2e/$t.cjs || { echo "::error::pixel-art $t failed"; exit 1; }; echo "::endgroup::"
           done
 

@@ -387,6 +387,30 @@ asks "Open the picture?", reads the bytes with its own `.aseprite` reader and sa
 an `.aseprite` file (Export → Send to Pixel Art → Save .aseprite), which Pixel Art's "Open an .aseprite file" and Aseprite open.
 Sprites are 8–256 px a side with hard alpha (0 or 255) and the colours reduced by median cut (4–64).
 
+### Pixel Art → Tileset Creator handoff (v0.27.0)
+
+Pixel Art's Export → Send to Tileset Creator saves the sprite, writes this to localStorage key `kdl:handoff:tileset-creator`
+and opens `../tileset-creator/`:
+
+```json
+{ "kind": "kdl-handoff", "from": "pixel-art", "format": "pixel-art-project", "id": "<Pixel Art project id>", "name": "Hero", "at": 1765800000000 }
+```
+
+The sprite is not copied: Tileset Creator reads it from Pixel Art's `kralnu-pixel-labs` database read-only (`js/pixelart.js`),
+exactly like Add tiles → From Pixel Art. `js/handoff.js` takes the note once (start, back to the front, `storage` event; notes
+over 10 minutes old are dropped). With a map open it goes straight to the slice step; on the home screen it offers a new map
+(tile size = the sprite's grid, or the sprite size, up to 128) or one of your maps.
+
+### Pixel Art animation tags (v0.27.0)
+
+`Sprite.tags?: { name, from, to, play: 'loop' | 'once' | 'pingpong', reverse?, color }` – `from`/`to` are frame ids, so tags
+follow their frames. In `.aseprite` files they are the standard Tags chunk (0x2018: direction 0 forward, 1 reverse,
+2 ping-pong, 3 ping-pong reverse; repeat 1 = Once, 0 = for ever; RGB colour). In the sheet JSON, `meta.frameTags` uses
+Aseprite's shape (`direction` words, `#rrggbbff`, `repeat: "1"` for Once). The Godot export (`<name>.tres`, SpriteFrames,
+format 3) has `default` (every frame) plus one animation per tag (names lower-case with `_`; ping-pong and reverse written out
+as frames; Once = `loop: false`; `speed` 10 with `duration` = ms / 100), over AtlasTexture regions of `<name>-sheet.png`
+(relative path: keep both files in the same folder).
+
 ### Other tools reading Studio Art
 
 Storyboard (Add a picture → 🖌️ Painting) reads the `meta` and `paintings` stores read-only (never creating the database) and
