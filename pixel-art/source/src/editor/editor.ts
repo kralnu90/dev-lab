@@ -1,9 +1,10 @@
+import { shadeStep } from '../core/shading';
 import { RGBA, TRANSPARENT } from '../core/color';
 import { Sprite, Layer, Frame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
 import { History, Command, pixelDiffCommand, simpleCommand } from '../core/history';
 import { line, rect, ellipse, floodFill, PixelPerfectTracker, Pt } from '../core/raster';
 
-export type ToolId = 'pencil' | 'eraser' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select';
+export type ToolId = 'pencil' | 'eraser' | 'shade' | 'line' | 'rect' | 'ellipse' | 'fill' | 'picker' | 'select';
 
 export interface Rect { x: number; y: number; w: number; h: number; }
 
@@ -19,6 +20,8 @@ interface Stroke {
   start: Pt;
   last: Pt;
   pp: PixelPerfectTracker | null;
+  /** Shading brush: pixels already stepped in this stroke (each moves one step per stroke). */
+  shaded?: Set<number>;
   // select tool
   selMode?: 'new' | 'move';
   selStart?: Rect | null;
@@ -32,6 +35,8 @@ export interface ToolOptions {
   mirrorY: boolean;
   /** Tile mode: drawing past an edge continues on the opposite side. */
   wrap: boolean;
+  /** Shading brush: step towards darker palette colours instead of lighter. */
+  shadeDarker: boolean;
 }
 
 /**
@@ -44,7 +49,7 @@ export class Editor {
   frameId: number;
   color: RGBA;
   tool: ToolId = 'pencil';
-  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false };
+  opts: ToolOptions = { pixelPerfect: true, filled: false, mirrorX: false, mirrorY: false, wrap: false, shadeDarker: false };
   selection: Rect | null = null;
   private floating: Floating | null = null;
   private stroke: Stroke | null = null;
@@ -115,6 +120,10 @@ export class Editor {
       case 'eraser':
         this.freehand(s, p);
         break;
+      case 'shade':
+        s.shaded = new Set();
+        this.shadeAt(s, p);
+        break;
       case 'fill': {
         const c = this.tool === 'fill' ? this.color : TRANSPARENT;
         for (const q of this.mirrorPoints(p.x, p.y)) {
@@ -142,6 +151,9 @@ export class Editor {
       case 'pencil':
       case 'eraser':
         line(s.last.x, s.last.y, p.x, p.y, (x, y) => this.freehand(s, { x, y }));
+        break;
+      case 'shade':
+        line(s.last.x, s.last.y, p.x, p.y, (x, y) => this.shadeAt(s, { x, y }));
         break;
       case 'picker':
         this.pick(p);
@@ -241,6 +253,21 @@ export class Editor {
     if (s.pp) {
       const drop = s.pp.add(p);
       if (drop) this.unplot(s, drop.x, drop.y);
+    }
+  }
+
+  /** Shading brush: move each touched pixel one palette step lighter or darker. */
+  private shadeAt(s: Stroke, p: Pt) {
+    const pal = this.sprite.palette;
+    const dir = this.opts.shadeDarker ? -1 : 1;
+    for (let q of this.mirrorPoints(p.x, p.y)) {
+      q = this.wrapPt(q);
+      if (q.x < 0 || q.y < 0 || q.x >= this.w || q.y >= this.h || !this.inSel(q.x, q.y)) continue;
+      const i = q.y * this.w + q.x;
+      if (s.shaded!.has(i)) continue;
+      s.shaded!.add(i);
+      const next = shadeStep(s.snapshot[i], pal, dir);
+      if (next != null) s.cel[i] = next;
     }
   }
 
@@ -599,5 +626,5 @@ export class Editor {
 }
 
 function labelFor(t: ToolId): string {
-  return ({ pencil: 'Pencil', eraser: 'Eraser', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', fill: 'Fill', picker: 'Pick', select: 'Select' } as const)[t];
+  return ({ pencil: 'Pencil', eraser: 'Eraser', shade: 'Shade', line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', fill: 'Fill', picker: 'Pick', select: 'Select' } as const)[t];
 }

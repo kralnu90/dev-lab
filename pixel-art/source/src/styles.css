@@ -366,3 +366,13 @@ h1, h2, h3 { margin: 0; }
 .lab-sel .cp-preview { width: 48px; height: 48px; }
 .lab-sel .mix-hex { width: 120px; flex: none; }
 .home-tiles { grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); }
+
+/* Pixel checker panel */
+.check-row { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 10px; }
+.check-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid; margin-top: 12px; }
+.check-text { flex: 1; min-width: 0; }
+.check-text small { display: block; color: var(--muted); font-size: 12.5px; margin-top: -2px; }
+.check-close { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.check-pair { display: flex; align-items: center; gap: 6px; }
+.check-pair .swatch { display: inline-block; }
+.cp-label small { color: var(--muted); font-weight: normal; }

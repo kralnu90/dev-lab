@@ -15,6 +15,10 @@ export interface Settings {
   stylusMode: boolean;
   cursorMode: boolean;
   stylusOffered: boolean;
+  /** Shading brush steps darker instead of lighter. */
+  shadeDarker: boolean;
+  /** Small actual-size preview in the corner of the canvas. */
+  preview1x: boolean;
 }
 
 // Inside the Kralnu Dev Lab every tool's localStorage keys share the prefix
@@ -58,6 +62,8 @@ const DEFAULTS: Settings = {
   stylusMode: false,
   cursorMode: false,
   stylusOffered: false,
+  shadeDarker: false,
+  preview1x: false,
 };
 
 let cache: Settings | null = null;

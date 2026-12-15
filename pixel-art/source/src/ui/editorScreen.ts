@@ -18,12 +18,13 @@ import { settings, saveSettings } from '../app/settings';
 import { blip } from '../app/sound';
 import { openSettingsPanel, openHowTo } from './menus';
 import { createTimeline } from './timeline';
+import { openCheckPanel, applyMarks } from './checkPanel';
 import { openExportPanel } from './exportPanel';
 
 interface Group { id: string; label: string; tools: ToolId[]; }
 
 const GROUPS: Group[] = [
-  { id: 'draw', label: 'Draw', tools: ['pencil', 'eraser'] },
+  { id: 'draw', label: 'Draw', tools: ['pencil', 'eraser', 'shade'] },
   { id: 'shape', label: 'Shapes', tools: ['line', 'rect', 'ellipse'] },
   { id: 'fill', label: 'Fill', tools: ['fill', 'picker'] },
   { id: 'select', label: 'Select', tools: ['select'] },
@@ -32,6 +33,7 @@ const GROUPS: Group[] = [
 const TOOL_INFO: Record<ToolId, { name: string; icon: IconName }> = {
   pencil: { name: 'Pencil', icon: 'pencil' },
   eraser: { name: 'Eraser', icon: 'eraser' },
+  shade: { name: 'Shade', icon: 'shade' },
   line: { name: 'Line', icon: 'line' },
   rect: { name: 'Rectangle', icon: 'rect' },
   ellipse: { name: 'Ellipse', icon: 'ellipse' },
@@ -48,6 +50,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   const st = settings();
   const ed = new Editor(sprite);
   ed.opts.pixelPerfect = st.pixelPerfect;
+  ed.opts.shadeDarker = !!st.shadeDarker;
   const lastTool: Record<string, ToolId> = { draw: 'pencil', shape: 'line', fill: 'fill', select: 'select' };
 
   // ---------------------------------------------------------------- layout
@@ -151,12 +154,16 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       h('p', { class: 'pop-title' }, 'View'),
       toggleRow('Pixel grid', view.showGrid, (v) => { view.showGrid = v; saveSettings({ showGrid: v }); view.invalidate(); }),
       toggleRow('Tile mode', view.tileMode, (v) => setTileMode(v), 'Live 3×3 repeat; drawing wraps at the edges'),
+      toggleRow('1× preview', view.preview1x, (v) => { view.preview1x = v; saveSettings({ preview1x: v }); view.invalidate(); }, 'Actual size (1× and 2×) in the corner'),
+      toggleRow('Greyscale check', view.greyscale, (v) => { view.greyscale = v; view.invalidate(); }, 'See your values: light and dark only. Your colours aren\'t changed'),
+      h('button', { class: 'btn wide', style: { marginTop: '4px' }, onclick: () => { closePopover(); openCheckPanel(ed, view); } }, 'Check my pixels…'),
       h('button', { class: 'btn wide', style: { marginTop: '4px' }, onclick: () => { closePopover(); refCtl.openPanel(); } }, view.reference ? 'Reference image…' : 'Add a reference image…'),
       h('p', { class: 'pop-title', style: { marginTop: '12px' } }, 'Input'),
       toggleRow('Stylus mode', view.stylusMode, (v) => setInputMode('stylus', v), 'Pen draws, fingers move and zoom'),
       toggleRow('Cursor mode', view.cursorMode, (v) => setInputMode('cursor', v), 'Precise finger drawing with a crosshair')), anchor);
   };
   if (st.cursorMode) { view.cursorMode = true; drawBtn.style.display = ''; }
+  view.preview1x = !!st.preview1x;
   view.onion = { ...st.onion };
 
   // ---------------------------------------------------------------- playback
@@ -207,9 +214,10 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     const btns = GROUPS.map((g) => {
       const active = g.tools.includes(ed.tool);
       const t = active ? ed.tool : lastTool[g.id];
+      const name = t === 'shade' ? (ed.opts.shadeDarker ? 'Darken' : 'Lighten') : TOOL_INFO[t].name;
       const b = h('button', {
-        class: `tool ${active ? 'on' : ''}`, 'aria-label': TOOL_INFO[t].name,
-        html: `${icon(TOOL_INFO[t].icon)}<span>${TOOL_INFO[t].name}</span>${g.tools.length > 1 || g.id !== 'fill' ? '<i class="more-dot"></i>' : ''}`,
+        class: `tool ${active ? 'on' : ''}`, 'aria-label': name,
+        html: `${icon(TOOL_INFO[t].icon)}<span>${name}</span>${g.tools.length > 1 || g.id !== 'fill' ? '<i class="more-dot"></i>' : ''}`,
         onclick: () => {
           blip('tap');
           if (!active) { ed.setTool(lastTool[g.id]); closePopover(); }
@@ -266,7 +274,11 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       onclick: () => { blip('tap'); closePopover(); ed.setTool(t); },
     })));
     if (g.tools.length > 1) pop.append(toolsRow);
-    if (g.id === 'draw') {
+    if (g.id === 'draw' && ed.tool === 'shade') {
+      pop.append(
+        toggleRow('Darken', ed.opts.shadeDarker, (v) => { ed.opts.shadeDarker = v; saveSettings({ shadeDarker: v }); renderToolbar(); }, 'Off: each pixel you brush steps one palette colour lighter. On: one darker.'),
+        h('p', { class: 'hint' }, 'Uses your palette: it moves to the nearest lighter or darker colour of the same family, and each pixel moves once per stroke. Brush again for another step. Make a ramp in Palette → Mix if a colour has nowhere to go.'));
+    } else if (g.id === 'draw') {
       pop.append(toggleRow('Pixel-perfect', ed.opts.pixelPerfect, (v) => { ed.opts.pixelPerfect = v; saveSettings({ pixelPerfect: v }); }, 'Removes doubled corner pixels'));
     } else if (g.id === 'shape') {
       pop.append(toggleRow('Filled', ed.opts.filled, (v) => { ed.opts.filled = v; }, 'Rectangle and ellipse'));
@@ -436,7 +448,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
   window.addEventListener('pagehide', saveNow);
 
   // ---------------------------------------------------------------- keyboard (desktop / BT keyboard)
-  const keys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', l: 'line', u: 'rect', o: 'ellipse', g: 'fill', i: 'picker', m: 'select' };
+  const keys: Record<string, ToolId> = { b: 'pencil', e: 'eraser', s: 'shade', l: 'line', u: 'rect', o: 'ellipse', g: 'fill', i: 'picker', m: 'select' };
   const onKey = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const k = e.key.toLowerCase();
@@ -465,6 +477,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     }
     if (what === 'color' || what === 'palette') renderPalette();
     if (what === 'history') renderHistory();
+    // Checker circles describe the drawing as it was: clear them once it changes.
+    if (view.checkMarks.length && (what === 'pixels' || what === 'doc' || what === 'frame' || what === 'layer' || what === 'history')) applyMarks(view, null);
     if (what === 'pixels' && ed.isStroking) return;
     if (what === 'pixels' || what === 'doc' || what === 'palette' || what === 'history') scheduleSave();
   });

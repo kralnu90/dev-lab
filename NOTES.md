@@ -1,5 +1,18 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 29 – 15 Dec 2026 (v0.26.0) – Pixel Art practice tools (point 3, batch 1 of 3)
+Kris picked point 3 of the Pixel Art list (features). Batch 1 = the ones that help his dailies.
+**Done** (all in `pixel-art/source/src`)
+- `core/shading.ts` (new): `shadeStep(c, palette, dir)` – nearest palette colour at least 0.012 OKLab L lighter/darker, within 0.16 a/b distance (`SHADE_FAMILY`), scored ΔL + 1.6·Δchroma; keeps alpha; null at the end of a ramp. `toGrey`/`greyscaleInPlace` (OKLab L as grey). `shadeRamp(base, steps 3–12, hueShift, contrast)` – base in the middle, shadows towards blue-purple, highlights towards yellow, ends 35% less colourful. `colorDistance`.
+- `core/checker.ts` (new): `checkPixels(px, w, h)` → lone pixels (no same-colour 8-neighbour; dithering is fine), doubled corners (one horizontal + one vertical same-colour neighbour, not the diagonal between them, at most 4 neighbours; box corners whose arms both carry on are skipped), lumpy curves (traces 1-px lines, splits into runs, flags a run ≥2 longer/shorter than both neighbours on a steady slope; turning points like the top of a circle are skipped), close colours (< 0.035 OKLab, closest 12). Caps 400 marks each. The app's own ellipses (8–32) and lines give zero flags (tested).
+- Editor: tool `shade` (Draw group, key S), `opts.shadeDarker` (saved), each pixel steps once per stroke from the stroke's snapshot, follows mirror/wrap/selection, one undo step. Toolbar shows Lighten/Darken; the group popover has the Darken toggle and a hint.
+- View (`editor/view.ts`): `greyscale` (applied to the composite before drawing; file untouched), `preview1x` (1× and 2× in CSS px, top-right, 2× only when ≤160 px; hidden over 256 px), `checkMarks` (circles). View popover: 1× preview (saved), Greyscale check, Check my pixels… → `ui/checkPanel.ts` (counts, per-kind show toggles, why text, close-colour pairs, Clear). Circles clear when the drawing, frame, layer or history changes.
+- Palette → Mix: "Shade ramp from A" section (steps 3–9, Hue shift, Contrast, tap to use, Add ramp to palette).
+- Icon `shade`. Settings `shadeDarker`, `preview1x`. Styles for the check panel.
+- Tests: `tests/practice-tools.test.ts` (17). Versions 0.26.0, What's New (lab + Pixel Art changelog), READMEs.
+**Known limits:** the lumpy-curve check is a rule of thumb for 1-px lines only (thick outlines and anti-aliased edges aren't traced); the shade brush goes by lightness and colour family, not palette order, so a palette with two near-identical ramps may step across them. Close colours can be spotted but not merged yet (Replace colour is in batch 2).
+**Next:** batch 2 (dither brush, lasso, magic wand, replace colour, auto outline, rotate/scale selection), batch 3 (animation tags/loops, Godot sprite sheet + data, Send to Tileset Creator, long-press canvas pick).
+
 ## Session 28 – 14 Dec 2026 (v0.25.2) – the Linux app updates itself
 Kris's laptop asked to uninstall the old Dev Lab before installing a new .deb. Checked v0.24.0 and v0.25.1 .debs: same `Package: kralnu-dev-lab`, rising `Version`, so `apt install ./new.deb` is a normal upgrade; the "uninstall first" came from the point-and-click installer handling a downloaded .deb, not from the package. Found a real flaw too: `deb-after-remove.sh` ran on upgrades as well ($1 = upgrade) and removed the launcher alternative and AppArmor profile until the new postinst put them back.
 **Done**

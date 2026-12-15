@@ -2,6 +2,7 @@
 // the wheel colour picker, the Wheel tab and the Mix tab ("alchemy").
 import { RGBA, toHex, fromHex, toCss, rgbToHsv, hsvToRgb, red, green, blue, rgba, mixColors, colorRamp, MixMode } from '../core/color';
 import { filledColors } from '../core/palettes';
+import { shadeRamp } from '../core/shading';
 import { colorWheel } from './colorWheel';
 import { h, openPanel, toast, onLongPress, toggleRow } from './dom';
 import { blip } from '../app/sound';
@@ -73,6 +74,8 @@ export function pickColor(initial: RGBA, title = 'Edit colour', palette: RGBA[] 
 
 // Mix tab state survives closing and reopening the palette panel.
 const mix = { a: null as RGBA | null, b: null as RGBA | null, active: 'a' as 'a' | 'b', t: 0.5, steps: 5, mode: 'smooth' as MixMode };
+// Shade ramp (built from colour A): steps, hue shift and contrast.
+const shadeRampState = { steps: 5, shift: 0.5, contrast: 0.5 };
 // Wheel tab: brightness the disc is shown at, and the last colour picked on it.
 const wheelTab = { v: 1, pick: null as RGBA | null };
 
@@ -198,8 +201,39 @@ export function renderMixTab(content: HTMLElement, t: PaletteTarget): void {
       h('button', { class: 'btn btn-small', onclick: () => { t.add(ramp); renderMix(); } }, 'Add ramp to palette')),
     toggleRow('Smooth mixing', mix.mode === 'smooth', (v) => { mix.mode = v ? 'smooth' : 'rgb'; renderMix(); },
       'Blends the way your eye expects. Turn off for plain RGB mixing.'),
+    ...shadeRampSection(t, renderMix),
     h('h3', {}, 'Palette'),
     grid,
   );
   refresh();
+}
+
+/** "Shade ramp": shadows and highlights for colour A, with hue shifting. */
+function shadeRampSection(t: PaletteTarget, renderMix: () => void): HTMLElement[] {
+  const st = shadeRampState;
+  const row = h('div', { class: 'mix-ramp' });
+  let ramp: RGBA[] = [];
+  const draw = () => {
+    ramp = shadeRamp(mix.a!, st.steps, st.shift, st.contrast);
+    row.replaceChildren(...ramp.map((c) => h('button', {
+      class: `swatch ${c === t.selected() ? 'on' : ''}`, style: { background: toCss(c) }, title: toHex(c),
+      onclick: () => { (t.use ?? t.select)(c); blip('tap'); renderMix(); },
+    })));
+  };
+  const slider = (label: string, key: 'shift' | 'contrast', hint: string) => {
+    const r = h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(st[key] * 100), class: 'cp-range', 'aria-label': label }) as HTMLInputElement;
+    r.oninput = () => { st[key] = +r.value / 100; draw(); };
+    return h('label', { class: 'cp-label' }, h('span', {}, label, ' ', h('small', {}, hint)), r);
+  };
+  const stepBtn = (d: number, label: string) => h('button', { class: 'btn btn-small', onclick: () => { st.steps = Math.max(3, Math.min(9, st.steps + d)); renderMix(); } }, label);
+  draw();
+  return [
+    h('h3', {}, 'Shade ramp from A'),
+    h('p', { class: 'hint' }, `Dark to light around colour A (the middle). Shadows lean cool, highlights lean warm – the usual pixel-art trick. Add it to your palette, then use the Shade brush to step through it.${t.use ? ' Tap a step to use it.' : ''}`),
+    row,
+    slider('Hue shift', 'shift', 'none → strong'),
+    slider('Contrast', 'contrast', 'gentle → strong'),
+    h('div', { class: 'stepper' }, h('span', {}, 'Steps'), stepBtn(-1, '−'), h('b', { class: 'num' }, String(st.steps)), stepBtn(1, '+'),
+      h('button', { class: 'btn btn-small', onclick: () => { t.add(ramp); renderMix(); } }, 'Add ramp to palette')),
+  ];
 }

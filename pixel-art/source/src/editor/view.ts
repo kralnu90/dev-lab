@@ -1,3 +1,4 @@
+import { greyscaleInPlace } from '../core/shading';
 import { Editor } from './editor';
 import { compositeFrame } from '../core/sprite';
 
@@ -74,6 +75,12 @@ export class CanvasView {
   playing = false;
   stylusMode = false;
   tileMode = false;
+  /** Values check: show the drawing in greys (the file is not changed). */
+  greyscale = false;
+  /** Small actual-size (1× and 2×) preview in the top-right corner. */
+  preview1x = false;
+  /** Pixel checker marks to draw over the canvas (sprite coordinates). */
+  checkMarks: { x: number; y: number; color: string }[] = [];
   reference: ReferenceImage | null = null;
   /** When true, one-finger drags move the reference image instead of drawing. */
   adjustReference = false;
@@ -258,6 +265,7 @@ export class CanvasView {
     if (this.sprCanvas.width !== sp.width || this.sprCanvas.height !== sp.height) this.allocSprite();
 
     compositeFrame(sp, this.ed.frameId, this.buf);
+    if (this.greyscale) greyscaleInPlace(this.buf);
     this.sprCtx.putImageData(this.img, 0, 0);
 
     const W = this.canvas.width, H = this.canvas.height;
@@ -351,6 +359,21 @@ export class CanvasView {
       ctx.setLineDash([]);
     }
 
+    // Pixel checker marks
+    if (this.checkMarks.length) {
+      ctx.lineWidth = Math.max(1, Math.min(3, s / 6));
+      for (const m of this.checkMarks) {
+        const r = Math.max(3, s * 0.7);
+        const cx = x0 + (m.x + 0.5) * s, cy = y0 + (m.y + 0.5) * s;
+        ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+        ctx.beginPath(); ctx.arc(cx, cy, r + 1, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = m.color;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    if (this.preview1x) this.drawPreview();
+
     // Hover marker (stylus hovering / mouse)
     if (this.hover && !this._cursorMode && this.mode !== 'draw') this.pixelBox(this.hover.x, this.hover.y, 'rgba(255,255,255,0.9)');
 
@@ -369,6 +392,33 @@ export class CanvasView {
       ctx.strokeStyle = this.cursorDrawing ? '#ffc94d' : '#ffffff';
       ctx.stroke();
     }
+  }
+
+  /** Actual-size preview (1× and 2×) in the top-right corner, on a plain backdrop. */
+  private drawPreview() {
+    const { ctx } = this;
+    const sp = this.ed.sprite;
+    const W = this.canvas.width / this.dpr;
+    const big = Math.max(sp.width, sp.height);
+    // 1× = one sprite pixel per CSS pixel (how it looks on a web page); 2× beside it when there's room.
+    const show2 = big * 2 <= 160;
+    const pad = 6, gap = 6;
+    const w = sp.width + (show2 ? gap + sp.width * 2 : 0) + pad * 2;
+    const hgt = (show2 ? sp.height * 2 : sp.height) + pad * 2;
+    if (big > 256) return;
+    const x = W - w - 8, y = 8;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = 'rgba(21,18,31,0.88)';
+    ctx.fillRect(x, y, w, hgt);
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, hgt - 1);
+    ctx.imageSmoothingEnabled = false;
+    const snap = (v: number) => Math.round(v * this.dpr) / this.dpr;
+    ctx.drawImage(this.sprCanvas, snap(x + pad), snap(y + pad), sp.width, sp.height);
+    if (show2) ctx.drawImage(this.sprCanvas, snap(x + pad + sp.width + gap), snap(y + pad), sp.width * 2, sp.height * 2);
+    ctx.restore();
   }
 
   /** Outline one sprite pixel (wrapped onto the canvas in tile mode). */
