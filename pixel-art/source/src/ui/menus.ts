@@ -77,7 +77,7 @@ export function openHowTo() {
       row('pencil', 'Stylus mode', 'The pen draws; one finger moves the canvas, two fingers zoom. Your hand can rest on the screen.'),
       row('select', 'Cursor mode', 'Drag a finger anywhere to move the crosshair. Hold Draw to paint; slide the Draw button to paint while moving.'),
       row('clock', 'Snapshots', 'Sprite menu → Snapshots: save a named version before big changes and restore it later.'),
-      row('import', 'Google Drive', 'Settings → Google Drive. Sprites always save on the device first, then sync with Pixel Projects on Drive when online. Edits on two devices keep both copies.'),
+      row('import', 'Google Drive', 'Settings → Google Drive. Sprites always save on the device first, then sync with Pixel Projects on Drive when online. Edits on two devices keep both copies. In the Linux app, sprites also save as .aseprite files in ~/Kralnu Dev Lab/Pixel Art, and your phone\'s sprites come in from ~/KralnuDrive by themselves.'),
       row('star', 'Publish', 'Sprite menu → Publish: pushes the sheet/PNG/JSON (and optionally the .aseprite) to your GitHub asset repo in one commit. Works offline: it sends when you\'re back online.'),
       row('share', 'Export', 'Sprite menu (⋮) → Export: .aseprite for Aseprite, PNG, GIF, a sprite sheet + JSON, or Godot (sheet + SpriteFrames .tres with one animation per tag). Send to Tileset Creator opens your sprite there, ready to cut into tiles.'),
       row('import', 'Open Aseprite files', 'New sprite → Open an .aseprite file.'),

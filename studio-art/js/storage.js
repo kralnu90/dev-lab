@@ -2,6 +2,7 @@
 // A `meta` store keeps the home list fast (name, size, layer count, a small picture).
 // Settings live in localStorage via KDL.store('studio-art').
 import { normalizePainting } from './model.js';
+import { dbFiles } from '../../shared/labfiles.js';
 
 const DB = 'kralnu-studio-art';
 let dbp = null;
@@ -53,11 +54,21 @@ export async function savePainting(p, thumb) {
   if (thumb === undefined) { const old = await run('meta', 'readonly', s => s.get(p.id)); thumb = old ? old.thumb : null; }
   const rec = { id: p.id, name: p.name, w: p.w, h: p.h, paper: p.paper, active: p.active, created: p.created, modified: p.modified, ref: p.ref || null, thumbs: p.thumbs || null, persp: p.persp || null, anim: p.anim || null,
     layers: p.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alphaLock: l.alphaLock, data: l.data })) };
-  await run(['paintings', 'meta'], 'readwrite', (ps, ms) => { ps.put(rec); ms.put(metaOf(p, thumb)); });
+  const meta = metaOf(p, thumb);
+  await run(['paintings', 'meta'], 'readwrite', (ps, ms) => { ps.put(rec); ms.put(meta); });
+  files.saved(rec, meta);
 }
+
+// Linux app: every painting is also a file in ~/Kralnu Dev Lab/Studio Art/ (shared/labfiles.js): a .kdlpack (a
+// plain zip) with the painting (layers as PNGs inside) and its home-card details. Timelapse frames and your own
+// practice templates stay in the app only.
+const files = dbFiles({ tool: 'Studio Art', slug: 'studio-art', kind: 'painting', run, store: 'paintings', metaFor: rec => metaOf({ ...rec, layers: rec.layers || [] }, null) });
+/** Once per visit: paintings copied into or changed in the folder come in; paintings not in the folder go out. */
+export const syncFiles = () => files.sync();
+export const filesAvailable = files.available;
 const frameRange = pid => IDBKeyRange.bound([pid, 0], [pid, Infinity]);
-export async function deletePainting(id) { await run(['paintings', 'meta', 'timelapse'], 'readwrite', (ps, ms, ts) => { ps.delete(id); ms.delete(id); ts.delete(frameRange(id)); }); }
-export async function clearAll() { await run(['paintings', 'meta', 'timelapse', 'templates'], 'readwrite', (ps, ms, ts, tt) => { ps.clear(); ms.clear(); ts.clear(); tt.clear(); }); }
+export async function deletePainting(id) { await run(['paintings', 'meta', 'timelapse'], 'readwrite', (ps, ms, ts) => { ps.delete(id); ms.delete(id); ts.delete(frameRange(id)); }); files.deleted(id); }
+export async function clearAll() { await run(['paintings', 'meta', 'timelapse', 'templates'], 'readwrite', (ps, ms, ts, tt) => { ps.clear(); ms.clear(); ts.clear(); tt.clear(); }); await files.trashAll(); }
 
 /* ---------- your own practice templates ---------- */
 export async function listTemplateRecs() { return ((await run('templates', 'readonly', s => s.getAll())) || []).sort((a, b) => (b.created || 0) - (a.created || 0)); }

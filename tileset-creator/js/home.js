@@ -1,12 +1,14 @@
 // Home screen: Continue (big), New map, Open file, Settings, More, Install; then your maps.
 import { h, sheet, toast, menuSheet, promptSheet, confirmSheet, row, numberField, segmented, toggle, tileBtn, pickFiles } from './ui.js';
-import { listProjects, loadProject, saveProject, deleteProject } from './storage.js';
+import { listProjects, loadProject, saveProject, deleteProject, syncFiles, filesAvailable } from './storage.js';
 import { createProject, projectFromFile, cloneProject, uid, MAX_MAP, MAX_TILE } from './model.js';
 import { addStarterContent } from './starter.js';
 import { openSettings, openMore } from './menus.js';
 import { TileSheet, thumbnail } from './render.js';
 
 export async function renderHome(root, { open, version, settings }) {
+  // Linux app: bring in maps from the Kralnu Dev Lab folder first (only waits on the first visit).
+  if (filesAvailable) { const r = await syncFiles(); if (r.imported && !r.told) { r.told = true; setTimeout(() => toast(`${r.imported} map${r.imported === 1 ? '' : 's'} brought in from your Kralnu Dev Lab folder`), 300); } }
   const projects = await listProjects();
   const lastId = settings.get('lastProjectId', null);
   const last = projects.find(m => m.id === lastId) || projects[0];

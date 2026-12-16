@@ -57,6 +57,11 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
   }));
 }
 
+// The Linux app's real files (app/labFiles.ts) hear about every save and delete through these.
+interface ProjectHooks { saved(meta: ProjectMeta, sprite: Sprite): void; deleted(id: string): void; cleared(): Promise<void>; }
+let hooks: ProjectHooks | null = null;
+export const setProjectHooks = (h: ProjectHooks) => { hooks = h; };
+
 export function newId(): string {
   const a = new Uint8Array(8);
   crypto.getRandomValues(a);
@@ -79,12 +84,14 @@ export async function loadProject(id: string): Promise<{ meta: ProjectMeta; spri
 
 export async function saveProject(meta: ProjectMeta, sprite: Sprite): Promise<void> {
   await tx('readwrite', (s) => s.put({ ...meta, sprite }));
+  hooks?.saved(meta, sprite);
 }
 
 export async function deleteProject(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id));
   await tx('readwrite', (s) => s.delete(id), REFS);
   for (const snap of await listSnapshots(id)) await deleteSnapshot(snap.id);
+  hooks?.deleted(id);
 }
 
 export async function clearAllProjects(): Promise<void> {
@@ -92,6 +99,7 @@ export async function clearAllProjects(): Promise<void> {
   await tx('readwrite', (s) => s.clear(), REFS);
   await tx('readwrite', (s) => s.clear(), SNAPS);
   await tx('readwrite', (s) => s.clear(), QUEUE);
+  await hooks?.cleared();
 }
 
 // ------------------------------------------------------------------ reference images

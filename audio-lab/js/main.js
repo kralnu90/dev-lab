@@ -7,7 +7,7 @@ import { Transport } from './engine/transport.js';
 import * as T from './engine/timeline.js';
 import { openDB, requestPersist } from './storage/db.js';
 import { samples, installStarterPack } from './storage/samples.js';
-import { projects, newProject } from './storage/projects.js';
+import { projects, newProject, syncFiles, filesAvailable } from './storage/projects.js';
 import { h, $, toast, sheet, anySheetOpen, topSheet, menuSheet } from './ui.js';
 import { debounce, fmtBBT, fmtTime } from './util/format.js';
 import { createLibraryView, importFlow } from './views/library.js';
@@ -363,6 +363,8 @@ async function boot() {
   }
   try { await samples.load(); } catch (e) { console.warn(e); }
   await loadPresets();
+  // Linux app: projects copied into or changed in ~/Kralnu Dev Lab/Audio Lab come in first.
+  if (filesAvailable) { const r = await syncFiles(); if (r.imported) setTimeout(() => toast(`${r.imported} project${r.imported === 1 ? '' : 's'} brought in from your Kralnu Dev Lab folder`, { type: 'ok' }), 600); }
 
   let p = null;
   try {

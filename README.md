@@ -31,7 +31,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `sound-lab/` | Sound Lab – SFX & simple loops | Complete (3 of 3): + seamless step-sequencer loops with drum sounds, swing, accents, loop-point WAVs |
 | `audio-lab/` | Audio Lab – music & mixing | Complete (4 of 4): + adaptive layers, stems, batch/Opus export, variations, ambience builder, FM synth, gate, comping, freeze, tuner, tutorial |
 | `android-app/` | Android app (APK) | Capacitor wrapper with the whole lab bundled; built and released by `.github/workflows/app-release.yml` |
-| `linux-app/` | Linux app (.deb + AppImage) | Electron wrapper with the whole lab bundled (served from `app://lab/`); updates itself from GitHub Releases (`updater.js`: Update → download, fingerprint check, install over the old version, restart); built, launch- and upgrade-tested on Ubuntu and released by `.github/workflows/app-release.yml` |
+| `linux-app/` | Linux app (.deb + AppImage) | Electron wrapper with the whole lab bundled (served from `app://lab/`); updates itself from GitHub Releases (`updater.js`: Update → download, fingerprint check, install over the old version, restart); keeps every tool's work as real files in `~/Kralnu Dev Lab` and brings in the phone's Pixel Art sprites from `~/KralnuDrive` (`files.js` + `shared/labfiles.js`); built, launch- and upgrade-tested on Ubuntu and released by `.github/workflows/app-release.yml` |
 | `storyboard/` | Storyboard – scenes & cutscenes | Complete (3 of 3): sketched panels, animatic with sound, stickers from Pixel Art and levels, cast, scenes, story choices; exports: video, game cutscene with a Godot 4 player, PDF, PNGs, storyboard file |
 
 ## How the repo is laid out

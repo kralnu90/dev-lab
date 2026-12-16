@@ -18,6 +18,7 @@ import { tokenDaysLeft, githubConfig } from '../app/githubConfig';
 import { openGithubSetup } from './githubSetup';
 import { driveConfig, syncNow, noteProjectDeleted, onSyncStatus } from '../app/sync/service';
 import { openDrivePanel, driveStatusText } from './drivePanel';
+import { syncLabFiles, labFilesAvailable } from '../app/labFiles';
 
 interface Template { id: string; name: string; w: number; h: number; grid: TileGrid | null; note: string; }
 
@@ -28,7 +29,13 @@ export const TEMPLATES: Template[] = [
   { id: 'tiles', name: 'Tileset 128×128', w: 128, h: 128, grid: { w: 16, h: 16 }, note: '8×8 grid of 16 px tiles' },
 ];
 
+let labToastShown = false;
 export async function renderHome(root: HTMLElement, open: (id: string) => void, updateVersion: string | null) {
+  // Linux app: sprites from the Kralnu Dev Lab folder and the phone's Drive folder come in first (once per start).
+  if (labFilesAvailable) {
+    const msg = await syncLabFiles();
+    if (msg && !labToastShown) { labToastShown = true; setTimeout(() => toast(msg, 3500), 300); }
+  }
   const projects = await listProjects();
   const last = projects.find((p) => p.id === settings().lastProjectId) ?? projects[0];
 

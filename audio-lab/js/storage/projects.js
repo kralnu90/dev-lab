@@ -4,6 +4,7 @@
 import { db } from './db.js';
 import { samples } from './samples.js';
 import { uid } from '../util/format.js';
+import { mirror, packRecord, unpackRecord } from '../../../shared/labfiles.js';
 
 export const PROJECT_FORMAT = 1;
 export const TRACK_COLOURS = ['#7c5cff', '#2fd3a0', '#ffb547', '#ff6b8b', '#4fb3ff', '#c38bff', '#9be15d', '#ff8f4f'];
@@ -76,8 +77,8 @@ export const projects = {
   },
   async all() { return db.getAll('projects'); },
   async load(id) { const p = await db.get('projects', id); return p ? normalizeProject(p) : null; },
-  async save(p) { p.modified = Date.now(); await db.put('projects', JSON.parse(JSON.stringify(p))); return p; },
-  async remove(id) { await db.delete('projects', id); },
+  async save(p) { p.modified = Date.now(); const rec = JSON.parse(JSON.stringify(p)); await db.put('projects', rec); files.saved(rec); return p; },
+  async remove(id) { await db.delete('projects', id); files.deleted(id); },
   async duplicate(id) {
     const p = await this.load(id);
     if (!p) return null;
@@ -140,3 +141,41 @@ export async function importKdlaudio(file) {
   await projects.save(p);
   return { project: p, samplesAdded: added };
 }
+
+/* ---------- Linux app: real files ---------- */
+
+// Every project is also a file in ~/Kralnu Dev Lab/Audio Lab/ (shared/labfiles.js): a .kdlpack (a plain zip) with the
+// project and the samples it uses (as audio files inside), so it opens on its own. Written a few seconds after the
+// last change, because recordings can be big. Frozen renders are left out, as in .kdlaudio files.
+const files = mirror({
+  tool: 'Audio Lab', ext: 'kdlpack', delay: 4000,
+  encode: async proj => {
+    const used = new Set();
+    for (const t of proj.tracks || []) for (const c of t.clips || []) if (c.sampleId) used.add(c.sampleId);
+    const list = [...used].map(id => samples.get(id)).filter(Boolean);
+    const project = { ...proj, tracks: (proj.tracks || []).map(t => ({ ...t, frozen: null })) };
+    return packRecord({ project, samples: list }, { tool: 'audio-lab', kind: 'project', id: proj.id, name: proj.name, modified: proj.modified });
+  },
+  decode: async bytes => {
+    const { about, record } = await unpackRecord(bytes);
+    if (about.tool !== 'audio-lab' || !record.project || !record.project.id) throw new Error('not an Audio Lab project');
+    return { ...record.project, _samples: record.samples || [] };
+  },
+});
+export const filesAvailable = files.available;
+let synced = null;
+/** Once per start: projects copied into or changed in the folder come in (with their samples); the rest go out. */
+export function syncFiles() {
+  if (!synced) synced = files.reconcile({
+    list: async () => (await db.getAll('projects')).map(p => ({ id: p.id, modified: p.modified || 0 })),
+    load: id => db.get('projects', id),
+    store: async rec => {
+      for (const s of rec._samples) if (!samples.has(s.id)) await samples.put(s);
+      const { _samples, ...proj } = rec;
+      await db.put('projects', proj);
+    },
+  }).catch(e => { console.warn('Audio Lab files:', e); return { imported: 0, written: 0, failed: 1 }; });
+  return synced;
+}
+/** "Reset save data": the project files go to the lab's .trash folder too. */
+export const trashFiles = () => files.trashAll();

@@ -5,6 +5,7 @@ import { app } from '../state.js';
 import { svc } from '../services.js';
 import { engine } from '../engine/audio.js';
 import { db } from '../storage/db.js';
+import { trashFiles } from '../storage/projects.js';
 import { openWhereToFind } from './library.js';
 
 export const SHORTCUTS = [
@@ -120,6 +121,7 @@ export function openSettings() {
     try {
       svc.transport.stop();
       await db.clearAll();
+      await trashFiles(); // the Linux app's project files go to the lab's .trash folder
       KDL.store('audio-lab').clearAll();
       toast('Audio Lab data erased. Reloading…');
       setTimeout(() => location.reload(), 600);

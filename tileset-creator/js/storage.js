@@ -2,6 +2,7 @@
 // arrays, which IndexedDB stores directly. A separate `meta` store keeps the list screen fast.
 // Settings live in localStorage via KDL.store('tileset-creator').
 import { normalizeProject } from './model.js';
+import { dbFiles } from '../../shared/labfiles.js';
 
 const DB = 'kralnu-tileset-creator';
 let dbp = null;
@@ -52,18 +53,27 @@ export async function loadProject(id) {
 export async function saveProject(p, thumb) {
   const meta = metaOf(p, thumb);
   await run(['projects', 'meta'], 'readwrite', (ps, ms) => { ps.put(p); ms.put(meta); });
+  files.saved(p, meta);
   return meta;
 }
 
 export async function deleteProject(id) {
   await run(['projects', 'meta'], 'readwrite', (ps, ms) => { ps.delete(id); ms.delete(id); });
+  files.deleted(id);
 }
 
 export async function clearAll() {
   await run(['projects', 'meta'], 'readwrite', (ps, ms) => { ps.clear(); ms.clear(); });
+  await files.trashAll();
 }
 
 /** Ask the browser not to evict our data under storage pressure (best effort). */
 export function requestPersistence() {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
 }
+
+// Linux app: every map is also a file in ~/Kralnu Dev Lab/Tileset Creator/ (shared/labfiles.js): a .kdlpack (a plain zip).
+const files = dbFiles({ tool: 'Tileset Creator', slug: 'tileset-creator', kind: 'map', run, store: 'projects', metaFor: rec => metaOf(normalizeProject(rec), '') });
+/** Once per visit: maps copied into or changed in the folder come in; maps not in the folder go out. */
+export const syncFiles = () => files.sync();
+export const filesAvailable = files.available;

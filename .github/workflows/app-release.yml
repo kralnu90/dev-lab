@@ -21,6 +21,8 @@ on:
       - version.json
       - android-app/**
       - linux-app/**
+      - shared/labfiles.js
+      - shared/tests/**
       - .github/workflows/app-release.yml
   workflow_dispatch:
 
@@ -121,6 +123,9 @@ jobs:
       - name: Read version
         id: ver
         run: echo "version=$(node -p "require('./version.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Save-file tests (the .kdlpack format and the ~/Kralnu Dev Lab folder mirror)
+        run: node shared/tests/labfiles.test.mjs
 
       - name: Build the Linux app (AppImage + .deb)
         working-directory: linux-app

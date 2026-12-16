@@ -3,6 +3,7 @@
 // Settings live in localStorage via KDL.store('sound-lab').
 import { normalizeSound, durationSec, renderSound } from './model.js';
 import { peaksFor } from './sample.js';
+import { dbFiles } from '../../shared/labfiles.js';
 
 const DB = 'kralnu-sound-lab';
 let dbp = null;
@@ -56,8 +57,15 @@ export async function loadAll() {
 export async function saveSound(s) {
   const meta = metaOf(s);
   await run(['sounds', 'meta'], 'readwrite', (ss, ms) => { ss.put(s); ms.put(meta); });
+  files.saved(s, meta);
   return meta;
 }
-export async function deleteSound(id) { await run(['sounds', 'meta'], 'readwrite', (ss, ms) => { ss.delete(id); ms.delete(id); }); }
-export async function clearAll() { await run(['sounds', 'meta'], 'readwrite', (ss, ms) => { ss.clear(); ms.clear(); }); }
+export async function deleteSound(id) { await run(['sounds', 'meta'], 'readwrite', (ss, ms) => { ss.delete(id); ms.delete(id); }); files.deleted(id); }
+export async function clearAll() { await run(['sounds', 'meta'], 'readwrite', (ss, ms) => { ss.clear(); ms.clear(); }); await files.trashAll(); }
 export function requestPersistence() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ } }
+
+// Linux app: every sound is also a file in ~/Kralnu Dev Lab/Sound Lab/ (shared/labfiles.js): a .kdlpack (a plain zip).
+const files = dbFiles({ tool: 'Sound Lab', slug: 'sound-lab', kind: 'sound', run, store: 'sounds', metaFor: rec => metaOf(normalizeSound(rec)) });
+/** Once per visit: sounds copied into or changed in the folder come in; sounds not in the folder go out. */
+export const syncFiles = () => files.sync();
+export const filesAvailable = files.available;

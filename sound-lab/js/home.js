@@ -1,6 +1,6 @@
 // Home: Continue (big), New sound, Import, Settings, More, Install; then the library.
 import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, downloadBlob } from '../../tileset-creator/js/ui.js';
-import { listSounds, loadSound, saveSound, deleteSound, loadAll } from './storage.js';
+import { listSounds, loadSound, saveSound, deleteSound, loadAll, syncFiles, filesAvailable } from './storage.js';
 import { newSynth, newSample, newLoop, fromSfxAsset, renderSound, soundToWav, cloneSound, uid } from './model.js';
 import { TEMPLATES, fromTemplate } from './loop.js';
 import { sheet } from '../../tileset-creator/js/ui.js';
@@ -13,6 +13,8 @@ import { openRecorder } from './record.js';
 import { segmented } from '../../tileset-creator/js/ui.js';
 
 export async function renderHome(root, { open, settings, nameFor }) {
+  // Linux app: bring in sounds from the Kralnu Dev Lab folder first (only waits on the first visit).
+  if (filesAvailable) { const r = await syncFiles(); if (r.imported && !r.told) { r.told = true; setTimeout(() => toast(`${r.imported} sound${r.imported === 1 ? '' : 's'} brought in from your Kralnu Dev Lab folder`), 300); } }
   const sounds = await listSounds();
   const lastId = settings.get('lastSoundId', null);
   const last = sounds.find(m => m.id === lastId) || sounds[0];

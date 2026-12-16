@@ -1,12 +1,14 @@
 // Home: Continue (big), New, Import, Settings, More, Install; then your boards.
 import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, downloadBlob, sheet, segmented } from '../../tileset-creator/js/ui.js';
-import { listBoards, loadBoard, saveBoard, deleteBoard } from './storage.js';
+import { listBoards, loadBoard, saveBoard, deleteBoard, syncFiles, filesAvailable } from './storage.js';
 import { TEMPLATES, ASPECTS, fromTemplate, newBoard, newPanel, copyPanels, uid, fmtTime, aspectOf } from './model.js';
 import { coverOf, fitPicture } from './render.js';
 import { openSettings, openMore } from './menus.js';
 import { boardFile, importBoardFile } from './export.js';
 
 export async function renderHome(root, { open, settings }) {
+  // Linux app: bring in boards from the Kralnu Dev Lab folder first (only waits on the first visit).
+  if (filesAvailable) { const r = await syncFiles(); if (r.imported && !r.told) { r.told = true; setTimeout(() => toast(`${r.imported} board${r.imported === 1 ? '' : 's'} brought in from your Kralnu Dev Lab folder`), 300); } }
   const boards = await listBoards();
   const lastId = settings.get('lastBoardId', null);
   const last = boards.find(m => m.id === lastId) || boards[0];

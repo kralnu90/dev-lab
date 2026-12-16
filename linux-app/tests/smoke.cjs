@@ -16,6 +16,14 @@ const OUT = path.join(APP, 'test-output');
 const VERSION = JSON.parse(fs.readFileSync(path.join(APP, '..', 'version.json'), 'utf8')).version;
 const DL = fs.mkdtempSync(path.join(os.tmpdir(), 'kdl-dl-'));
 const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'kdl-profile-'));
+// A pretend home folder for the real save files: ~/Kralnu Dev Lab and the phone's Drive folder (~/KralnuDrive).
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'kdl-home-'));
+const LAB = path.join(HOME, 'Kralnu Dev Lab');
+const PHONE = path.join(HOME, 'KralnuDrive', 'Pixel Projects', 'projects');
+fs.mkdirSync(PHONE, { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'phone-sprite.aseprite'), path.join(PHONE, 'Phone Sprite.aseprite'));
+const waitFile = async (f, ms = 10000) => { for (let t = 0; t < ms && !fs.existsSync(f); t += 250) await new Promise(r => setTimeout(r, 250)); return fs.existsSync(f); };
+const isZip = f => fs.readFileSync(f).subarray(0, 4).toString('hex') === '504b0304';
 fs.mkdirSync(OUT, { recursive: true });
 
 let passed = 0, failed = 0;
@@ -24,7 +32,7 @@ async function step(name, fn) {
   catch (e) { failed++; console.log('  ✗ ' + name + '\n     ' + (e && e.stack || e)); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
-const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-dir=${PROFILE}`], env: { ...process.env, KDL_TEST_DOWNLOADS: DL }, timeout: 60000 });
+const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-dir=${PROFILE}`], env: { ...process.env, KDL_TEST_DOWNLOADS: DL, KDL_TEST_HOME: HOME }, timeout: 60000 });
 
 (async () => {
   let app = await launch();
@@ -96,6 +104,34 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     assert(head === '89504e470d0a1a0a', 'not a PNG: ' + head);
   });
 
+  await step('save files: the painting is a real file in ~/Kralnu Dev Lab/Studio Art', async () => {
+    const f = path.join(LAB, 'Studio Art', 'Linux test.kdlpack');
+    assert(await waitFile(f), 'no file; folder has: ' + (fs.existsSync(LAB) ? fs.readdirSync(LAB, { recursive: true }).join(', ') : 'nothing'));
+    assert(isZip(f), 'not a zip');
+  });
+
+  await step('save files: the phone\'s sprite comes in from the Drive folder and is saved as a file here', async () => {
+    await win.goto('app://lab/pixel-art/');
+    await win.waitForSelector('.project-grid', { timeout: 30000 });
+    await win.waitForFunction(() => document.body.innerText.includes('Phone Sprite'), null, { timeout: 15000 });
+    const f = path.join(LAB, 'Pixel Art', 'Phone Sprite.aseprite');
+    assert(await waitFile(f), 'no file; Pixel Art folder has: ' + (fs.existsSync(path.dirname(f)) ? fs.readdirSync(path.dirname(f)).join(', ') : 'nothing'));
+    assert(fs.readFileSync(f).readUInt16LE(4) === 0xa5e0, 'not an .aseprite file');
+    await win.screenshot({ path: path.join(OUT, '04-pixel-art-from-phone.png') });
+  });
+
+  await step('save files: a Tileset Creator map and a Sound Lab sound become files too; the Drive folder is untouched', async () => {
+    await win.goto('app://lab/tileset-creator/');
+    await win.waitForTimeout(1500);
+    await win.evaluate(async () => { const S = await import('./js/storage.js'), M = await import('./js/model.js'); const p = M.createProject({ name: 'Linux map', tileW: 16, tileH: 16, mapW: 8, mapH: 6 }); await S.saveProject(p, ''); });
+    assert(await waitFile(path.join(LAB, 'Tileset Creator', 'Linux map.kdlpack')), 'no map file: ' + (fs.existsSync(path.join(LAB, 'Tileset Creator')) ? fs.readdirSync(path.join(LAB, 'Tileset Creator')).join(', ') : 'no folder'));
+    await win.goto('app://lab/sound-lab/');
+    await win.waitForTimeout(1500);
+    await win.evaluate(async () => { const S = await import('./js/storage.js'), M = await import('./js/model.js'); const s = M.newSynth(); s.name = 'Linux zap'; await S.saveSound(s); });
+    assert(await waitFile(path.join(LAB, 'Sound Lab', 'Linux zap.kdlpack')), 'no sound file');
+    assert(fs.readdirSync(PHONE).join() === 'Phone Sprite.aseprite', 'Drive folder changed: ' + fs.readdirSync(PHONE).join(', '));
+  });
+
   await step('links to websites open outside the app, not in a new app window', async () => {
     const n = (await app.windows()).length;
     await win.evaluate(() => window.open('https://kralnugames.com', '_blank'));
@@ -138,6 +174,20 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     await win.waitForSelector('.home-head');
     const names = await win.evaluate(async () => (await (await import('./js/storage.js')).listPaintings()).map(p => p.name));
     assert(names.includes('Linux test'), 'paintings: ' + names.join(', '));
+  });
+
+  await step('save files: a painting copied into the folder comes into Studio Art', async () => {
+    // Pretend it came from another computer: same file under a new name, with a new id and name inside.
+    // (Simplest honest check: delete the app's copy, then the file brings it back.)
+    await win.evaluate(async () => { const S = await import('./js/storage.js'); const p = (await S.listPaintings()).find(x => x.name === 'Linux test'); await S.deletePainting(p.id); });
+    const f = path.join(LAB, 'Studio Art', 'Linux test.kdlpack');
+    for (let i = 0; i < 40 && fs.existsSync(f); i++) await new Promise(r => setTimeout(r, 250));
+    assert(!fs.existsSync(f), 'deleting in the app should move the file to the trash');
+    const trashed = fs.readdirSync(path.join(LAB, '.trash', 'Studio Art'));
+    assert(trashed.length === 1, 'trash: ' + trashed.join(', '));
+    fs.copyFileSync(path.join(LAB, '.trash', 'Studio Art', trashed[0]), path.join(LAB, 'Studio Art', 'Copied in.kdlpack'));
+    await win.reload(); await win.waitForSelector('.home-head');
+    await win.waitForFunction(async () => (await (await import('./js/storage.js')).listPaintings()).some(p => p.name === 'Linux test'), null, { timeout: 15000 });
   });
 
   await step('updater dry run: finds the latest release\'s .deb, downloads it and checks its fingerprint', async () => {

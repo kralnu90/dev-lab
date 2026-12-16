@@ -7,6 +7,7 @@ const { app, BrowserWindow, protocol, shell, session, Menu, nativeImage, ipcMain
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const updater = require('./updater');
+const files = require('./files');
 
 const WWW = path.join(__dirname, 'www');
 const START = 'app://lab/index.html';
@@ -98,6 +99,7 @@ if (!app.requestSingleInstanceLock()) {
       item.setSaveDialogOptions({ title: `Save ${name}`, defaultPath: path.join(app.getPath('downloads'), name), buttonLabel: 'Save' });
     });
     updater.register(ipcMain, VERSION);
+    files.register(ipcMain, shell);
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());

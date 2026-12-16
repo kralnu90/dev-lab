@@ -424,3 +424,39 @@ Photoshop format version 1, 8-bit RGB with transparency, PackBits compression. O
 plus a "Paper" layer at the bottom when the painting has paper; each layer is cropped to its painted pixels and keeps its
 name (`luni` Unicode name too), opacity, visibility, "paint inside" (transparency protected) and blend mode (`norm`, `mul `,
 `scrn`, `over`, `sLit`, `div `, `colr`, `lum `). The finished picture is stored as the composite image.
+
+## Real save files in the Linux app (v0.28.0)
+
+In the Linux app every tool also keeps its projects as normal files in `~/Kralnu Dev Lab/<Tool>/` (`Studio Art`,
+`Pixel Art`, `Tileset Creator`, `Sound Lab`, `Audio Lab`, `Storyboard`). The app's own storage (IndexedDB) is still
+where tools work; the folder is kept in step by `shared/labfiles.js` (`mirror`, `dbFiles`) through the bridge in
+`linux-app/files.js`. On the website and in the Android app the bridge doesn't exist and nothing changes.
+
+- **Names:** `<project name>.<ext>`, made safe for any system (`safeName`); clashes get ` (2)`, ` (3)`… Renaming a
+  project renames its file.
+- **Writing:** a moment after each save (0.7 s; Audio Lab 4 s, recordings can be big), atomically (temp file + rename).
+- **Deleting:** never outright. Deleting a project, a tool's Reset and the launcher's Reset move files to
+  `~/Kralnu Dev Lab/.trash/<Tool>/<time> <name>`.
+- **Bringing in:** on the tool's first screen of each start, a file that's new, or newer than the app's copy, comes in;
+  a file that can't be read is left alone. Projects with no file yet are written out.
+- **`<Tool>/.kdl-index.json`:** `{ kdlIndex: 1, tool, files: { <project id>: { file, mtime, size, modified } } }`,
+  which file belongs to which project. Delete it and the next start treats every file as new (copies may appear).
+- **Pixel Art:** `.aseprite` files (the same writer as Drive and Export). Pixel Art also reads
+  `~/KralnuDrive/Pixel Projects/projects/*.aseprite` (the phone's Drive folder through rclone, read-only): new sprites
+  come in, a sprite changed only on the phone is updated, one changed in both places comes in as "(from phone)".
+  What it has brought in is remembered in Pixel Art's settings (`kpl.driveImports`).
+
+### `.kdlpack` (every other tool)
+
+An ordinary zip (stored, not compressed; CRC-checked when read), so any zip tool opens it:
+
+| Entry | What |
+| --- | --- |
+| `kdlpack.json` | `{ kdlpack: 1, saved: <ISO time>, tool, kind, id, name, modified }`. `tool` is the tool id (`studio-art`, `tileset-creator`, `sound-lab`, `storyboard`, `audio-lab`); a tool only reads its own. |
+| `record.json` | The project as the tool stores it. Studio Art, Tileset Creator, Sound Lab, Storyboard: `{ rec, meta }` (the project and its home-card details). Audio Lab: `{ project, samples }` (frozen renders left out, as in `.kdlaudio`). |
+| `media/<n>.<ext>` | Pictures and sounds the record points at. |
+
+Inside `record.json` some values are marked so they come back as what they were: `{"$blob": "media/3.png", "type":
+"image/png"}` (a Blob), `{"$bytes": "media/4.bin", "ctor": "Float32Array"}` (typed arrays and ArrayBuffers),
+`{"$date": …}`, `{"$num": "NaN"}`, `{"$map": [[k, v]…]}`, `{"$set": […]}`. A real key starting with `$` is written
+`$$…`. Functions and `undefined` are dropped.

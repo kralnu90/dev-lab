@@ -2,6 +2,7 @@
 // A `meta` store keeps the home list fast (name, counts and a small cover picture, no full pictures loaded).
 // Settings live in localStorage via KDL.store('storyboard').
 import { normalizeBoard, totalDuration } from './model.js';
+import { dbFiles } from '../../shared/labfiles.js';
 
 const DB = 'kralnu-storyboard';
 let dbp = null;
@@ -54,8 +55,15 @@ export async function saveBoard(b, cover) {
   const rec = { id: b.id, name: b.name, aspect: b.aspect, created: b.created, modified: b.modified, cast: b.cast || [], music: b.music || null,
     panels: b.panels.map(p => ({ id: p.id, ink: p.ink, bg: p.bg, paper: p.paper, shot: p.shot, move: p.move, duration: p.duration, transition: p.transition, action: p.action, dialogue: p.dialogue, notes: p.notes, prompt: p.prompt, sounds: p.sounds || [], stickers: p.stickers || [], scene: p.scene || '', choices: p.choices || [], next: p.next || '' })) };
   await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.put(rec); ms.put(meta); });
+  files.saved(rec, meta);
   return meta;
 }
-export async function deleteBoard(id) { await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.delete(id); ms.delete(id); }); }
-export async function clearAll() { await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.clear(); ms.clear(); }); }
+export async function deleteBoard(id) { await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.delete(id); ms.delete(id); }); files.deleted(id); }
+export async function clearAll() { await run(['boards', 'meta'], 'readwrite', (bs, ms) => { bs.clear(); ms.clear(); }); await files.trashAll(); }
 export function requestPersistence() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ } }
+
+// Linux app: every board is also a file in ~/Kralnu Dev Lab/Storyboard/ (shared/labfiles.js): a .kdlpack (a plain zip).
+const files = dbFiles({ tool: 'Storyboard', slug: 'storyboard', kind: 'board', run, store: 'boards', metaFor: rec => metaOf(normalizeBoard(rec), null) });
+/** Once per visit: boards copied into or changed in the folder come in; boards not in the folder go out. */
+export const syncFiles = () => files.sync();
+export const filesAvailable = files.available;

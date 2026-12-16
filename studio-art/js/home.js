@@ -1,6 +1,6 @@
 // Home: Continue (big), New, Import, Settings, More, Install; then your paintings.
 import { h, toast, menuSheet, promptSheet, confirmSheet, tileBtn, pickFiles, downloadBlob, sheet } from '../../tileset-creator/js/ui.js';
-import { listPaintings, loadPainting, savePainting, deletePainting } from './storage.js';
+import { listPaintings, loadPainting, savePainting, deletePainting, syncFiles, filesAvailable } from './storage.js';
 import { PRESETS, PAPERS, newPainting, newLayer, cleanSize, uid } from './model.js';
 import { openSettings, openMore } from './menus.js';
 import { openBackgroundSheet, bgById } from './backgrounds.js';
@@ -10,6 +10,8 @@ import { openPractice } from './practice.js';
 import { openDaily, todayStatus } from './daily.js';
 
 export async function renderHome(root, { open, settings }) {
+  // Linux app: bring in paintings from ~/Kralnu Dev Lab/Studio Art first (only waits on the first visit).
+  if (filesAvailable) { const r = await syncFiles(); if (r.imported && !r.told) { r.told = true; setTimeout(() => toast(`${r.imported} painting${r.imported === 1 ? '' : 's'} brought in from your Kralnu Dev Lab folder`), 300); } }
   const list = await listPaintings();
   pruneLinks(settings, list.map(m => m.id));
   const lastId = settings.get('lastId', null);

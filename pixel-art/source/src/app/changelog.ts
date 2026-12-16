@@ -2,6 +2,15 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.28.0',
+    date: '2026-12-16',
+    items: [
+      'Linux app: every sprite is also an .aseprite file in ~/Kralnu Dev Lab/Pixel Art, written a moment after each save and named after the sprite. Open them in Aseprite, back them up or copy them in; a file that\'s new or changed comes in when you open Pixel Art.',
+      'Linux app: sprites from your phone (saved to Google Drive by the Android app, seen through ~/KralnuDrive) come in automatically and are saved on the laptop too. If a sprite changed on both, the phone\'s copy comes in as "(from phone)" so nothing is lost. The laptop only reads the Drive folder.',
+      'Deleting a sprite (or Reset) moves its file to ~/Kralnu Dev Lab/.trash, never deletes it.',
+    ],
+  },
+  {
     version: '0.27.1',
     date: '2026-12-16',
     items: ['Android app: Connect Google account (Settings → Google Drive) no longer fails with "you cannot use scopes without modifying the main activity".'],
