@@ -39,6 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Changelog is up to date (CHANGELOG.md matches What's New)
+        run: node scripts/changelog.mjs --check
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -257,7 +260,10 @@ jobs:
             done
             exit 0
           fi
-          cat > notes.md <<NOTES
+          # What changed in this version, from the What's New list (the same text as CHANGELOG.md).
+          node scripts/changelog.mjs --check
+          { echo "## What's new in v$VERSION"; echo; node scripts/changelog.mjs --version "$VERSION"; echo; echo "Full history: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md)"; echo; echo '---'; echo; } > whatsnew.md
+          cat > install.md <<NOTES
           Kralnu Dev Lab v$VERSION for Android and Linux.
 
           **Android:** download \`kralnu-dev-lab-v$VERSION.apk\` on your phone and open it. Android will ask you to allow installs from your browser or Files app the first time. To update, install the newer APK over this one: your work stays.
@@ -268,4 +274,5 @@ jobs:
 
           The web version is still at https://kralnu90.github.io/dev-lab/
           NOTES
+          cat whatsnew.md install.md > notes.md
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Kralnu Dev Lab v$VERSION" --notes-file notes.md

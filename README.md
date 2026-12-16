@@ -19,6 +19,8 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 
 Install from the Audio Lab link to get an **Audio Lab** icon of its own; install from the lab link to get the whole lab.
 
+**What changed:** [CHANGELOG.md](CHANGELOG.md) lists every release; each [GitHub release](https://github.com/kralnu90/dev-lab/releases) has its own entry at the top of its notes.
+
 ## Tools
 
 | Folder | Tool | Status |

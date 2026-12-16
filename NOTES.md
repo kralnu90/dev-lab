@@ -1,5 +1,9 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 32 – 16 Dec 2026 – changelog paper trail
+- Kris: "when we change something, update the changelog on the GitHub page". `CHANGELOG.md` (root) is generated from the What's New list in `index.html` by `scripts/changelog.mjs` (`--check` for CI, `--version X` for one entry). `app-release.yml`: the Android job checks it first; the publish step puts "What's new in vX" + that entry + a CHANGELOG link above the install notes. `.github/workflows/release-notes.yml` (on CHANGELOG/index/script changes on main, or by hand) puts each release's entry at the top of its notes and replaces an older block (up to the first `---`), so old releases got theirs and later corrections flow through. This Claude session can't edit releases itself (403), so the repo's own workflow does it.
+- Kris also said Claude may merge to main itself from now on (16 Dec); still ask first for anything hard to undo on main.
+
 ## Session 31 – 16 Dec 2026 (v0.27.1) – Google Drive for the Android app
 - Kris couldn't find a copy of the Dev Lab keystore (it lives only in the `KDL_KEYSTORE_BASE64` secret; GitHub can't give it back). Not needed for Drive: the SHA-1 came from the release APK's v2 signing block (subject O/CN Kralnu Games, valid to 2054): `6B:28:B4:A8:DF:65:FF:65:C3:97:59:E0:24:0F:07:70:A3:A2:12:41`. **Never make a new keystore**: installed apps would need uninstalling to update. A backup of the key is still worth having one day.
 - In Kris's Chrome (Kralnu account, `authuser=1`), project **Kralnu Pixel Labs** (`kralnu-pixel-labs`): created Android client **Kralnu Dev Lab - Android** (`com.kralnugames.devlab` + that SHA-1). Existing: Web client `Kralnu Pixel Labs - app` (`573473810039-g6694cu5d491claqaq5bl9ovfsi5j7ar.apps.googleusercontent.com`, public ID – goes into Pixel Art), rclone Desktop client, old Android client `com.kralnugames.pixellabs`. Publishing status: In production.
@@ -744,7 +748,7 @@ Stems, adaptive layers + blend preview, batch region export, variation generator
 
 ## Release checklist
 1. Bump `VERSION` in `shared/lab.js` and `version.json` together (on the work branch: the Pixel Art workflow then rebuilds Pixel Art with the new version and commits it; merge after that)
-2. Add to What's New in `index.html`
+2. Add to What's New in `index.html`, then run `node scripts/changelog.mjs` and commit `CHANGELOG.md` (CI fails if they don't match; the release notes on GitHub get the same entry at the top)
 3. Bump `CACHE` in `sw.js`
 4. Hub news post + WIP card
 5. Update this file

@@ -1,0 +1,47 @@
+# Keeps every GitHub release's notes in step with CHANGELOG.md: each release starts with
+# "What's new in vX" and its entry from the What's New list, above the install notes.
+# Runs when CHANGELOG.md changes on main (new releases, or an entry being corrected), or by hand.
+# New releases already get the entry from app-release.yml; this fills in older ones and later edits.
+name: Release notes from the changelog
+
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md, index.html, scripts/changelog.mjs, .github/workflows/release-notes.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CHANGELOG.md matches What's New
+        run: node scripts/changelog.mjs --check
+
+      - name: Put each release's entry at the top of its notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SEP=$'\n\n---\n\n'
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate -q '.[] | "\(.id) \(.tag_name)"' | while read -r id tag; do
+            v="${tag#v}"
+            if ! entry=$(node scripts/changelog.mjs --version "$v" 2>/dev/null); then echo "$tag: no What's New entry - left as it is"; continue; fi
+            body=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" -q .body)
+            # Drop an earlier "What's new" block (everything up to the first --- line) before adding the current one.
+            if [[ "$body" == "## What's new"* && "$body" == *"$SEP"* ]]; then body="${body#*"$SEP"}"; fi
+            head=$(printf "## What's new in v%s\n\n%s\n\nFull history: [CHANGELOG.md](https://github.com/%s/blob/main/CHANGELOG.md)" "$v" "$entry" "$GITHUB_REPOSITORY")
+            new="$head$SEP$body"
+            old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" -q .body)
+            if [ "$new" = "$old" ]; then echo "$tag: up to date"; continue; fi
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f body="$new" --silent
+            echo "$tag: notes updated"
+          done
