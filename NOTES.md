@@ -1,5 +1,10 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 33 – 16 Dec 2026 – Drive works on the phone; lab-wide sync planned
+- ✅ Kris: Pixel Art's Google Drive connects and syncs on the phone with v0.27.1. Still to do: the tablet (same Web client ID, device `tablet`), then the laptop check (rclone, GOOGLE_DRIVE_SETUP.md step 8).
+- **Planned – Google sync for the whole lab** (Kris's idea): move Pixel Art's Drive engine (`pixel-art/source/src/app/sync/` – auth, queue, offline catch-up, conflict copies) into shared code so every tool syncs; one Connect in the launcher's Settings; same Google project and clients (`drive.file` still fits: the app makes the files). Drive layout `Kralnu Dev Lab/<tool>/`, moving `Pixel Projects/` there carefully (rclone/Aseprite paths). Each tool needs one save file (Studio Art: layered, ideally OpenRaster; Tileset Creator: ideally Tiled-compatible; Sound Lab, Audio Lab, Storyboard: their own). Audio Lab recordings are big: "recordings on Wi-Fi only". Linux app: rclone works already; its own sign-in needs a desktop flow (optional, later).
+  Order: 1) shared engine + Studio Art, 2) Tileset Creator, Sound Lab, Storyboard, 3) Audio Lab (+ Wi-Fi option), 4) optional Linux app sign-in. One release (and changelog entry) per step.
+
 ## Session 32 – 16 Dec 2026 – changelog paper trail
 - Kris: "when we change something, update the changelog on the GitHub page". `CHANGELOG.md` (root) is generated from the What's New list in `index.html` by `scripts/changelog.mjs` (`--check` for CI, `--version X` for one entry). `app-release.yml`: the Android job checks it first; the publish step puts "What's new in vX" + that entry + a CHANGELOG link above the install notes. `.github/workflows/release-notes.yml` (on CHANGELOG/index/script changes on main, or by hand) puts each release's entry at the top of its notes and replaces an older block (up to the first `---`), so old releases got theirs and later corrections flow through. This Claude session can't edit releases itself (403), so the repo's own workflow does it.
 - Kris also said Claude may merge to main itself from now on (16 Dec); still ask first for anything hard to undo on main.
