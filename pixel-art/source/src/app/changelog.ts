@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.27.1',
+    date: '2026-12-16',
+    items: ['Android app: Connect Google account (Settings → Google Drive) no longer fails with "you cannot use scopes without modifying the main activity".'],
+  },
+  {
     version: '0.27.0',
     date: '2026-12-15',
     items: [

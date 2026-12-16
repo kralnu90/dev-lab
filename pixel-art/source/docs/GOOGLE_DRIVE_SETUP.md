@@ -19,6 +19,14 @@ with the narrow `drive.file` permission.
 > 🔒 Never commit the Desktop client's secret, `rclone.conf`, any downloaded `client_secret_*.json` or the
 > keystore. The lab's secret scan blocks them, but keep them out of the project folder anyway.
 
+## Status (16 Dec 2026)
+
+Done: the **Kralnu Pixel Labs** project (Kralnu account) has the Web client (`Kralnu Pixel Labs - app`, its ID goes into
+Pixel Art), the rclone Desktop client, the old standalone app's Android client (`com.kralnugames.pixellabs`, left as it
+is), and **`Kralnu Dev Lab - Android`** (`com.kralnugames.devlab`, SHA-1
+`6B:28:B4:A8:DF:65:FF:65:C3:97:59:E0:24:0F:07:70:A3:A2:12:41`). The sign-in screen is In production. The app needs
+v0.27.1 or later (MainActivity passes Google's authorisation result to the sign-in plugin).
+
 ## Already done? (28 Nov 2026)
 
 You made the project, turned on the Drive API, set up the sign-in screen and made the Web and Desktop (rclone)
@@ -66,13 +74,10 @@ The rest is for setting it up from nothing.
 
 ## 5. Create the Android client (for the Dev Lab app)
 
-1. Get the SHA-1 fingerprint of the **Dev Lab's release keystore**: the `.jks` you keep as a backup, the same one
-   stored base64-encoded in the dev-lab repo's `KDL_KEYSTORE_BASE64` secret (GitHub won't show a secret again, so
-   use your own copy). On the laptop:
-   ```bash
-   keytool -list -v -keystore /path/to/your-dev-lab-release.jks | grep SHA1
-   ```
-   It asks for the keystore password (`KDL_KEYSTORE_PASSWORD`).
+1. Get the SHA-1 fingerprint of the Dev Lab's release key. It's `6B:28:B4:A8:DF:65:FF:65:C3:97:59:E0:24:0F:07:70:A3:A2:12:41`
+   (read from the signed release APK's v2 signing block on 16 Dec 2026; the keystore file itself isn't needed). With
+   your own copy of the keystore you can check it: `keytool -list -v -keystore /path/to/dev-lab-release.jks | grep SHA1`.
+   Without one, `apksigner verify --print-certs kralnu-dev-lab-vX.apk` (Android build-tools) prints it from any release APK.
 2. **Clients → Create client** → type **Android**.
    - Name: `Kralnu Dev Lab – Android`
    - Package name: `com.kralnugames.devlab`

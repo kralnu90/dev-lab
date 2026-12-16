@@ -1,14 +1,21 @@
 package com.kralnugames.devlab;
 
+import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
+import ee.forgr.capacitor.social.login.GoogleProvider;
+import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
+import ee.forgr.capacitor.social.login.SocialLoginPlugin;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,13 +23,31 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-public class MainActivity extends BridgeActivity {
+// ModifiedMainActivityForSocialLoginPlugin: the Google sign-in plugin refuses to ask for extra scopes (Pixel Art
+// needs drive.file) unless the activity passes Google's authorisation result back to it, as below.
+public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         bridge.setWebViewClient(new FolderIndexClient(bridge, getAssets()));
     }
+
+    /** Hands Google's "allow Drive access" result back to the sign-in plugin. */
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode < GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MIN || requestCode >= GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MAX) return;
+        PluginHandle handle = getBridge().getPlugin("SocialLogin");
+        if (handle == null) { Log.i("KDL Google sign-in", "SocialLogin plugin not found"); return; }
+        Plugin plugin = handle.getInstance();
+        if (!(plugin instanceof SocialLoginPlugin)) { Log.i("KDL Google sign-in", "SocialLogin plugin has an unexpected type"); return; }
+        ((SocialLoginPlugin) plugin).handleGoogleLoginIntent(requestCode, data);
+    }
+
+    /** Marker for the plugin: it is never called. */
+    @Override
+    public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
 
     /**
      * The lab is several pages (one folder per tool: pixel-art/, sound-lab/ …), not a single-page app.
