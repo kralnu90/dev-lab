@@ -1,5 +1,8 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 35 – 17 Dec 2026 (v0.28.1) – false load-error box
+- Kris saw "could not load some of its files" (styles loaded: false) with the Settings panel open in the Linux app. Cause: the launcher's 1.5 s load check tested whether `#settingsPanel` was hidden, so opening Settings quickly tripped it. Now it tests a throwaway `.hidden` element. v0.28.0's save files confirmed working on the laptop (Settings showed /home/kralnu/Kralnu Dev Lab and the KralnuDrive folder).
+
 ## Session 34 – 16 Dec 2026 (v0.28.0) – real save files in the Linux app
 Kris wanted the lab's saves "localised" as a stepping stone to lab-wide Google sync: the laptop keeps real files, reads the phone's Drive uploads (rclone `~/KralnuDrive`) and saves them locally; the Android app keeps using Drive.
 - **Bridge** `linux-app/files.js` (main process; `preload.js` → `kdlDesktop.files`): two roots, `lab` = `~/Kralnu Dev Lab` (read/write) and `drive` = `~/KralnuDrive` (read-only); refuses `..`, absolute paths and links leading out; atomic writes; `trash` moves into `.trash/<tool>/`; never deletes. Test env: `KDL_TEST_HOME`, `KDL_LAB_DIR`, `KDL_DRIVE_DIR`.

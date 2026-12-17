@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.28.1
+
+Fixed a false "could not load some of its files" box on the main menu when Settings was opened straight after starting.
+
 ## v0.28.0
 
 **📂 Real save files in the Linux app**: every tool now also keeps your work as normal files in **~/Kralnu Dev Lab**, one folder per tool (Pixel Art sprites as .aseprite files you can open in Aseprite; paintings, maps, sounds, songs and storyboards as .kdlpack files). They're written a moment after each save, follow your project's name, and go to ~/Kralnu Dev Lab/.trash (never deleted outright) when you delete a project or reset. Copy a file into the folder, or change it with another program, and it comes into the tool the next time you open it. **Pixel Art also brings in the sprites from your phone**: anything the Android app saved to Google Drive (through the ~/KralnuDrive folder) appears in Pixel Art on the laptop and is saved here too; the laptop never writes to Drive. Settings shows where the files are, with an 📂 Open folder button. The website and Android app work as before.

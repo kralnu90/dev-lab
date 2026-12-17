@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.28.1',
+    date: '2026-12-17',
+    items: ['No Pixel Art changes (lab fix: a false "could not load" box on the main menu).'],
+  },
+  {
     version: '0.28.0',
     date: '2026-12-16',
     items: [
