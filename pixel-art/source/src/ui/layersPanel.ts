@@ -52,6 +52,27 @@ export function openLayersPanel(ed: Editor) {
       }),
     );
 
+    // Merging: its own row under the actions (the grid above stays as it was).
+    const mergeDown = h('button', { class: 'btn', html: `${icon('layers')}<span>Merge down</span>`, onclick: () => {
+      blip('tap');
+      const below = ed.sprite.layers[ed.sprite.layers.findIndex((l) => l.id === ed.layerId) - 1];
+      const name = ed.layer.name;
+      const r = ed.mergeDown();
+      if (r === 'bottom') toast('This is the bottom layer: nothing below to merge into');
+      else if (r === 'hidden') toast('Show both layers first (hidden layers aren\'t merged)', 2400);
+      else toast(`Merged "${name}" into "${below.name}"`);
+    } });
+    const mergeAll = h('button', { class: 'btn', html: `${icon('layers')}<span>Merge visible</span>`, onclick: async () => {
+      blip('tap');
+      const n = ed.sprite.layers.filter((l) => l.visible).length;
+      if (n < 2) { toast('Only one layer is showing: nothing to merge'); return; }
+      const hidden = ed.sprite.layers.length - n;
+      if (!(await confirmDialog('Merge visible layers?', `Merge the ${n} showing layers into one, in every frame?${hidden ? ` The ${hidden} hidden layer${hidden === 1 ? ' stays' : 's stay'} as ${hidden === 1 ? 'it is' : 'they are'}.` : ''} You can undo this.`, 'Merge'))) return;
+      ed.mergeVisible();
+      toast(`Merged ${n} layers into one`);
+    } });
+    const mergeRow = h('div', { class: 'merge-row' }, mergeDown, mergeAll);
+
     const render = () => {
       const rows = ed.sprite.layers.slice().reverse().map((l) => {
         const eye = h('button', {
@@ -69,6 +90,9 @@ export function openLayersPanel(ed: Editor) {
         h('div', { class: 'layer-meta' }, h('b', {}, l.name), h('small', {}, `${Math.round((l.opacity / 255) * 100)}%${l.visible ? '' : ' · hidden'}`)));
       });
       list.replaceChildren(...rows);
+      const idx = ed.sprite.layers.findIndex((l) => l.id === ed.layerId);
+      (mergeDown as HTMLButtonElement).disabled = idx <= 0;
+      (mergeAll as HTMLButtonElement).disabled = ed.sprite.layers.filter((l) => l.visible).length < 2;
       opacity.value = String(ed.layer.opacity);
       opacityVal.textContent = `${Math.round((ed.layer.opacity / 255) * 100)}%`;
     };
@@ -77,7 +101,8 @@ export function openLayersPanel(ed: Editor) {
       list,
       h('label', { class: 'field opacity-field' }, h('span', {}, h('span', { html: `Opacity of <b>${esc(ed.layer.name)}</b>` }), opacityVal), opacity),
       actions,
-      h('p', { class: 'hint' }, 'Tap a layer to draw on it. The eye hides it while you work (hidden layers stay in the file).'),
+      mergeRow,
+      h('p', { class: 'hint' }, 'Tap a layer to draw on it. The eye hides it while you work (hidden layers stay in the file). Merge down joins this layer with the one under it; Merge visible joins every showing layer. Both keep how it looks, and Undo splits them again.'),
     );
     const label = body.querySelector('.opacity-field > span > span')!;
     off = ed.on((what) => {

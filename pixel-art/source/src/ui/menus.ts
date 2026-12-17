@@ -63,7 +63,7 @@ export function openHowTo() {
       row('select', 'Select & move', 'Select group: box, lasso or magic wand, with New, Add and Take away. Drag inside the selection to move it. Edit… has Invert, Clear, Recolour and Outline; Turn & size… rotates, flips, halves and doubles.'),
       row('palette', 'Recolour', 'Palette → Recolour the drawing (or Select → Edit…): turn the hue to change a colour with the shading kept, with a live preview.'),
       row('eye', 'Check my pixels', 'Eye menu: circles stray pixels, doubled corners and lumpy curves, lists near-identical colours. Greyscale check and 1× preview are there too.'),
-      row('layers', 'Layers', 'Tap the layer button on the timeline to add, hide, reorder, rename or fade layers.'),
+      row('layers', 'Layers', 'Tap the layer button on the timeline to add, hide, reorder, rename, fade or merge layers (Merge down joins a layer with the one under it; Merge visible joins every showing layer).'),
       row('filmAdd', 'Frames', 'Tap + on the timeline to add a frame. Tap the current frame again for duplicate, duration, delete and move.'),
       row('onion', 'Onion skin', 'Shows nearby frames faintly while you draw. Red = before, blue = after.'),
       row('play', 'Play', 'Plays the animation using each frame\'s duration. Tap the canvas or Stop to end. Hold ▶ to play just one tag.'),

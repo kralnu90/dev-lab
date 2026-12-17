@@ -1,5 +1,9 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 39 – 17 Dec 2026 (v0.32.0) – merge layers in Pixel Art
+- `Editor.mergeDown()` ('ok' | 'bottom' | 'hidden') and `mergeVisible()` (count): one `structural` undo step each, new cel arrays per frame built with `blendOver` (layer opacity baked in, result 100%), so the composite is identical. Hidden layers are never merged (Merge down refuses when either is hidden; Merge visible skips them). Merge down keeps the lower layer's name; Merge visible keeps the lowest visible layer (named "Merged" when every layer was visible).
+- Layers panel: a Merge down / Merge visible row under the six existing tiles (disabled when there's nothing to merge); Merge visible asks first. Test `pixel-art/source/e2e/e2e-merge-layers.cjs` (7/7: two frames, 50% layer, hidden layer, undo), added to CI.
+
 ## Session 38 – 17 Dec 2026 (v0.30.0) – the Yard
 Kris: "look at all that dead space" on the main menu → picked the Yard; "make sure it fits on to a smaller phone screen in both portrait and landscape".
 - `shared/yard.js` + `shared/yard.css` (launcher only, all CSS under `.yard-on`; the menu still works if the module fails). Canvas at sprite resolution behind the cards, scaled by CSS so a dot is whole screen pixels; 15 fps, sky once a minute, paused under any `.overlay` or when hidden, still picture with reduced motion, ≤ 12 movers, ≤ 30 sprites. `layout()` sizes everything from the space under the cards. Cards: 92 px min on short upright phones, one row of six on phones on their side (subtitles hidden).

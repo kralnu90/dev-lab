@@ -172,6 +172,10 @@ h1, h2, h3 { margin: 0; }
 .opacity-field > span { display: flex; justify-content: space-between; }
 .opacity-val { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tile-grid-6 { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
+.merge-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.merge-row .btn { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.merge-row .btn svg { width: 18px; height: 18px; }
+.merge-row .btn:disabled { opacity: .45; }
 @media (min-width: 560px) { .tile-grid-6 { grid-template-columns: repeat(6, 1fr); } }
 .tile-sm { min-height: 64px; font-size: 12px; }
 .tile-sm .ico { width: 24px; height: 24px; }

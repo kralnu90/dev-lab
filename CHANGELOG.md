@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.32.0
+
+**Merge layers in Pixel Art**: in Layers, **Merge down** joins the layer you're on with the one under it, and **Merge visible** joins every layer that's showing into one (hidden layers are left alone). Both work in every frame of an animation and keep the picture looking exactly the same: a half see-through layer is blended in as you see it. Undo splits them again.
+
 ## v0.31.0
 
 **📋 Copy and paste between the tools.** Copy something in Pixel Art, Studio Art, Tileset Creator or Storyboard and paste it into any of the others. **Pixel Art** has Copy, Cut and Paste in the Select menu (or Ctrl+C / X / V): it copies the selection, or the whole layer, and a paste lands in the middle ready to drag (too big for the sprite? it's shrunk to fit). **Studio Art** pastes onto a new layer, and pixel art comes in big and crisp, not blurry. **Tileset Creator** turns a pasted picture into tiles (also 📋 Paste in Add tiles), and copying an area of a map copies its picture too. **Storyboard** pastes it as a sticker on the panel, and copies the picked sticker or the whole panel. The clipboard is kept when you switch tools or close the app, and where the browser or app allows it what you copy also goes on your device's clipboard, so a screenshot can be pasted straight in with Ctrl+V.

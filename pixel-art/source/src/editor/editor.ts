@@ -1,6 +1,6 @@
 import { shadeStep, shadeStepByOrder } from '../core/shading';
 import { Sel, SelMode, selHas, combine, sameSel, fromFull, toFull, lassoMask, wandMask, turnBlock, scaleBlock, Turn, outlineCel, ditherOn, DitherPattern } from '../core/selmask';
-import { RGBA, TRANSPARENT } from '../core/color';
+import { RGBA, TRANSPARENT, blendOver } from '../core/color';
 import { Sprite, Layer, Frame, Tag, TAG_COLORS, tagsWithoutFrame, getCel, peekCel, compositeFrame, celKey } from '../core/sprite';
 import { History, Command, pixelDiffCommand, simpleCommand } from '../core/history';
 import { line, rect, ellipse, floodFill, PixelPerfectTracker, Pt } from '../core/raster';
@@ -854,6 +854,61 @@ export class Editor {
       this.layerId = sp.layers[Math.max(0, i - 1)].id;
     });
     return true;
+  }
+
+  /**
+   * Merge this layer into the one below it, in every frame. The result looks exactly as before: both layers'
+   * opacity is baked into the pixels and the merged layer is 100%. It keeps the lower layer's name.
+   * Returns why it can't ('bottom' = nothing below, 'hidden' = one of them is hidden) or 'ok'.
+   */
+  mergeDown(): 'ok' | 'bottom' | 'hidden' {
+    const sp = this.sprite, i = sp.layers.findIndex((l) => l.id === this.layerId);
+    if (i <= 0) return 'bottom';
+    const top = sp.layers[i], below = sp.layers[i - 1];
+    if (!top.visible || !below.visible) return 'hidden';
+    this.anchor();
+    this.structural('Merge down', () => {
+      for (const f of sp.frames) {
+        const out = new Uint32Array(sp.width * sp.height);
+        for (const l of [below, top]) {
+          const cel = peekCel(sp, l.id, f.id);
+          if (cel) for (let k = 0; k < cel.length; k++) if (cel[k] >>> 24) out[k] = blendOver(out[k], cel[k], l.opacity);
+        }
+        sp.cels.set(celKey(below.id, f.id), out);
+        sp.cels.delete(celKey(top.id, f.id));
+      }
+      below.opacity = 255;
+      sp.layers.splice(i, 1);
+      this.layerId = below.id;
+    }, sp.frames.length * sp.width * sp.height * 4);
+    return 'ok';
+  }
+
+  /**
+   * Merge every visible layer into one (in every frame), where the lowest visible layer is. Hidden layers are
+   * left as they are. Returns how many layers were merged together (0 if there was nothing to merge).
+   */
+  mergeVisible(): number {
+    const sp = this.sprite, vis = sp.layers.filter((l) => l.visible);
+    if (vis.length < 2) return 0;
+    this.anchor();
+    const keep = vis[0];
+    this.structural('Merge visible layers', () => {
+      for (const f of sp.frames) {
+        const out = new Uint32Array(sp.width * sp.height);
+        for (const l of vis) {
+          const cel = peekCel(sp, l.id, f.id);
+          if (cel) for (let k = 0; k < cel.length; k++) if (cel[k] >>> 24) out[k] = blendOver(out[k], cel[k], l.opacity);
+        }
+        sp.cels.set(celKey(keep.id, f.id), out);
+        for (const l of vis.slice(1)) sp.cels.delete(celKey(l.id, f.id));
+      }
+      keep.opacity = 255;
+      if (vis.length === sp.layers.length) keep.name = 'Merged';
+      sp.layers = sp.layers.filter((l) => l === keep || !l.visible);
+      this.layerId = keep.id;
+    }, sp.frames.length * sp.width * sp.height * 4);
+    return vis.length;
   }
 
   /** dir +1 = up (towards the top of the stack), -1 = down. */
