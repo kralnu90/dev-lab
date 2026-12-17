@@ -243,8 +243,10 @@ const SHOTS = process.env.SHOTS;
     assert((await px(600, 375))[3] === 0, 'nothing outside it (paint inside)');
     await page.locator('.art-dock button[aria-label="Duplicate layer"]').click();
     assert((await layers()).length === 3 && (await layers())[1].name.endsWith('copy'), 'duplicated');
+    const seen = (await px(475, 375, true)).join(); // two 50% multiply magentas over white
     await page.locator('.art-dock button[aria-label="Merge down"]').click();
     assert((await layers()).length === 2, 'merged');
+    assert((await px(475, 375, true)).join() === seen, `merging changes nothing you see (${seen})`);
     await page.locator('.art-dock .ly-row.on .ly-main').click(); // tap the active layer again: rename
     await sheetEl().locator('input').fill('Colours'); await sheetEl().locator('button', { hasText: 'Save' }).click();
     assert((await layers())[0].name === 'Colours', 'renamed');
@@ -296,7 +298,7 @@ const SHOTS = process.env.SHOTS;
     assert(L.length === 2 && L[0].name === 'Colours' && L[0].blend === 'multiply' && L[0].alphaLock, JSON.stringify(L));
     await E(() => saEditor.painter.rebuild());
     const c = await px(475, 375, true);
-    assert(c.join() === '255,127,255,255', 'magenta at 50% multiply over white, back in the composite ' + c);
+    assert(c.join() === '255,64,255,255', 'the two 50% multiply magentas (merged), back in the composite ' + c);
   });
 
   await step('exports: PNG pixels, see-through PNG, JPG, layers zip, Studio Art file round trip', async () => {
@@ -336,7 +338,7 @@ const SHOTS = process.env.SHOTS;
     await (await chooser).setFiles(f4);
     await page.waitForFunction(() => window.saEditor && saEditor.doc.layers.length === 2);
     const c = await px(475, 375, true);
-    assert(c.join() === '255,127,255,255', 'imported painting has the colours ' + c);
+    assert(c.join() === '255,64,255,255', 'imported painting has the colours ' + c);
     fs.copyFileSync(f1, path.join(OUT, 'keep.png'));
     if (SHOTS) fs.copyFileSync(f1, path.join(SHOTS, 'sa-export.png'));
   });

@@ -1,5 +1,6 @@
 // The layers panel: top layer first. Tap to paint on a layer, 👁 to hide it; the active layer shows its
-// opacity, blend mode, lock and alpha lock ("paint inside"), plus new / copy / merge down / move / clear / delete.
+// opacity, blend mode, lock and alpha lock ("paint inside"), plus new / copy / move / clear / delete, and
+// Merge down / Merge visible underneath.
 import { h, menuSheet, promptSheet, confirmSheet, toast } from '../../tileset-creator/js/ui.js';
 import { BLENDS, newLayer, maxLayersFor, uid } from './model.js';
 
@@ -53,8 +54,10 @@ export function layersPanel(ed) {
           h('button', { class: 'icon-btn', title: 'Move up', 'aria-label': 'Move layer up', disabled: idx === d.layers.length - 1, onclick: () => move(1) }, '↑'),
           h('button', { class: 'icon-btn', title: 'Move down', 'aria-label': 'Move layer down', disabled: idx === 0, onclick: () => move(-1) }, '↓'),
           h('button', { class: 'icon-btn', title: 'Duplicate', 'aria-label': 'Duplicate layer', disabled: d.layers.length >= max(), onclick: duplicate }, '⧉'),
-          h('button', { class: 'icon-btn', title: 'Merge down', 'aria-label': 'Merge down', disabled: idx === 0, onclick: mergeDown }, '⤓'),
-          h('button', { class: 'icon-btn', title: 'More', 'aria-label': 'More layer options', onclick: () => more(act) }, '⋯'))));
+          h('button', { class: 'icon-btn', title: 'More', 'aria-label': 'More layer options', onclick: () => more(act) }, '⋯')),
+        h('div', { class: 'ly-merge' },
+          h('button', { class: 'btn small ghost', title: 'Join this layer with the one under it', 'aria-label': 'Merge down', disabled: idx === 0, onclick: mergeDown }, '⤓ Merge down'),
+          h('button', { class: 'btn small ghost', title: 'Join every showing layer into one (hidden layers stay)', disabled: d.layers.filter(l => l.visible).length < 2, onclick: mergeVisible }, '⧈ Merge visible'))));
   }
 
   function add(at = ed.doc.layers.indexOf(ed.doc.layers.find(l => l.id === ed.doc.active)) + 1, layer = null) {
@@ -84,9 +87,33 @@ export function layersPanel(ed) {
     if (i <= 0) return;
     const low = d.layers[i - 1];
     if (low.locked) { toast(`"${low.name}" is locked`, { type: 'warn' }); return; }
+    if (up.locked) { toast(`"${up.name}" is locked`, { type: 'warn' }); return; }
     const r = ed.painter.mergeDown(up.id);
     const px = ed.painter.pixelEntry('Merge down', low.id, 0, 0, r.before, r.after);
-    ed.structural('Merge down', () => { d.layers.splice(i, 1); d.active = low.id; }, px);
+    ed.structural('Merge down', () => { d.layers.splice(i, 1); d.active = low.id; low.opacity = 1; }, px);
+    toast(`Merged "${up.name}" into "${low.name}"`, { ms: 1600 });
+  }
+  /** Every showing layer into one (the lowest showing layer); hidden layers stay as they are. */
+  async function mergeVisible() {
+    const d = ed.doc, vis = d.layers.filter(l => l.visible);
+    if (vis.length < 2) { toast('Only one layer is showing: nothing to merge'); return; }
+    const locked = vis.find(l => l.locked);
+    if (locked) { toast(`"${locked.name}" is locked: unlock it (or hide it) first`, { type: 'warn', ms: 3000 }); return; }
+    const hidden = d.layers.length - vis.length;
+    const blended = vis.some(l => l.blend !== 'source-over');
+    if (!(await confirmSheet({ title: 'Merge visible layers?', message: `Merge the ${vis.length} showing layers into one?${hidden ? ` The ${hidden} hidden layer${hidden === 1 ? ' stays' : 's stay'} as ${hidden === 1 ? 'it is' : 'they are'}.` : ''}${blended ? ' Layers with a blend mode (Multiply, Screen…) are mixed with the layers under them, but not with the paper, so where they sit on bare paper they can look a little different.' : ''} You can undo this.`, confirmLabel: 'Merge' }))) return;
+    const r = ed.painter.mergeVisible();
+    if (!r) return;
+    const keep = d.layers.find(l => l.id === r.keep);
+    const px = ed.painter.pixelEntry('Merge visible', r.keep, 0, 0, r.before, r.after);
+    ed.structural('Merge visible', () => {
+      const gone = new Set(r.merged);
+      d.layers.splice(0, d.layers.length, ...d.layers.filter(l => !gone.has(l.id)));
+      keep.opacity = 1; keep.blend = 'source-over';
+      if (!hidden) keep.name = 'Merged';
+      d.active = keep.id;
+    }, px);
+    toast(`Merged ${vis.length} layers into one`, { ms: 1600 });
   }
   async function rename(l) {
     const n = await promptSheet({ title: 'Rename layer', value: l.name, maxlength: 40 });

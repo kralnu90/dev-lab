@@ -88,6 +88,8 @@
 .chip.on{border-color:var(--accent);color:var(--text);background:rgba(124,92,255,.18)}
 .ly-actions{display:flex;gap:6px;justify-content:space-between}
 .ly-actions .icon-btn{flex:1}
+.ly-merge{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.ly-merge .btn{width:100%}
 
 /* ---------- Part 2 ---------- */
 .art-hud{display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 16px)}

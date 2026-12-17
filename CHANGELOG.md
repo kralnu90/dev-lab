@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.33.0
+
+**Merging layers in Studio Art**: Layers now has labelled **⤓ Merge down** and new **⧈ Merge visible** buttons (every showing layer into one; hidden layers stay, it asks first). Merge down also no longer fades the top layer when the layer under it is see-through: the merged layer looks the same as the two did. Undo splits them again.
+
 ## v0.32.0
 
 **Merge layers in Pixel Art**: in Layers, **Merge down** joins the layer you're on with the one under it, and **Merge visible** joins every layer that's showing into one (hidden layers are left alone). Both work in every frame of an animation and keep the picture looking exactly the same: a half see-through layer is blended in as you see it. Undo splits them again.

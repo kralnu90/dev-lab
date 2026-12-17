@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.33.0',
+    date: '2026-12-17',
+    items: ['No Pixel Art changes (Studio Art got Merge visible and a fairer Merge down).'],
+  },
+  {
     version: '0.32.0',
     date: '2026-12-17',
     items: ['Layers: Merge down (this layer into the one below) and Merge visible (every showing layer into one; hidden layers stay). Every frame, the picture stays exactly the same (layer opacity is blended in), and Undo splits them again.'],

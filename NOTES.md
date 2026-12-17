@@ -1,5 +1,10 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 40 – 17 Dec 2026 (v0.33.0) – Studio Art: Merge visible, fairer Merge down
+- Studio Art already had Merge down (a ⤓ icon only). Now a labelled row under the layer tools: ⤓ Merge down (aria-label kept for the old test) and ⧈ Merge visible.
+- `Painter.mergeDown` bakes the lower layer's opacity into its pixels first (the merged layer goes to 100% in `layers.js`), so the upper layer isn't faded; the old way changed the picture (e2e.cjs expected 255,127,255 after merging two 50% multiply layers that showed 255,64,255; it now checks the colour doesn't change on merge). `Painter.mergeVisible` draws every visible layer (opacity + blend, ignoring animation hiding) onto a blank canvas into the lowest visible layer, which becomes 100% / Normal; refused if a visible layer is locked. Blend modes are mixed with the layers below but not the paper, so a Multiply/Screen layer over bare paper can look a bit different after Merge visible: the question says so when it applies.
+- Test `studio-art/tests/e2e-merge.cjs` (6/6), added to the Studio list in the Pixel Art workflow; `e2e.cjs` 19/19.
+
 ## Session 39 – 17 Dec 2026 (v0.32.0) – merge layers in Pixel Art
 - `Editor.mergeDown()` ('ok' | 'bottom' | 'hidden') and `mergeVisible()` (count): one `structural` undo step each, new cel arrays per frame built with `blendOver` (layer opacity baked in, result 100%), so the composite is identical. Hidden layers are never merged (Merge down refuses when either is hidden; Merge visible skips them). Merge down keeps the lower layer's name; Merge visible keeps the lowest visible layer (named "Merged" when every layer was visible).
 - Layers panel: a Merge down / Merge visible row under the six existing tiles (disabled when there's nothing to merge); Merge visible asks first. Test `pixel-art/source/e2e/e2e-merge-layers.cjs` (7/7: two frames, 50% layer, hidden layer, undo), added to CI.

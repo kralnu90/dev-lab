@@ -510,9 +510,38 @@ export class Painter {
     const up = this.doc.layers[i], low = this.doc.layers[i - 1];
     const lc = this.canvasOf(low.id), g = ctx2d(lc, true);
     const before = g.getImageData(0, 0, this.w, this.h);
-    this._drawLayer(g, { ...up, visible: true }, this.canvasOf(up.id));
+    // The lower layer's opacity goes into its pixels first (the merged layer is then 100%), so the upper
+    // layer isn't faded by it.
+    if (low.opacity < 1) {
+      const keep = mk(this.w, this.h); ctx2d(keep).putImageData(before, 0, 0);
+      g.clearRect(0, 0, this.w, this.h); g.globalAlpha = low.opacity; g.drawImage(keep, 0, 0); g.globalAlpha = 1;
+    }
+    this._mergeInto(g, up);
     this.dirtyLayers.add(low.id);
     return { lower: low.id, before, after: g.getImageData(0, 0, this.w, this.h) };
+  }
+  /** Draw layer l onto g as it shows (opacity and blend), even when it's hidden for animation playback. */
+  _mergeInto(g, l) {
+    if (l.opacity <= 0) return;
+    g.globalAlpha = l.opacity; g.globalCompositeOperation = l.blend;
+    g.drawImage(this.canvasOf(l.id), 0, 0);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  /**
+   * Merge every visible layer into the lowest visible one (hidden layers are left alone). Returns
+   * { keep, merged: [ids gone], before, after } for undo, or null when fewer than 2 layers are showing.
+   */
+  mergeVisible() {
+    const vis = this.doc.layers.filter(l => l.visible);
+    if (vis.length < 2) return null;
+    const keep = vis[0], kc = this.canvasOf(keep.id), g = ctx2d(kc, true);
+    const before = g.getImageData(0, 0, this.w, this.h);
+    const out = mk(this.w, this.h), og = ctx2d(out);
+    og.globalAlpha = keep.opacity; og.drawImage(kc, 0, 0); og.globalAlpha = 1;
+    for (const l of vis.slice(1)) this._mergeInto(og, l);
+    g.clearRect(0, 0, this.w, this.h); g.drawImage(out, 0, 0);
+    this.dirtyLayers.add(keep.id);
+    return { keep: keep.id, merged: vis.slice(1).map(l => l.id), before, after: g.getImageData(0, 0, this.w, this.h) };
   }
   /** The finished picture (all visible layers on the paper) as a canvas, optionally scaled. */
   flatten(scale = 1, { paper = true } = {}) {
