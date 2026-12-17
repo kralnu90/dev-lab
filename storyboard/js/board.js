@@ -15,6 +15,7 @@ import { Sketch, TOOLS, COLORS, SIZES, isDark } from './sketch.js';
 import { openPlayer } from './play.js';
 import { openExport } from './export.js';
 import { openHowTo } from './menus.js';
+import * as labclip from '../../shared/labclip.js';
 
 export function openBoard(root, board, { onHome, settings }) {
   const boardHist = new History(60);
@@ -513,13 +514,18 @@ export function openBoard(root, board, { onHome, settings }) {
     if (!r || board.panels[cur] !== p) return;
     if (r.kind === 'background') return fitBackground(p, r.img);
     if (p.stickers.length >= MAX_STICKERS) { toast(`A panel can have up to ${MAX_STICKERS} stickers`, { type: 'warn' }); return; }
-    const a = aspectOf(board.aspect), s0 = r.sticker;
+    await addSticker(p, r.sticker);
+  }
+  /** Put a sticker on panel p: s0 = { img (Blob), name, pixel, fw, fh, frames, durations, from }. */
+  async function addSticker(p, s0) {
+    if (p.stickers.length >= MAX_STICKERS) { toast(`A panel can have up to ${MAX_STICKERS} stickers`, { type: 'warn' }); return false; }
+    const a = aspectOf(board.aspect);
     // Start at about 40% of the panel's height; pixel art at a whole-number scale so it stays crisp.
     const target = a.h * 0.4;
     const k = s0.pixel && s0.fh < target ? Math.max(1, Math.round(target / s0.fh)) : target / s0.fh;
     const w = Math.min(1, (s0.fw * k) / a.w);
     const st = cleanSticker({ ...s0, img: s0.img instanceof Blob && !(s0.img instanceof File) ? s0.img : new Blob([s0.img], { type: s0.img.type || 'image/png' }), x: 0.5, y: 0.55, w });
-    if (!st) return;
+    if (!st) return false;
     stickerBmp.set(st.img, await bitmapOf(st.img));
     const before = p.stickers.map(x => cloneSticker(x));
     p.stickers.push(st);
@@ -528,12 +534,48 @@ export function openBoard(root, board, { onHome, settings }) {
     touch();
     view.querySelector('.tool[data-tool="move"]')?.click();
     arranger.redraw(); arranger.select(p.stickers.length - 1); drawStickerList();
+    return true;
+  }
+
+  /* ---------- copy & paste (the Dev Lab clipboard: Pixel Art, Studio Art, Tileset Creator…) ---------- */
+  const FROM_ID = { 'Pixel Art': 'pixel-art', 'Tileset Creator': 'tileset', 'Studio Art': 'studio-art' };
+  /** Copy the picked sticker (Move tool), or else the whole panel as a picture. */
+  async function copyToLab() {
+    const p = board.panels[cur];
+    if (mode !== 'panel' || !p) return;
+    let canvas, info;
+    const st = sketch && sketch.tool === 'move' && arranger && arranger.sel >= 0 ? p.stickers[arranger.sel] : null;
+    if (st) {
+      const bmp = stickerBmp.get(st.img) || await bitmapOf(st.img);
+      const fw = Math.floor(bmp.width / st.frames), c = document.createElement('canvas');
+      c.width = fw; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0, fw, bmp.height, 0, 0, fw, bmp.height);
+      canvas = c; info = { from: 'Storyboard', name: st.name, pixel: st.pixel };
+    } else {
+      await inkPending;
+      canvas = await panelCanvas(p, board.aspect, 1280);
+      info = { from: 'Storyboard', name: `${board.name} panel ${cur + 1}` };
+    }
+    const r = await labclip.copyPicture(canvas, info);
+    toast(r.ok ? `Copied ${st ? 'the sticker' : 'the panel'}: paste it in any Dev Lab tool` : r.reason, { ms: 2000, type: r.ok ? undefined : 'warn' });
+  }
+  /** Paste the newest copy as a sticker on this panel. */
+  async function pasteFromLab(e) {
+    const p = board.panels[cur];
+    if (mode !== 'panel' || !p) return;
+    const pic = await labclip.pictureToPaste(e || null);
+    if (!pic) { toast('Nothing to paste yet: copy something in any Dev Lab tool first'); return; }
+    const img = await new Promise((res, rej) => pic.canvas.toBlob(b => (b ? res(b) : rej(new Error('Could not read the picture'))), 'image/png'));
+    if (await addSticker(p, { img, name: pic.name || `Pasted${pic.from ? ' from ' + pic.from : ''}`, pixel: pic.pixel, fw: pic.w, fh: pic.h, frames: 1, durations: [100], from: FROM_ID[pic.from] || 'file' })) {
+      toast(`Pasted ${labclip.describe(pic)} as a sticker`, { ms: 1800 });
+    }
   }
 
   function panelViewMenu(p) {
     const i = cur;
     menuSheet(`Panel ${i + 1}`, [
       { icon: '🖼️', label: 'Add a sticker or level', hint: 'From Pixel Art, Tileset Creator or a picture file', action: () => addFromPicker(p) },
+      { icon: '📋', label: 'Paste as a sticker', hint: 'Something copied in any Dev Lab tool (Ctrl+V)', action: () => pasteFromLab() },
+      { icon: '⧉', label: sketch && sketch.tool === 'move' && arranger && arranger.sel >= 0 ? 'Copy the sticker' : 'Copy this panel as a picture', hint: 'Paste it in Pixel Art, Studio Art or Tileset Creator (Ctrl+C)', action: () => copyToLab() },
       { icon: '📷', label: p.bg ? 'Replace the background picture' : 'Background picture', hint: 'Fills the panel under everything', action: () => addPicture(p) },
       p.bg ? { icon: '🚫', label: 'Remove the picture', action: () => { const old = p.bg; p.bg = null; touch(); showPanel(cur); toast('Picture removed', { action: { label: 'Undo', fn: () => { p.bg = old; touch(); showPanel(cur); } } }); } } : null,
       { icon: '📄', label: 'Paper colour', action: () => choosePaper(p) },
@@ -662,6 +704,7 @@ export function openBoard(root, board, { onHome, settings }) {
       return;
     }
     if (mod && e.key.toLowerCase() === 'y' && !inField) { e.preventDefault(); mode === 'panel' ? histFor(board.panels[cur]).redo() : redoBoard(); return; }
+    if (mod && !inField && mode === 'panel' && e.key.toLowerCase() === 'c' && !(window.getSelection && String(window.getSelection()))) { e.preventDefault(); copyToLab(); return; }
     if (inField || mod || e.altKey) return;
     if (mode === 'panel') {
       const k = e.key.toLowerCase();
@@ -674,6 +717,8 @@ export function openBoard(root, board, { onHome, settings }) {
     }
   }
   document.addEventListener('keydown', onKey);
+  const onPaste = e => { if (mode !== 'panel' || (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable]'))) return; e.preventDefault(); pasteFromLab(e); };
+  document.addEventListener('paste', onPaste);
   const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
   document.addEventListener('visibilitychange', onHide);
   window.addEventListener('pagehide', flush);
@@ -689,6 +734,7 @@ export function openBoard(root, board, { onHome, settings }) {
     destroy() {
       destroyed = true;
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('paste', onPaste);
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flush);
       sketch && sketch.destroy();

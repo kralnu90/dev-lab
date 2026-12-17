@@ -9,6 +9,8 @@ on:
   push:
     paths:
       - pixel-art/source/**
+      - shared/labclip.js
+      - shared/tests/e2e-labclip.cjs
       - version.json
       - .github/workflows/pixel-art.yml
   workflow_dispatch:
@@ -60,6 +62,7 @@ jobs:
           for t in e2e-practice-tools e2e-selection-tools e2e-animation-tools; do
             echo "::group::pixel-art $t"; node pixel-art/source/e2e/$t.cjs || { echo "::error::pixel-art $t failed"; exit 1; }; echo "::endgroup::"
           done
+          echo "::group::copy and paste between the tools"; node shared/tests/e2e-labclip.cjs || { echo "::error::lab clipboard failed"; exit 1; }; echo "::endgroup::"
 
       - name: Commit the build
         run: |

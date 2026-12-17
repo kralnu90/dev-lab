@@ -13,6 +13,16 @@ Kris: "look at all that dead space" on the main menu → picked the Yard; "make 
 - Noticed, not changed: Settings → Reset doesn't clear Audio Lab's database (`kdl-audio-lab` isn't in `TOOL_DBS` in `shared/lab.js`). Kris (17 Dec 2026): leave it as it is.
 - **Next:** Storyboard scenes acted out in the Yard.
 
+## Session 38 – 17 Dec 2026 (v0.31.0) – copy and paste between the tools
+Kris: "a copy paste feature across the dev lab… copy something from the pixel lab I can paste it into the studio, tileset, storyboard".
+- `shared/labclip.js` (+ `labclip.d.ts` for Pixel Art): the picture is a PNG in IndexedDB `kdl-labclip` (same origin → every tool, survives switching tools/restarts), `BroadcastChannel('kdl-labclip')` tells open tools, and `navigator.clipboard.write` puts it on the system clipboard too when allowed (`meta.system`). `pixel: true` marks pixel art so smooth tools scale it up crisply (`scaleCrisp` + `crispFactor`: about a quarter of the canvas, whole numbers). Ctrl+V is handled on the **paste event** in every tool (not the key), so a picture from another app comes in (`pictureFromPasteEvent`); when that picture is the same size as our own system copy we use ours (keeps the pixel flag); if our system write failed and our copy is under 10 minutes old, ours wins.
+- Pixel Art: `Editor.copyPixels()` (selection or whole layer, trimmed to what's drawn) and `pastePixels()` (floating selection in the middle, one undo step, shrunk to fit with `scaleBlock` if too big). Select menu: Copy / Copy layer, Cut, Paste W×H. Ctrl+C / X; paste event.
+- Studio Art: Copy also goes to the lab clipboard; Paste takes whichever is newer: its own copy (back in the same place) or the lab's (onto a new layer via `placeFloating`, pixel art crisp). The Paste chip shows whenever the lab has something.
+- Tileset Creator: map copy also copies `renderMap` of the area (visible layers) as a picture; Paste = own stamp if newer, else the slicer (`addFromClipboard` in importer.js, raw pixels); 📋 Paste in Add tiles and in the Select tool bar.
+- Storyboard: paste event / panel menu → sticker (`addSticker`, refactored out of `addFromPicker`); Ctrl+C / panel menu copies the picked sticker (first frame) or the whole panel (`panelCanvas` 1280 px).
+- Not covered: Audio Lab / Sound Lab sounds (pictures only for now); the launcher's Reset doesn't empty the clipboard. Tests: `shared/tests/e2e-labclip.cjs` 9/9 across all four tools (served from a full copy of the repo with a local Pixel Art build).
+- Also: `linux-app` and `android-app` package.json were still 0.29.1 after v0.30.0; now 0.31.0 with everything else.
+
 ## Session 37 – 17 Dec 2026 (v0.29.1) – first self-update test
 - Small release to try the Android in-app updater (and the Linux one) for real: launcher remembers `kdl:lastVersion` in localStorage and shows "✅ Updated to vX" (What's New button, gone after 12 s) when it changes. First visit ever shows nothing. (A Reset clears `kdl:` keys, so after a reset nothing shows either.)
 

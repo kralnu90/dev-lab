@@ -2,6 +2,14 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.31.0',
+    date: '2026-12-17',
+    items: [
+      'Copy, Cut and Paste in the Select menu (Ctrl+C / X / V): copies the selection, or the whole layer, to the Dev Lab clipboard, so you can paste it into Studio Art, Tileset Creator or Storyboard.',
+      'Paste brings in what you copied in any Dev Lab tool (or a picture from another app with Ctrl+V), in the middle and ready to drag; too big for the sprite, it\'s shrunk to fit.',
+    ],
+  },
+  {
     version: '0.30.0',
     date: '2026-12-17',
     items: ['Export → Send to Yard: your sprite lives in the little pixel world on the Dev Lab\'s main menu. Choose whether it stays put, walks, hops or floats, or only comes out at night. A tag called "open" or "tap" plays when you tap it there.'],

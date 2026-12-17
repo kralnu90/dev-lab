@@ -24,6 +24,7 @@ import { openRecolorBar, RecolorBar } from './recolorBar';
 import { openExportPanel } from './exportPanel';
 import { openYardPanel } from './yardPanel';
 import { TILESET_HANDOFF_KEY } from '../app/handoff';
+import * as labclip from '../../../../shared/labclip.js';
 
 interface Group { id: string; label: string; tools: ToolId[]; }
 
@@ -360,6 +361,32 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     render();
   };
 
+  // ---------------------------------------------------------------- copy & paste (the Dev Lab clipboard)
+  // Copy here, paste in Studio Art, Tileset Creator or Storyboard (and the other way round).
+  let clipMeta: labclip.ClipMeta | null = null;
+  labclip.peek().then((m) => { clipMeta = m; }).catch(() => {});
+  const stopClipWatch = labclip.onChange((m) => { clipMeta = m; });
+  const copyToLab = async (cut = false): Promise<boolean> => {
+    const got = ed.copyPixels();
+    if (!got) { blip('error'); toast(ed.selection ? 'Nothing drawn in the selection on this layer' : 'Nothing drawn on this layer'); return false; }
+    const canvas = labclip.canvasFromRGBA(new Uint8ClampedArray(got.buf.buffer), got.w, got.h);
+    const r = await labclip.copyPicture(canvas, { from: 'Pixel Art', name: ed.sprite.name, pixel: true });
+    if (!r.ok) { blip('error'); toast(r.reason); return false; }
+    if (cut) ed.clearSelection();
+    blip('tap'); toast(`${cut ? 'Cut' : 'Copied'} ${got.w} × ${got.h}: paste it in any Dev Lab tool`);
+    return true;
+  };
+  const pasteFromLab = async (e?: ClipboardEvent | null) => {
+    const pic = await labclip.pictureToPaste(e ?? null);
+    if (!pic) { toast('Nothing to paste yet: copy something in any Dev Lab tool first'); return; }
+    const data = labclip.rgbaOf(pic.canvas).data;
+    stopPlayback();
+    ed.setTool('select');
+    const shrink = ed.pastePixels(new Uint32Array(data.buffer.slice(0)), pic.w, pic.h);
+    blip('tap');
+    toast(shrink < 1 ? `Pasted, shrunk to fit (${Math.round(shrink * 100)}%). Drag it into place` : 'Pasted. Drag it into place, then pick a tool to put it down');
+  };
+
   /** The Select group's menu: tools and mode, then Edit / Turn & size / Outline pages. */
   const buildSelectPopover = (pop: HTMLElement, page: 'main' | 'edit' | 'turn' | 'outline') => {
     const go = (p: typeof page) => { blip('tap'); pop.replaceChildren(); buildSelectPopover(pop, p); };
@@ -373,6 +400,10 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       seg<SelMode>([['new', 'New'], ['add', 'Add'], ['subtract', 'Take away']], ed.opts.selMode, (v) => { ed.opts.selMode = v; pop.replaceChildren(); buildSelectPopover(pop, 'main'); }));
       if (ed.tool === 'wand') pop.append(toggleRow('Touching only', ed.opts.wandContiguous, (v) => { ed.opts.wandContiguous = v; }, 'Off: that colour everywhere on the layer'));
       pop.append(
+        h('div', { class: 'pop-tools' },
+          act('duplicate', ed.selection ? 'Copy' : 'Copy layer', () => { void copyToLab(); }),
+          ...(ed.selection ? [act('trash', 'Cut', () => { void copyToLab(true); })] : []),
+          act('import', clipMeta ? `Paste ${clipMeta.w}×${clipMeta.h}` : 'Paste', () => { void pasteFromLab(); })),
         h('div', { class: 'pop-tools' },
           h('button', { class: 'pop-tool', html: `${icon('sparkle')}<span>Edit…</span>`, onclick: () => go('edit') }),
           h('button', { class: 'pop-tool', html: `${icon('redo')}<span>Turn & size…</span>`, onclick: () => go('turn') })),
@@ -596,6 +627,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+    else if ((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'x')) { e.preventDefault(); void copyToLab(k === 'x'); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'v') { /* the paste event below does it (it can carry a picture from another app) */ }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); doRedo(); }
     else if (!e.ctrlKey && !e.metaKey && keys[k]) ed.setTool(keys[k]);
     else if (k === 'escape') ed.deselect();
@@ -610,6 +643,11 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     else if (k === 'enter') playing ? stopPlayback() : startPlayback();
   };
   window.addEventListener('keydown', onKey);
+  const onPaste = (e: ClipboardEvent) => {
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
+    e.preventDefault(); void pasteFromLab(e);
+  };
+  window.addEventListener('paste', onPaste);
 
   // ---------------------------------------------------------------- wiring
   ed.on((what) => {
@@ -651,6 +689,8 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', saveNow);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onPaste);
+      stopClipWatch();
     },
     handleBack() {
       if (popover) { closePopover(); return true; }

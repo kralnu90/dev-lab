@@ -13,6 +13,7 @@ import { GUIDES, guideLines, thumbFrames } from './formats.js';
 import { pickFromLab, placement } from './lab-io.js';
 import { TimelapseRecorder, openTimelapse } from './timelapse.js';
 import { Painter } from './painter.js';
+import * as labclip from '../../shared/labclip.js';
 import { openColor } from './color.js';
 import { layersPanel } from './layers.js';
 import { openExport, canvasToBlob } from './export.js';
@@ -29,7 +30,7 @@ const SEL_MODES = [
   { id: 'poly', icon: '⬠', label: 'Polygon' }, { id: 'wand', icon: '🪄', label: 'Magic wand' }, { id: 'colour', icon: '🎯', label: 'Same colour' },
 ];
 const SEL_OPS = [{ id: 'new', label: 'New', title: 'Replace the selection' }, { id: 'add', label: '＋', title: 'Add to the selection' }, { id: 'subtract', label: '−', title: 'Take away from the selection' }, { id: 'intersect', label: '∩', title: 'Keep only the overlap' }];
-let clipboard = null; // { canvas, box } – shared between paintings while the app is open
+let clipboard = null; // { canvas, box, time } – shared between paintings while the app is open (pastes back in the same place)
 
 export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   const painter = new Painter(doc);
@@ -37,6 +38,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   const hist = new History(80);
   const rec = new TimelapseRecorder(painter, doc, settings);
   let grey = false, squint = false, guide = settings.get('guide', 'off');
+  let clipMeta = null; // what's on the Dev Lab clipboard (shared/labclip.js), for the Paste button
   let destroyed = false, saveTimer = 0, saving = Promise.resolve(), dirty = false;
   let tool = settings.get('tool', 'brush');               // brush | eraser | select | shape | pick
   if (tool === 'fill') tool = 'shape';                    // part 1's bucket now lives under Fill & shapes
@@ -209,7 +211,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       if (selMode === 'poly' && selDraft) items.push(chip('✓ Close shape', null, closePoly, { class: 'opt done' }), chip('✕', null, () => { selDraft = null; renderOpts(); requestRender(); }, { 'aria-label': 'Cancel the shape' }));
       if (painter.sel) items.push(chip('✥ Transform', null, startTransform), chip('⧉ Copy', null, copy), chip('✂ Cut', null, cut), chip('🗑 Delete', null, clearSel), chip('⇄ Invert', null, () => { painter.invertSelection(); renderOpts(); requestRender(); }), chip('◌ Edges', null, openEdges, { title: 'Feather, grow or shrink' }), chip('✕ Deselect', null, deselect));
       else items.push(chip('All', null, () => { painter.selectAll(); renderOpts(); requestRender(); }, { 'aria-label': 'Select all' }), chip('✥ Move layer', null, startTransform));
-      if (clipboard) items.push(chip('📋 Paste', null, paste));
+      if (clipboard || clipMeta) items.push(chip('📋 Paste', null, () => paste(), { title: clipMeta && (!clipboard || clipMeta.time > clipboard.time) ? 'Paste ' + labclip.describe(clipMeta) : 'Paste' }));
     } else if (tool === 'shape') {
       for (const m of SHAPE_MODES) items.push(chip(`${m.icon} ${m.label}`, shapeMode === m.id, () => { shapeMode = m.id; settings.set('shapeMode', m.id); setTool('shape'); }));
       if (['rect', 'ellipse'].includes(shapeMode)) items.push(chip(shapeFill ? '■ Filled' : '□ Outline', shapeFill, () => { shapeFill = !shapeFill; settings.set('shapeFill', shapeFill); syncSliders(); renderOpts(); }));
@@ -692,10 +694,32 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     if (pasted) hist.undo(); // take the empty pasted layer away again
     renderOpts(); requestRender();
   }
-  function copy() { clipboard = painter.copySelection(); toast('Copied', { ms: 1200 }); renderOpts(); }
+  // Copy goes to the Dev Lab clipboard too, so it pastes into Pixel Art, Tileset Creator or Storyboard.
+  function copy() {
+    clipboard = { ...painter.copySelection(), time: Date.now() };
+    const mine = clipboard;
+    labclip.copyPicture(clipboard.canvas, { from: 'Studio Art', name: doc.name || '' }).then(r => {
+      if (r.ok) mine.time = r.meta.time; // the same copy: paste it back in its own place
+      toast(r.ok ? 'Copied: paste it here or in any Dev Lab tool' : 'Copied (here only: ' + r.reason + ')', { ms: 1800 });
+    }).catch(() => toast('Copied', { ms: 1200 }));
+    renderOpts();
+  }
   function cut() { copy(); clearSel('Cut'); }
   function clearSel(label = 'Delete') { const en = painter.clearSelected(); if (en) { en.label = label; pixel(en); } }
-  function paste() {
+  /** Paste: the newest copy, from this painting or any Dev Lab tool (or another app with Ctrl+V). */
+  async function paste(e) {
+    const outside = e ? await labclip.pictureFromPasteEvent(e) : null;
+    const meta = outside || await labclip.peek();
+    if (!outside && clipboard && (!meta || meta.time <= clipboard.time)) return pasteHere();
+    const pic = outside || await labclip.readPicture();
+    if (!pic) { if (clipboard) pasteHere(); else toast('Nothing to paste yet: copy something in any Dev Lab tool first'); return; }
+    // Pixel art comes in big and crisp (whole-number scale, no blur); anything else as it is.
+    const c = pic.pixel ? labclip.scaleCrisp(pic.canvas, labclip.crispFactor(pic.w, pic.h, doc.w, doc.h)) : pic.canvas;
+    if (placeFloating(c, pic.from ? `Pasted from ${pic.from}` : 'Pasted', 'Paste')) {
+      toast(`Pasted ${labclip.describe(pic)}: move or resize it, then ✓ Done`, { ms: 2500 });
+    }
+  }
+  function pasteHere() {
     if (!clipboard) return;
     if (doc.layers.length >= maxLayersFor(doc.w, doc.h)) { toast('No room for another layer: merge or delete one first', { type: 'warn' }); return; }
     finishFloating();
@@ -986,7 +1010,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
     if (mod && k === 'd') { e.preventDefault(); deselect(); return; }
     if (mod && k === 'c') { e.preventDefault(); copy(); return; }
     if (mod && k === 'x') { e.preventDefault(); cut(); return; }
-    if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    if (mod && k === 'v') return; // the paste event does it (it can bring a picture from another app too)
     if (mod && k === 't') { e.preventDefault(); setTool('select'); startTransform(); return; }
     if (mod || e.altKey) return;
     if (e.key === 'Enter' && painter.floating) { e.preventDefault(); finishFloating(); return; }
@@ -1015,6 +1039,11 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
   }
   const onKeyUp = e => { if (e.key === ' ') { spaceDown = false; view.style.cursor = ''; setTool(tool); } };
   document.addEventListener('keydown', onKey);
+  // Ctrl+V: the paste event (not the key), so a screenshot copied in another app can come in too.
+  const onPaste = e => { if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return; e.preventDefault(); paste(e); };
+  document.addEventListener('paste', onPaste);
+  labclip.peek().then(m => { clipMeta = m; if (m && !destroyed) renderOpts(); }).catch(() => {});
+  const stopClipWatch = labclip.onChange(m => { clipMeta = m; if (!destroyed) renderOpts(); });
   document.addEventListener('keyup', onKeyUp);
   const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
   document.addEventListener('visibilitychange', onHide);
@@ -1060,6 +1089,7 @@ export async function openEditor(root, doc, { onHome, onOpen, settings }) {
       rec.destroy(); timeline.stop(); clearTimeout(quickTimer);
       destroyed = true; ro.disconnect(); mq.removeEventListener('change', onWide); clearInterval(antsTimer);
       document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('paste', onPaste); stopClipWatch();
       document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush);
     },
   };

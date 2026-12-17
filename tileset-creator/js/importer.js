@@ -4,10 +4,28 @@ import { sliceImage, gridFor, guessTileSize, spriteToImage, placeSlice } from '.
 import { decodeImage, imageToCanvas, ctx2d } from './render.js';
 import { listSprites, loadSprite } from './pixelart.js';
 import { MAX_TILE, MAX_TILES, layoutCols } from './model.js';
+import * as labclip from '../../shared/labclip.js';
+
+/** Tiles from the Dev Lab clipboard (a picture copied in Pixel Art, Studio Art, Storyboard…). False if empty. */
+export async function addFromClipboard(p, onDone, pic) {
+  pic = pic || await labclip.readPicture();
+  if (!pic) { toast('Nothing to paste yet: copy something in any Dev Lab tool first'); return false; }
+  const d = labclip.rgbaOf(pic.canvas); // the slicer works on raw pixels
+  sliceSheet(p, { width: d.width, height: d.height, data: d.data }, { name: pic.name || (pic.from ? `pasted from ${pic.from}` : 'pasted picture') }, onDone);
+  return true;
+}
 
 /** Step 1: choose where the tiles come from. onDone(result) as in sliceSheet. */
 export function openAddTiles(p, onDone) {
   const s = sheet({ title: 'Add tiles' });
+  // 📋 shows once we know the Dev Lab clipboard has a picture on it.
+  const clipRow = h('div', { class: 'grid two', style: { display: 'none' } });
+  labclip.peek().then(m => {
+    if (!m) return;
+    clipRow.append(h('button', { class: 'tile', onclick: async () => { if (await addFromClipboard(p, onDone)) s.close(); } },
+      h('span', { class: 'ico' }, '📋'), h('span', { class: 'lbl' }, 'Paste'), h('span', { class: 'sub' }, labclip.describe(m))));
+    clipRow.style.display = '';
+  }).catch(() => {});
   const pixelBtn = h('button', { class: 'tile', onclick: () => pixelArtPicker(p, s, onDone) },
     h('span', { class: 'ico' }, '🎨'), h('span', { class: 'lbl' }, 'From Pixel Art'), h('span', { class: 'sub' }, 'Your sprites in the lab'));
   s.body.append(
@@ -23,6 +41,7 @@ export function openAddTiles(p, onDone) {
         } catch (e) { toast(e.message || 'Could not read that image', { type: 'error' }); }
       } }, h('span', { class: 'ico' }, '🖼️'), h('span', { class: 'lbl' }, 'Image file'), h('span', { class: 'sub' }, 'PNG, GIF, WebP, JPG')),
       pixelBtn),
+    clipRow,
     h('p', { class: 'hint' }, 'Tip: a tileset sheet, a sprite sheet, or even a screenshot of a level all work. Duplicate tiles can be merged automatically.'));
 }
 

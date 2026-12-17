@@ -2,11 +2,12 @@
 // undo and autosave.
 import { h, sheet, toast, menuSheet, promptSheet, confirmSheet, row, toggle, segmented, numberField, closeAllSheets, anySheetOpen, topSheet } from './ui.js';
 import * as M from './model.js';
-import { TileSheet, LayerCache, thumbnail, tileCanvas } from './render.js';
+import { TileSheet, LayerCache, thumbnail, tileCanvas, renderMap } from './render.js';
 import { MapView } from './mapview.js';
 import { TilePanel } from './tilepanel.js';
 import { History } from './history.js';
-import { openAddTiles, addFromPixelArt } from './importer.js';
+import { openAddTiles, addFromPixelArt, addFromClipboard } from './importer.js';
+import * as labclip from '../../shared/labclip.js';
 import { openExport } from './export.js';
 import { addStarterContent } from './starter.js';
 import { paintTerrain, slotCount } from './terrain.js';
@@ -179,6 +180,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
         optBtn('⇵', 'Flip up-down', null, () => selFlip('v'), { 'aria-label': 'Flip selection up-down' }),
         optBtn('✕', 'Deselect (Esc)', null, deselect, { 'aria-label': 'Deselect' }));
       else items.push(h('span', { class: 'opt-hint' }, 'Tap: pick up a tile · Drag: select an area (then drag it to move)'));
+      items.push(optBtn('📋 Paste', 'Paste (Ctrl+V): a map piece copied here, or a picture copied in another Dev Lab tool (becomes tiles)', null, () => paste()));
     } else if (t === 'objects') {
       const o = selectedObject();
       if (o) items.push(
@@ -555,7 +557,10 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function selStamp() { const r = st.selection, L = p.map.layers[st.layer]; return M.stampFromMap(p.map, L, r.x0, r.y0, r.x1, r.y1); }
   function selCopy(toBrush) {
     if (!st.selection) return;
-    st.clipboard = selStamp();
+    st.clipboard = selStamp(); st.clipTime = Date.now();
+    // The picture goes on the Dev Lab clipboard too (all visible layers in the box), for Studio Art, Storyboard…
+    const r = st.selection, pic = renderMap(p, sheetT, { region: { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 } });
+    labclip.copyPicture(pic, { from: 'Tileset Creator', name: p.name || '', pixel: true }).then(res => { if (res.ok) st.clipTime = res.meta.time; }).catch(() => {});
     if (toBrush) { st.stamp = st.clipboard; st.sel = null; setTool('brush'); refreshTray(); toast(`Copied ${st.clipboard.w} × ${st.clipboard.h} as a stamp: paint it anywhere`, { ms: 2200 }); }
   }
   function selEdit(kind, fn) {
@@ -568,7 +573,15 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function selDelete() { selEdit('delete', ch => M.clearRegion(ch, st.selection)); }
   function selFlip(op) { selEdit('flip', (ch, L) => M.flipRegion(ch, p.map, L, st.selection, op)); }
   function deselect() { st.selection = null; refreshOpts(); view.requestDraw(); }
-  function paste() {
+  /** Paste: the newest copy. A map piece copied here goes on as a stamp; a picture from another tool (or app) becomes tiles. */
+  async function paste(e) {
+    const outside = e ? await labclip.pictureFromPasteEvent(e) : null;
+    const meta = outside || await labclip.peek();
+    if (!outside && st.clipboard && (!meta || meta.time <= (st.clipTime || 0))) return pasteStamp();
+    if (!outside && !meta) { toast('Nothing copied yet'); return; }
+    await addFromClipboard(p, applyImport, outside || null);
+  }
+  function pasteStamp() {
     if (!st.clipboard) { toast('Nothing copied yet'); return; }
     st.stamp = st.clipboard; st.sel = null; setTool('brush'); refreshTray();
     toast('Paste: tap where it goes', { ms: 1500 });
@@ -823,7 +836,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
     if (mod && k === 's') { e.preventDefault(); save(true).then(() => toast('Saved', { ms: 1000 })); return; }
     if (mod && k === 'c') { if (st.selection) { e.preventDefault(); selCopy(false); toast('Copied (Ctrl+V to paint it)', { ms: 1200 }); } return; }
     if (mod && k === 'x') { if (st.selection) { e.preventDefault(); selCut(); } return; }
-    if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    if (mod && k === 'v') return; // the paste event does it (a picture from another app can come in too)
     if (mod && k === 'a') { e.preventDefault(); setTool('select'); st.selection = { x0: 0, y0: 0, x1: p.map.w - 1, y1: p.map.h - 1 }; refreshOpts(); view.requestDraw(); return; }
     if (mod || e.altKey) return;
     if ((k === 'delete' || k === 'backspace') && st.selection) { e.preventDefault(); selDelete(); return; }
@@ -843,6 +856,8 @@ export function openEditor(root, p, { onHome, version, settings }) {
     else if (k === 'escape') { if (stroke) onCancel(); else if (st.selection) deselect(); else if (st.object) { st.object = null; refreshOpts(); view.requestDraw(); } }
   }
   window.addEventListener('keydown', onKey);
+  const onPaste = e => { if (anySheetOpen() || (e.target && e.target.closest && e.target.closest('input, textarea'))) return; e.preventDefault(); paste(e); };
+  window.addEventListener('paste', onPaste);
 
   /* ---------- saving ---------- */
   const saveState = nameBtn.querySelector('.save-state');
@@ -878,6 +893,7 @@ export function openEditor(root, p, { onHome, version, settings }) {
   function destroy() {
     if (destroyed) return; destroyed = true;
     window.removeEventListener('keydown', onKey);
+    window.removeEventListener('paste', onPaste);
     document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('pagehide', onHide);
     wideMq.removeEventListener('change', onMq);

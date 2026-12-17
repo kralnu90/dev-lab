@@ -503,6 +503,65 @@ export class Editor {
     this.emit('pixels');
   }
 
+  /**
+   * The pixels to copy: what's selected on this layer (shaped like the selection), or the whole layer when
+   * nothing is selected. Null when it's all see-through.
+   */
+  copyPixels(): { buf: Uint32Array; w: number; h: number } | null {
+    const r = this.selection ?? { x: 0, y: 0, w: this.w, h: this.h };
+    const cel = this.activeCel;
+    // Trim to what's actually drawn, so copying a whole layer doesn't carry empty margins.
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      if (x < 0 || y < 0 || x >= this.w || y >= this.h) continue;
+      if (this.selection && !this.inSel(x, y)) continue;
+      if (!(cel[y * this.w + x] >>> 24)) continue;
+      if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
+    }
+    if (x1 < 0) return null;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, buf = new Uint32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const sx = x0 + x, sy = y0 + y;
+      if (this.selection && !this.inSel(sx, sy)) continue;
+      buf[y * w + x] = cel[sy * this.w + sx];
+    }
+    return { buf, w, h };
+  }
+
+  /**
+   * Paste a picture onto this layer as a picked-up selection you can drag into place (it goes down when you
+   * deselect, pick another tool or draw). Too big for the canvas: shrunk to fit, keeping its shape.
+   * `at` = top-left corner (default: centred). Returns how much it was shrunk (1 = not at all).
+   */
+  pastePixels(src: Uint32Array, sw: number, sh: number, at?: Pt): number {
+    if (this.stroke) this.cancel();
+    this.anchor();
+    let buf = src, w = sw, h = sh, shrink = 1;
+    if (w > this.w || h > this.h) {
+      shrink = Math.min(this.w / w, this.h / h);
+      const nw = Math.max(1, Math.floor(w * shrink)), nh = Math.max(1, Math.floor(h * shrink));
+      buf = scaleBlock(buf, w, h, nw, nh); w = nw; h = nh;
+    }
+    const key = celKey(this.layerId, this.frameId);
+    const cel = this.activeCel;
+    const before = this.selection ? { ...this.selection } : null;
+    const pixelsBefore = cel.slice();
+    const x = at ? Math.max(0, Math.min(this.w - w, at.x)) : Math.floor((this.w - w) / 2);
+    const y = at ? Math.max(0, Math.min(this.h - h, at.y)) : Math.floor((this.h - h) / 2);
+    this.floating = { buf: buf.slice(), w, h, x, y, base: cel.slice() };
+    this.stampFloating();
+    const after = this.selection ? { ...this.selection } : null;
+    const cmd = pixelDiffCommand('Paste', () => this.celByKey(key), pixelsBefore, cel.slice());
+    this.history.push({
+      label: 'Paste', bytes: (cmd?.bytes ?? 0) + 64,
+      undo: () => { this.floating = null; cmd?.undo(); this.setSel(before); },
+      redo: () => { cmd?.redo(); this.setSel(after); },
+    });
+    this.emit('pixels');
+    this.emit('selection');
+    return shrink;
+  }
+
   flipSelection(axis: 'h' | 'v') { this.transformSelection(axis === 'h' ? 'flipH' : 'flipV'); }
 
   /**
