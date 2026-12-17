@@ -207,7 +207,7 @@ const ASSETS = [
   './', './index.html', './manifest.json',
   './shared/lab.css', './shared/lab.js',
   './shared/sfx-render.js', './shared/labfiles.js',
-  './shared/yard.js', './shared/yard.css',
+  './shared/yard.js', './shared/yard-panel.js', './shared/yard.css',
   './icons/icon-192.png', './icons/icon-512.png',
   ...TOOLS.map(t => './' + t + '/'),
   ...AUDIO_LAB,

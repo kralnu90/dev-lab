@@ -8,7 +8,10 @@ Kris: "look at all that dead space" on the main menu → picked the Yard; "make 
 - Yard panel: signpost, or Settings → The Yard.
 - Tests: `node shared/tests/yard.test.mjs`, `node shared/tests/yard-e2e.cjs` (real Pixel Art → Yard, eight screen sizes).
 - **Known limits:** each device has its own Yard (ids differ per device) until the lab-wide sync. Sprites are assumed to face right (⇄ in the panel flips them). Very tall sprites are shown at half or a third size on small screens.
-- **Next:** Tileset Creator ground, Studio Art backdrop, Sound Lab poke sounds, Audio Lab radio, Storyboard scenes: one at a time.
+- **Second part (same branch, still v0.30.0):** Tileset Creator tiles as the ground (a surface tile + one underneath, shrunk by whole numbers when taller than the ground), a Studio Art painting as the backdrop (on paper = the whole sky, its top-edge colour carried upwards; see-through = a skyline on the horizon, repeated sideways; both dimmed by the time of day), Sound Lab sounds on a tap (Interface sounds volume), and a radio (Audio Lab bounces and sounds of 5 s or more, Sound Lab loops; Audio preview volume; always off at the start, paused in the background). UI in `shared/yard-panel.js`. The launcher only loads `storyboard/js/sources.js` when one of these is used.
+- Limits: Audio Lab songs must be bounced to the Library first (the launcher doesn't run the Audio Lab engine). Animated tiles show their first frame. Changing tile order in a map can change which tile the Yard shows.
+- Noticed, not changed: Settings → Reset doesn't clear Audio Lab's database (`kdl-audio-lab` isn't in `TOOL_DBS` in `shared/lab.js`). Ask Kris.
+- **Next:** Storyboard scenes acted out in the Yard.
 
 ## Session 37 – 17 Dec 2026 (v0.29.1) – first self-update test
 - Small release to try the Android in-app updater (and the Linux one) for real: launcher remembers `kdl:lastVersion` in localStorage and shows "✅ Updated to vX" (What's New button, gone after 12 s) when it changes. First visit ever shows nothing. (A Reset clears `kdl:` keys, so after a reset nothing shows either.)

@@ -471,5 +471,16 @@ Inside `record.json` some values are marked so they come back as what they were:
 
 `x` runs 0-1 across the screen and `z` 0-1 from the back to the front of the grass, so it fits any screen. Only the id is
 stored: the picture is read (never written) from Pixel Art's database on the same device. Pixel Art writes the list from Export →
-Send to Yard (`pixel-art/source/src/app/yard.ts`). `kdl:yard:settings` is `{ "on": true, "starters": true }`. A tag called
+Send to Yard (`pixel-art/source/src/app/yard.ts`). `kdl:yard:settings` is:
+
+```json
+{ "on": true, "starters": true,
+  "ground": { "id": "<Tileset Creator project>", "name": "…", "top": 1, "under": 2 },
+  "backdrop": { "id": "<Studio Art painting>", "name": "…" },
+  "radio": { "from": "audio-lab|sound-lab", "id": "<sample or sound>", "name": "…" } }
+```
+
+`ground`, `backdrop` and `radio` are null when the Yard uses its own; `top` and `under` are tile numbers. An item can also have
+`"sound": { "id": "<Sound Lab sound>", "name": "…" }`. Again only ids are stored, read through `storyboard/js/sources.js` (read-only);
+anything deleted from its tool falls back to the Yard's own. A tag called
 `open`, `tap`, `poke` or `hit` (or the first one that plays Once) plays on a tap; `idle` and `walk` are used when present.

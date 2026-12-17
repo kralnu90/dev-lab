@@ -43,8 +43,19 @@
     <div class="sheet-head"><button class="icon-btn" data-close>←</button><h2>The Yard</h2></div>
     <div class="row"><label for="yardOn">Show the Yard</label><input type="checkbox" id="yardOn"></div>
     <div class="row"><label for="yardStarters">House, tree and snail</label><input type="checkbox" id="yardStarters"></div>
+    <div class="row"><label for="yardGround">Ground</label><button class="btn ghost" id="yardGround">Grass</button></div>
+    <div class="row"><label for="yardBackdrop">Backdrop</label><button class="btn ghost" id="yardBackdrop">Hills</button></div>
+    <div class="row"><label for="yardRadio">Radio</label><button class="btn ghost" id="yardRadio">None</button></div>
     <div id="yardList"></div>
     <p id="yardHelp"></p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="yardPick">
+  <div class="sheet">
+    <div class="sheet-head"><button class="icon-btn" id="yardPickBack" aria-label="Back">←</button><h2 id="yardPickTitle"></h2></div>
+    <p id="yardPickHelp"></p>
+    <div id="yardPickList"></div>
   </div>
 </div>
 
@@ -68,7 +79,7 @@
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>How to Use</h2></div>
     <p>Tap a tool to open it. Every tool saves your work on this device automatically.</p>
     <p>Tools share one file format, so things you make in one tool (like a sprite) can be opened in another (like the Tileset Creator).</p>
-    <p>The Yard is the pixel world on the main menu. To add your own sprite, open it in Pixel Art and press Export → Send to Yard. Tap the signpost to see who lives there.</p>
+    <p>The Yard is the pixel world on the main menu. To add your own sprite, open it in Pixel Art and press Export → Send to Yard. Tap the signpost to see who lives there, and to use your own tiles, paintings, sounds and music in it.</p>
     <p>Install the lab to your home screen to use it offline: tap ⬇️ Install at the top (Android/PC), or in Safari tap Share → Add to Home Screen (iPhone). Each tool you open can also be installed on its own; Audio Lab has its own icon. Prefer a real app? Download the Android APK or the Linux .deb / AppImage (both update themselves after that) from <a href="https://github.com/kralnu90/dev-lab/releases/latest" target="_blank" rel="noopener">github.com/kralnu90/dev-lab/releases</a>.</p>
   </div>
 </div>
@@ -76,7 +87,7 @@
 <div class="overlay hidden" id="newsPanel">
   <div class="sheet">
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>What's New</h2></div>
-    <p><strong>v0.30.0</strong> – <strong>🌱 The Yard</strong>: the empty space on the main menu is now a little pixel world. The sky follows the real time of day (sunrise, sunset, stars, and a lit window late at night), and <strong>your own sprites can live in it</strong>: in Pixel Art, press Export → <strong>Send to Yard</strong> and choose whether it stays put, walks, hops or floats, or only comes out at night. Animations play, and tapping a sprite makes it jump, or plays its "open" or "tap" tag if it has one (so a treasure chest can open). Drag a sprite sideways to move it. Redraw it in Pixel Art and the Yard shows the new version. Tap the signpost (or Settings → The Yard) to see who lives there, or to switch it off. It fits small phones both ways up: on a phone turned sideways the tools now sit in one row. Your sprites stay on your device, and each device has its own Yard.</p>
+    <p><strong>v0.30.0</strong> – <strong>🌱 The Yard</strong>: the empty space on the main menu is now a little pixel world. The sky follows the real time of day (sunrise, sunset, stars, and a lit window late at night), and <strong>your own sprites can live in it</strong>: in Pixel Art, press Export → <strong>Send to Yard</strong> and choose whether it stays put, walks, hops or floats, or only comes out at night. Animations play, and tapping a sprite makes it jump, or plays its "open" or "tap" tag if it has one (so a treasure chest can open). Drag a sprite sideways to move it. Redraw it in Pixel Art and the Yard shows the new version. The other tools can join in too: use your <strong>Tileset Creator</strong> tiles as the ground, a <strong>Studio Art</strong> painting as the backdrop (it gets dark at night), a <strong>Sound Lab</strong> sound for when a sprite is tapped, and a little <strong>radio</strong> that plays your Audio Lab music (always off until you tap it). Tap the signpost (or Settings → The Yard) to choose them, see who lives there, or switch it off. It fits small phones both ways up: on a phone turned sideways the tools now sit in one row. Your sprites stay on your device, and each device has its own Yard.</p>
     <p><strong>v0.29.1</strong> – After an update, the main menu now says <strong>✅ Updated to v…</strong> once, with a button to What's New. (This is also the first update the Android app installs by itself.)</p>
     <p><strong>v0.29.0</strong> – <strong>📲 The Android app updates itself</strong>, like the Linux app: when it says there's a new version, press <strong>Update</strong>. It downloads the new version inside the app (with a progress bar), checks it's the genuine file, then Android asks "install an update to this app?": tap Install and your work stays. The first time, Android asks you to allow the Dev Lab to install its updates (one switch; the app takes you there). No more APK files piling up in Downloads: the download is tidied away after the update. Pixel Art's Update button does the same.</p>
     <p><strong>v0.28.1</strong> – Fixed a false "could not load some of its files" box on the main menu when Settings was opened straight after starting.</p>
@@ -168,35 +179,15 @@
     if (on && !yard && yardMod) { yard = yardMod.startYard({ canvas: $('yard'), grid: $('toolGrid'), onSign: openYardPanel }); window.kdlYard = yard; }
     else if (!on && yard) { yard.stop(); yard = null; window.kdlYard = null; }
   };
-  import('./shared/yard.js').then(m => { yardMod = m; runYard(); })
-    .catch(e => { console.warn('The Yard could not start', e); document.body.classList.remove('yard-on'); }); // the menu works without it
-  function openYardPanel() { open('yardPanel'); fillYardPanel(); }
-  $('yardBtn').onclick = openYardPanel;
-  $('yardOn').onchange = e => { yardKey.set('settings', { ...yardKey.get('settings', {}), on: e.target.checked }); runYard(); };
-  $('yardStarters').onchange = e => { yardKey.set('settings', { ...yardKey.get('settings', {}), starters: e.target.checked }); if (yard) yard.reload(); };
-  async function fillYardPanel() {
-    $('yardOn').checked = yardWanted(); $('yardStarters').checked = yardKey.get('settings', {}).starters !== false;
-    const list = $('yardList');
-    if (!yardMod) { list.replaceChildren(); $('yardHelp').textContent = 'The Yard could not load. Try Get Latest Version in the ☰ menu.'; return; }
-    const items = yardMod.getItems();
-    $('yardHelp').textContent = items.length ? `${items.length} of ${yardMod.MAX_ITEMS} places used. Drag a sprite sideways in the Yard to move it. Taking one out doesn't delete it from Pixel Art.`
-      : 'None of your sprites live here yet. Open one in Pixel Art, then press Export → Send to Yard.';
-    const change = (id, patch) => { yardMod.saveItems(yardMod.getItems().map(i => (i.id === id ? { ...i, ...patch } : i))); if (yard) yard.reload(); };
-    list.replaceChildren(...items.map(i => {
-      const row = document.createElement('div'); row.className = 'yard-item';
-      const pic = document.createElement('canvas'); pic.width = pic.height = 1;
-      const name = document.createElement('b'); name.textContent = i.name;
-      yardMod.yardThumb(i).then(c => { if (c) { pic.width = c.width; pic.height = c.height; pic.getContext('2d').drawImage(c, 0, 0); } else name.textContent = i.name + ' (no longer in Pixel Art)'; });
-      const how = document.createElement('select'); how.setAttribute('aria-label', 'How ' + i.name + ' moves');
-      for (const [k, v] of Object.entries(yardMod.MOVES)) how.append(new Option(v, k, false, k === i.move));
-      how.onchange = () => change(i.id, { move: how.value });
-      const toggle = (icon, label, key) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'icon-btn'; b.textContent = icon; b.title = label; b.setAttribute('aria-label', label + ': ' + i.name); b.setAttribute('aria-pressed', i[key]); b.onclick = () => { i[key] = !i[key]; b.setAttribute('aria-pressed', i[key]); change(i.id, { [key]: i[key] }); }; return b; };
-      const out = document.createElement('button'); out.type = 'button'; out.className = 'icon-btn'; out.textContent = '✕'; out.title = 'Take out of the Yard'; out.setAttribute('aria-label', 'Take ' + i.name + ' out of the Yard');
-      out.onclick = () => { yardMod.saveItems(yardMod.getItems().filter(x => x.id !== i.id)); if (yard) yard.reload(); fillYardPanel(); };
-      row.append(pic, name, how, toggle('🌙', 'Only at night', 'night'), toggle('⇄', 'Face the other way', 'flip'), out);
-      return row;
-    }));
+  let yardUi = null;
+  Promise.all([import('./shared/yard.js'), import('./shared/yard-panel.js')]).then(([m, p]) => {
+    yardMod = m; yardUi = p.yardPanel({ open, getYard: () => yard, onToggle: runYard }); runYard();
+  }).catch(e => { console.warn('The Yard could not start', e); document.body.classList.remove('yard-on'); }); // the menu works without it
+  function openYardPanel() {
+    if (yardUi) { yardUi.show(); return; }
+    open('yardPanel'); $('yardHelp').textContent = 'The Yard could not load. Try Get Latest Version in the ☰ menu.';
   }
+  $('yardBtn').onclick = $('yardPickBack').onclick = openYardPanel;
 
   // Panels
   const open = id => { document.querySelectorAll('.overlay').forEach(o => o.classList.add('hidden')); $(id).classList.remove('hidden'); };
@@ -212,7 +203,7 @@
   const s = KDL.getSettings();
   $('uiVol').value = s.uiVolume; $('prevVol').value = s.previewVolume;
   $('uiVol').oninput = e => { s.uiVolume = +e.target.value; KDL.saveSettings(s); };
-  $('prevVol').oninput = e => { s.previewVolume = +e.target.value; KDL.saveSettings(s); };
+  $('prevVol').oninput = e => { s.previewVolume = +e.target.value; KDL.saveSettings(s); if (window.kdlYard) window.kdlYard.volume(); };
   // Linux app: the real save files in ~/Kralnu Dev Lab (shared/labfiles.js)
   let labfiles = null;
   if (window.kdlDesktop && window.kdlDesktop.files) {
