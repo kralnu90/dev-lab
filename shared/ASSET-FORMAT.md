@@ -460,3 +460,16 @@ Inside `record.json` some values are marked so they come back as what they were:
 "image/png"}` (a Blob), `{"$bytes": "media/4.bin", "ctor": "Float32Array"}` (typed arrays and ArrayBuffers),
 `{"$date": …}`, `{"$num": "NaN"}`, `{"$map": [[k, v]…]}`, `{"$set": […]}`. A real key starting with `$` is written
 `$$…`. Functions and `undefined` are dropped.
+
+## The Yard (main menu)
+
+`shared/yard.js` draws the launcher's background world. Who lives there is in localStorage `kdl:yard:items`, at most 30:
+
+```json
+[{ "id": "<Pixel Art project id>", "name": "Chest", "move": "stay|walk|hop|float", "night": false, "flip": false, "x": 0.5, "z": 0.5 }]
+```
+
+`x` runs 0-1 across the screen and `z` 0-1 from the back to the front of the grass, so it fits any screen. Only the id is
+stored: the picture is read (never written) from Pixel Art's database on the same device. Pixel Art writes the list from Export →
+Send to Yard (`pixel-art/source/src/app/yard.ts`). `kdl:yard:settings` is `{ "on": true, "starters": true }`. A tag called
+`open`, `tap`, `poke` or `hit` (or the first one that plays Once) plays on a tap; `idle` and `walk` are used when present.

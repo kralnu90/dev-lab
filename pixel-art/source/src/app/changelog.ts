@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.30.0',
+    date: '2026-12-17',
+    items: ['Export → Send to Yard: your sprite lives in the little pixel world on the Dev Lab\'s main menu. Choose whether it stays put, walks, hops or floats, or only comes out at night. A tag called "open" or "tap" plays when you tap it there.'],
+  },
+  {
     version: '0.29.1',
     date: '2026-12-17',
     items: ['No Pixel Art changes (the lab\'s main menu now says when it has been updated).'],

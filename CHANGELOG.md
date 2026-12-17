@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.30.0
+
+**🌱 The Yard**: the empty space on the main menu is now a little pixel world. The sky follows the real time of day (sunrise, sunset, stars, and a lit window late at night), and **your own sprites can live in it**: in Pixel Art, press Export → **Send to Yard** and choose whether it stays put, walks, hops or floats, or only comes out at night. Animations play, and tapping a sprite makes it jump, or plays its "open" or "tap" tag if it has one (so a treasure chest can open). Drag a sprite sideways to move it. Redraw it in Pixel Art and the Yard shows the new version. Tap the signpost (or Settings → The Yard) to see who lives there, or to switch it off. It fits small phones both ways up: on a phone turned sideways the tools now sit in one row. Your sprites stay on your device, and each device has its own Yard.
+
 ## v0.29.1
 
 After an update, the main menu now says **✅ Updated to v…** once, with a button to What's New. (This is also the first update the Android app installs by itself.)

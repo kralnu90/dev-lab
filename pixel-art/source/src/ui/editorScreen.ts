@@ -22,6 +22,7 @@ import { createTimeline } from './timeline';
 import { openCheckPanel, applyMarks } from './checkPanel';
 import { openRecolorBar, RecolorBar } from './recolorBar';
 import { openExportPanel } from './exportPanel';
+import { openYardPanel } from './yardPanel';
 import { TILESET_HANDOFF_KEY } from '../app/handoff';
 
 interface Group { id: string; label: string; tools: ToolId[]; }
@@ -507,7 +508,7 @@ export function openEditor(root: HTMLElement, meta: ProjectMeta, sprite: Sprite,
     openPanel('Sprite', (body, p) => {
       body.append(h('div', { class: 'tile-grid' },
         tileBtn('star', 'Publish', () => { p.close(); saveNow().then(() => openPublishPanel(ed, meta.id)); }),
-        tileBtn('share', 'Export', () => { p.close(); openExportPanel(ed, meta.id, sendToTiles); }),
+        tileBtn('share', 'Export', () => { p.close(); openExportPanel(ed, meta.id, sendToTiles, () => openYardPanel(meta.id, ed.sprite.name, saveNow)); }),
         tileBtn('import', 'Send to PC', () => { p.close(); sendToPc(); }),
         tileBtn('clock', 'Snapshots', () => { p.close(); openSnapshots(); }),
         tileBtn('pencil', 'Rename', () => { p.close(); rename(); }),

@@ -11,7 +11,7 @@ import { publishPrefs } from '../app/githubConfig';
 import { isOnline } from '../app/publishQueue';
 
 /** Export panel: .aseprite source, PNG, GIF and a game-ready sprite sheet + JSON. */
-export function openExportPanel(ed: Editor, projectId: string, sendToTiles?: () => void) {
+export function openExportPanel(ed: Editor, projectId: string, sendToTiles?: () => void, toYard?: () => void) {
   openPanel('Export', (body, panel) => {
     const sp = ed.sprite;
     let scale = settings().exportScale || 1;
@@ -60,6 +60,7 @@ export function openExportPanel(ed: Editor, projectId: string, sendToTiles?: () 
           return [g.sheet, g.tres];
         })),
         ...(sendToTiles ? [row('tiles', 'Send to Tileset Creator', ['Opens Tileset Creator with this sprite, ready to cut into tiles'], () => { blip('tap'); panel.close(); sendToTiles(); })] : []),
+        ...(toYard ? [row('star', 'Send to Yard', ['Lives on the Dev Lab\'s main menu'], () => { blip('tap'); panel.close(); toYard(); })] : []),
         ...(driveConfig().connected ? [row('import', 'Drive · Game Assets', [`${publishPrefs(projectId).folder || '.'}/${n.sheetPng}`, n.sheetJson, n.png], async () => {
           if (!(await isOnline())) { toast('You\'re offline – try again when connected'); return; }
           try {

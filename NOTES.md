@@ -1,5 +1,15 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 38 – 17 Dec 2026 (v0.30.0) – the Yard
+Kris: "look at all that dead space" on the main menu → picked the Yard; "make sure it fits on to a smaller phone screen in both portrait and landscape".
+- `shared/yard.js` + `shared/yard.css` (launcher only, all CSS under `.yard-on`; the menu still works if the module fails). Canvas at sprite resolution behind the cards, scaled by CSS so a dot is whole screen pixels; 15 fps, sky once a minute, paused under any `.overlay` or when hidden, still picture with reduced motion, ≤ 12 movers, ≤ 30 sprites. `layout()` sizes everything from the space under the cards. Cards: 92 px min on short upright phones, one row of six on phones on their side (subtitles hidden).
+- Day and night follow the device clock with England-like sunrise times (worked out from the date; no location used).
+- Pixel Art: Export → Send to Yard (`app/yard.ts`, `ui/yardPanel.ts`). Only the sprite id is saved; format in `shared/ASSET-FORMAT.md`. **Kris's sprites are never in the repo**; the starter pieces (house, tree, bush, sign, snail) are plain shapes drawn in code.
+- Yard panel: signpost, or Settings → The Yard.
+- Tests: `node shared/tests/yard.test.mjs`, `node shared/tests/yard-e2e.cjs` (real Pixel Art → Yard, eight screen sizes).
+- **Known limits:** each device has its own Yard (ids differ per device) until the lab-wide sync. Sprites are assumed to face right (⇄ in the panel flips them). Very tall sprites are shown at half or a third size on small screens.
+- **Next:** Tileset Creator ground, Studio Art backdrop, Sound Lab poke sounds, Audio Lab radio, Storyboard scenes: one at a time.
+
 ## Session 37 – 17 Dec 2026 (v0.29.1) – first self-update test
 - Small release to try the Android in-app updater (and the Linux one) for real: launcher remembers `kdl:lastVersion` in localStorage and shows "✅ Updated to vX" (What's New button, gone after 12 s) when it changes. First visit ever shows nothing. (A Reset clears `kdl:` keys, so after a reset nothing shows either.)
 
