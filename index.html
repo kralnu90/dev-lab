@@ -54,13 +54,14 @@
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>How to Use</h2></div>
     <p>Tap a tool to open it. Every tool saves your work on this device automatically.</p>
     <p>Tools share one file format, so things you make in one tool (like a sprite) can be opened in another (like the Tileset Creator).</p>
-    <p>Install the lab to your home screen to use it offline: tap ⬇️ Install at the top (Android/PC), or in Safari tap Share → Add to Home Screen (iPhone). Each tool you open can also be installed on its own; Audio Lab has its own icon. Prefer a real app? Download the Android APK or the Linux .deb / AppImage from <a href="https://github.com/kralnu90/dev-lab/releases/latest" target="_blank" rel="noopener">github.com/kralnu90/dev-lab/releases</a>.</p>
+    <p>Install the lab to your home screen to use it offline: tap ⬇️ Install at the top (Android/PC), or in Safari tap Share → Add to Home Screen (iPhone). Each tool you open can also be installed on its own; Audio Lab has its own icon. Prefer a real app? Download the Android APK or the Linux .deb / AppImage (both update themselves after that) from <a href="https://github.com/kralnu90/dev-lab/releases/latest" target="_blank" rel="noopener">github.com/kralnu90/dev-lab/releases</a>.</p>
   </div>
 </div>
 
 <div class="overlay hidden" id="newsPanel">
   <div class="sheet">
     <div class="sheet-head"><button class="icon-btn" data-back="morePanel">←</button><h2>What's New</h2></div>
+    <p><strong>v0.29.0</strong> – <strong>📲 The Android app updates itself</strong>, like the Linux app: when it says there's a new version, press <strong>Update</strong>. It downloads the new version inside the app (with a progress bar), checks it's the genuine file, then Android asks "install an update to this app?": tap Install and your work stays. The first time, Android asks you to allow the Dev Lab to install its updates (one switch; the app takes you there). No more APK files piling up in Downloads: the download is tidied away after the update. Pixel Art's Update button does the same.</p>
     <p><strong>v0.28.1</strong> – Fixed a false "could not load some of its files" box on the main menu when Settings was opened straight after starting.</p>
     <p><strong>v0.28.0</strong> – <strong>📂 Real save files in the Linux app</strong>: every tool now also keeps your work as normal files in <strong>~/Kralnu Dev Lab</strong>, one folder per tool (Pixel Art sprites as .aseprite files you can open in Aseprite; paintings, maps, sounds, songs and storyboards as .kdlpack files). They're written a moment after each save, follow your project's name, and go to ~/Kralnu Dev Lab/.trash (never deleted outright) when you delete a project or reset. Copy a file into the folder, or change it with another program, and it comes into the tool the next time you open it. <strong>Pixel Art also brings in the sprites from your phone</strong>: anything the Android app saved to Google Drive (through the ~/KralnuDrive folder) appears in Pixel Art on the laptop and is saved here too; the laptop never writes to Drive. Settings shows where the files are, with an 📂 Open folder button. The website and Android app work as before.</p>
     <p><strong>v0.27.1</strong> – Android app: Google Drive sign-in in Pixel Art works. The sign-in step that asks for Drive access was refused with "you cannot use scopes without modifying the main activity"; the app now passes Google's answer back as the sign-in plugin needs.</p>
@@ -181,6 +182,8 @@
 
   // Updates
   $('latestBtn').onclick = KDL.forceUpdate;
+  // Pixel Art's Update button in the Android app comes here (?update=1) so the lab's updater does the work.
+  if (/[?&]update=1\b/.test(location.search)) { history.replaceState(null, '', location.pathname); if (KDL.APP) setTimeout(KDL.forceUpdate, 300); }
   $('updateBtn').onclick = KDL.forceUpdate;
   $('dismissUpdate').onclick = () => $('updateBanner').classList.add('hidden');
   KDL.registerSW('./');

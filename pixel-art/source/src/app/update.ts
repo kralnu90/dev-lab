@@ -49,3 +49,12 @@ async function checkDevLabRelease(): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * The Update button in the app. Inside the Dev Lab apps the lab's main menu does the updating (it downloads the
+ * new version and installs it), so Pixel Art goes there with ?update=1; elsewhere it opens the releases page.
+ */
+export function startAppUpdate(openReleases: () => void) {
+  if (IN_DEV_LAB && Capacitor.isNativePlatform()) { location.href = '../index.html?update=1'; return; }
+  openReleases();
+}

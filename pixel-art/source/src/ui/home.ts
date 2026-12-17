@@ -19,6 +19,7 @@ import { openGithubSetup } from './githubSetup';
 import { driveConfig, syncNow, noteProjectDeleted, onSyncStatus } from '../app/sync/service';
 import { openDrivePanel, driveStatusText } from './drivePanel';
 import { syncLabFiles, labFilesAvailable } from '../app/labFiles';
+import { startAppUpdate } from '../app/update';
 
 interface Template { id: string; name: string; w: number; h: number; grid: TileGrid | null; note: string; }
 
@@ -51,7 +52,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void, 
 
   const banner = updateVersion
     ? h('div', { class: 'update-banner' }, h('span', {}, `A new version is available (v${updateVersion})`),
-      h('button', { class: 'btn btn-small btn-primary', onclick: () => openExternal(RELEASES_URL) }, 'Update'))
+      h('button', { class: 'btn btn-small btn-primary', onclick: () => startAppUpdate(() => openExternal(RELEASES_URL)) }, 'Update'))
     : null;
 
   const days = githubConfig().hasToken ? tokenDaysLeft() : null;

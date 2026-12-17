@@ -84,8 +84,21 @@ for (const t of TOOLS) {
   if (!good) toolsOk = false;
   console.log((good ? 'OK   ' : 'FAIL ') + t, JSON.stringify({ ...info, exceptions }));
 }
+// The app's own updater (UpdaterPlugin.java) is built in and answers; a non-GitHub file is refused.
+await send('Page.navigate', { url: 'https://localhost/' });
+await new Promise((r) => setTimeout(r, 4000));
+const ur = await send('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => {
+  const u = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.KdlUpdater;
+  if (!u) return JSON.stringify({ plugin: false });
+  const can = await u.canInstall();
+  let refused = false; try { await u.downloadAndInstall({ url: 'https://example.com/x.apk', sha256: '', size: 0 }); } catch (e) { refused = /release file/.test(e.message); }
+  return JSON.stringify({ plugin: true, canInstall: typeof can.allowed, refused });
+})()` });
+let upd = {}; try { upd = JSON.parse(ur.result.result.value); } catch { upd = { error: JSON.stringify(ur) }; }
+const updaterOk = upd.plugin === true && upd.canInstall === 'boolean' && upd.refused === true;
+console.log((updaterOk ? 'OK   ' : 'FAIL ') + 'updater plugin', JSON.stringify(upd));
 ws.close();
 let ok = false;
-try { const j = JSON.parse(report); ok = j.tiles > 0 && j.settingsHidden === 'none' && toolsOk; } catch {}
+try { const j = JSON.parse(report); ok = j.tiles > 0 && j.settingsHidden === 'none' && toolsOk && updaterOk; } catch {}
 console.log(ok ? 'CDP CHECK PASSED' : 'CDP CHECK FAILED');
 process.exit(ok ? 0 : 1);

@@ -1,7 +1,7 @@
 /* Kralnu Dev Lab - shared helpers for the launcher and every tool.
    Load with: <script src="../shared/lab.js"></script> (or "shared/lab.js" from the root). */
 (function () {
-  const VERSION = '0.28.1';
+  const VERSION = '0.29.0';
 
   // The list of tools. The launcher builds its grid from this, so adding a tool = one line here + a folder.
   const TOOLS = [
@@ -166,9 +166,10 @@
   }
 
   // "Get Latest Version": clear caches, unregister SW, reload.
-  // In the Android app it opens the latest release so the new APK can be installed.
+  // The Linux and Android apps update themselves (desktopUpdate / androidUpdate below).
   async function forceUpdate() {
     if (DESKTOP && window.kdlDesktop && typeof window.kdlDesktop.installUpdate === 'function') return desktopUpdate();
+    if (NATIVE && updaterPlugin()) return androidUpdate();
     if (APP) { openExternal(RELEASES_URL); return; }
     try {
       if ('caches' in window) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
@@ -203,6 +204,72 @@
     close();
   }
 
+  // The Android app updates itself (android-app/.../UpdaterPlugin.java): download the APK from the latest release
+  // into the app's cache, check GitHub's SHA-256 fingerprint, then Android's installer asks "install an update?".
+  // The first time, Android wants "Install unknown apps" switched on for the Dev Lab; we take you to that switch.
+  const updaterPlugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KdlUpdater) || null;
+  function updateBanner() {
+    document.querySelectorAll('.banner.kdl-updating').forEach(b => b.remove());
+    const b = document.createElement('div');
+    b.className = 'banner kdl-updating'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite');
+    const msg = document.createElement('span'), btns = document.createElement('span');
+    b.append(msg, btns); document.body.append(b);
+    return {
+      el: b,
+      say: t => { msg.textContent = t; },
+      button: (label, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'btn small'; x.textContent = label; x.onclick = fn; btns.append(x); return x; },
+      close: () => { const x = document.createElement('button'); x.type = 'button'; x.className = 'icon-btn'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '✕'; x.onclick = () => b.remove(); btns.append(x); },
+    };
+  }
+  async function latestApk() {
+    const r = await fetch('https://api.github.com/repos/' + APK_REPO + '/releases/latest', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('GitHub didn\'t answer (' + r.status + '). Try again in a minute.');
+    const j = await r.json();
+    const a = (j.assets || []).find(x => /\.apk$/i.test(x.name || ''));
+    const sha = /^sha256:([0-9a-f]{64})$/i.exec((a && a.digest) || '');
+    return { version: String(j.tag_name || '').replace(/^v/, ''), url: a && a.browser_download_url, size: a ? a.size : 0, sha256: sha ? sha[1].toLowerCase() : '' };
+  }
+  async function androidUpdate() {
+    if (updating) return; updating = true;
+    const u = updaterPlugin(), ui = updateBanner();
+    let sub = null;
+    const done = () => { updating = false; if (sub) Promise.resolve(sub).then(h => h && h.remove()).catch(() => {}); };
+    try {
+      ui.say('Checking for the new version…');
+      const rel = await latestApk();
+      if (!rel.url) throw new Error('The latest release has no Android app yet. Try again in a few minutes.');
+      if (!isNewer(rel.version, VERSION)) { ui.say(`You have the latest version (v${VERSION}).`); ui.close(); done(); return; }
+      if (!(await u.canInstall()).allowed) {
+        ui.say('One-off step: Android needs you to allow the Dev Lab to install its updates. Switch on "Allow from this source", then come back.');
+        const go = await new Promise(res => { ui.button('Open the setting', () => res(true)); ui.close(); ui.el.querySelector('[aria-label=Dismiss]').addEventListener('click', () => res(false)); });
+        if (!go) { done(); return; }
+        ui.el.querySelectorAll('button').forEach(x => x.remove());
+        if (!(await u.openInstallSettings()).allowed) {
+          ui.say('Updates can\'t install until that switch is on. You can still download the new version from the releases page.');
+          ui.button('Try again', () => { ui.el.remove(); androidUpdate(); });
+          ui.button('Releases page', () => { openExternal(RELEASES_URL); ui.el.remove(); });
+          ui.close(); done(); return;
+        }
+      }
+      ui.say('Saving your work…');
+      for (const fn of beforeReload) { try { await fn(); } catch (e) { /* keep going */ } }
+      sub = u.addListener('progress', p => {
+        if (p.stage === 'download') ui.say(`Downloading v${rel.version}… ${p.pct}%`);
+        if (p.stage === 'install') ui.say('Checked. Tap Install (or Update) on the next screen.');
+      });
+      ui.say(`Downloading v${rel.version}…`);
+      await u.downloadAndInstall({ url: rel.url, sha256: rel.sha256, size: rel.size });
+      ui.say(`Tap Install on Android's screen to update to v${rel.version}. The app closes while it updates; open it again afterwards.`);
+      ui.close(); done();
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      ui.say(/fingerprint/i.test(m) ? m : 'The update didn\'t work: ' + m);
+      ui.button('Try again', () => { ui.el.remove(); androidUpdate(); });
+      ui.button('Releases page', () => { openExternal(RELEASES_URL); ui.el.remove(); });
+      ui.close(); done();
+    }
+  }
+
   /* ---------- Install as an app (PWA) ----------
      Any page can call KDL.onInstallChange(fn) to show/hide its own Install button,
      and KDL.promptInstall() from a tap. iOS has no prompt: show KDL.installHelp() text instead. */
@@ -222,7 +289,7 @@
     return r.outcome;
   }
   function installHelp() {
-    if (NATIVE) return 'You are using the Android app. New versions are on ' + RELEASES_URL;
+    if (NATIVE) return 'You are using the Android app. It updates itself: when the update banner shows, press Update and confirm on Android\'s screen. New versions are also on ' + RELEASES_URL;
     if (DESKTOP) return 'You are using the Linux app. It updates itself: when the update banner shows, press Update (you\'ll be asked for your password). New versions are also on ' + RELEASES_URL;
     if (isStandalone()) return 'It is already installed: you are using the app.';
     if (isIOS()) return 'On iPhone/iPad: open this page in Safari, tap the Share button, then "Add to Home Screen".';

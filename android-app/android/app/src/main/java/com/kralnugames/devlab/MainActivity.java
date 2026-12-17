@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(UpdaterPlugin.class); // the app's own updater (KDL.forceUpdate in shared/lab.js)
         super.onCreate(savedInstanceState);
         bridge.setWebViewClient(new FolderIndexClient(bridge, getAssets()));
     }

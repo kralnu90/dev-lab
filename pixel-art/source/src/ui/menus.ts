@@ -4,7 +4,7 @@ import { markSvg } from '../brand/mark';
 import { settings, saveSettings, resetSettings, clearLocalData } from '../app/settings';
 import { clearAllProjects } from '../app/storage';
 import { openExternal, isNative } from '../app/platform';
-import { checkForUpdate } from '../app/update';
+import { checkForUpdate, startAppUpdate } from '../app/update';
 import { VERSION, RELEASES_URL } from '../app/version';
 import { CHANGELOG } from '../app/changelog';
 import { blip } from '../app/sound';
@@ -134,7 +134,7 @@ export function openMorePanel(onUpdateFound: (v: string) => void) {
         }
         toast('Checking for updates…');
         const v = await checkForUpdate();
-        if (v) { onUpdateFound(v); p.close(); openExternal(RELEASES_URL); }
+        if (v) { onUpdateFound(v); p.close(); startAppUpdate(() => openExternal(RELEASES_URL)); }
         else toast(navigator.onLine ? `You have the latest version (v${VERSION})` : 'You are offline', 2500);
       }),
     ));

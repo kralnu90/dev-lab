@@ -1,5 +1,12 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 36 – 17 Dec 2026 (v0.29.0) – the Android app updates itself
+Kris: "any way of getting the apk to update within itself like the linux .deb" (and stop old APKs clogging the phone).
+- `android-app/.../UpdaterPlugin.java` (registered in `MainActivity.onCreate`, `Capacitor.Plugins.KdlUpdater`): `canInstall` (`canRequestPackageInstalls`), `openInstallSettings` (ACTION_MANAGE_UNKNOWN_APP_SOURCES, resolves on return), `downloadAndInstall({ url, sha256, size })` (only `https://github.com/…apk`; follows the redirect by hand; `cache/updates/`; SHA-256 from the release asset's `digest`; `progress` events; then ACTION_VIEW through the existing FileProvider → Android's installer). `cache/updates/` is wiped on every start. Manifest: `REQUEST_INSTALL_PACKAGES`. Android only accepts it when signed with the same key (the keystore secret: never make a new one).
+- `shared/lab.js`: `KDL.forceUpdate` in the Android app → `androidUpdate()` (banner shared with the Linux updater via `updateBanner()`); first time → "Open the setting"; errors offer Try again / Releases page. Pixel Art's Update buttons go to `../index.html?update=1` in the app (`startAppUpdate`), the launcher starts the updater.
+- Tests: browser test with a pretend plugin (normal, first-time permission, bad fingerprint) 11/11; the Android smoke test now checks the plugin answers and refuses a non-GitHub file. The real download → installer only gets tested on Kris's phone: v0.29.0 must be installed by hand once; the next release is the first self-update.
+- The app can't remove APKs Kris downloaded to Downloads by hand before this: those he deletes himself (Files → Downloads).
+
 ## Session 35 – 17 Dec 2026 (v0.28.1) – false load-error box
 - Kris saw "could not load some of its files" (styles loaded: false) with the Settings panel open in the Linux app. Cause: the launcher's 1.5 s load check tested whether `#settingsPanel` was hidden, so opening Settings quickly tripped it. Now it tests a throwaway `.hidden` element. v0.28.0's save files confirmed working on the laptop (Settings showed /home/kralnu/Kralnu Dev Lab and the KralnuDrive folder).
 

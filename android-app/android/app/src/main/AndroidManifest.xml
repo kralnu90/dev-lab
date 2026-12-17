@@ -42,6 +42,8 @@
     <!-- Sound Lab and Audio Lab can record from the microphone (asked for only when you tap Record). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- The app updates itself: it downloads the new APK and opens Android's installer (you confirm each update). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- No ads, no tracking: strip the advertising permissions Google libraries (used for Drive sign-in) pull in. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
