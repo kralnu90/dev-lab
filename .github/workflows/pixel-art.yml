@@ -63,6 +63,9 @@ jobs:
             echo "::group::pixel-art $t"; node pixel-art/source/e2e/$t.cjs || { echo "::error::pixel-art $t failed"; exit 1; }; echo "::endgroup::"
           done
           echo "::group::copy and paste between the tools"; node shared/tests/e2e-labclip.cjs || { echo "::error::lab clipboard failed"; exit 1; }; echo "::endgroup::"
+          for t in e2e-keys-touch e2e-phase2; do
+            echo "::group::audio-lab $t"; node audio-lab/tests/$t.cjs || { echo "::error::audio-lab $t failed"; exit 1; }; echo "::endgroup::"
+          done
 
       - name: Commit the build
         run: |

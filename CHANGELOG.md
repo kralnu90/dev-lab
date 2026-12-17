@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.34.0
+
+**🎹 Audio Lab's Keys, made for phones and tablets.** The keyboard can be **hidden, small or big** (tap 🎹, or drag the grip to any height), and Edit and Play remember their own size: on a phone it starts hidden in Edit, so the piano roll gets the screen. The roll now opens **on your notes** and follows the playhead. A strip above the keys has a big **● Record** that plays straight onto the track you're on (count-in, it makes the clip, the button counts your notes, one Undo removes the take), with **＋ Add** or **↺ Replace** takes (Replace wipes the old notes as the playhead passes) and an optional "tidy the timing". **⏺ Capture** keeps what you just played without having pressed Record: noodle, like it, tap Capture. Also: the drum grid fits all 16 steps on a phone and fills a tablet, the toolbar no longer runs off the edge (extras under ⋯ on a phone), Play mode keeps room to see what you record, the song name is no longer hidden on tablets, and fewer messages pile up over the controls.
+
 ## v0.33.0
 
 **Merging layers in Studio Art**: Layers now has labelled **⤓ Merge down** and new **⧈ Merge visible** buttons (every showing layer into one; hidden layers stay, it asks first). Merge down also no longer fades the top layer when the layer under it is see-through: the merged layer looks the same as the two did. Undo splits them again.

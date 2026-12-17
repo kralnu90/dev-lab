@@ -1,6 +1,8 @@
 // Keys view: play and write music on instrument tracks.
-// On-screen piano / drum pads, computer keyboard, Web MIDI, live recording with count-in (loop overdub),
-// step input, scale lock, chord helper with progressions, arpeggiator, piano roll / drum grid, quantise.
+// On-screen piano / drum pads, computer keyboard, Web MIDI, live recording with count-in (loop: add or replace),
+// ⏺ Capture (keep what you just played without recording), step input, scale lock, chord helper with
+// progressions, arpeggiator, piano roll / drum grid, quantise. The keyboard panel can be hidden, small or big
+// (or dragged to any height) separately in Edit and Play, so phones keep room for the notes.
 
 import { h, sheet, toast, menuSheet, promptSheet } from '../ui.js';
 import { app } from '../state.js';
@@ -29,9 +31,11 @@ export function createKeysView() {
   const st = {
     trackId: null, split: null, tool: 'draw', held: new Map(), arpHeld: new Set(), step: null, stepTimer: null,
     rec: null, midi: null, sustain: false, sustained: new Set(), pcDown: new Map(),
+    cap: [], capOpen: new Map(), // ⏺ Capture: what was played lately while not recording
   };
   const ks = () => Object.assign({ scaleLock: true, chords: false, arp: { on: false, mode: 'up', rate: 0.25, octaves: 1, gate: 0.8 },
-    noteLen: 0.25, snap: true, octave: 48, octaves: 'auto', countIn: 1, pianoSize: 'm', progression: 'heroic' }, S().keys || {});
+    noteLen: 0.25, snap: true, octave: 48, octaves: 'auto', countIn: 1, pianoSize: 'm', progression: 'heroic',
+    kb: {}, take: 'add', recTidy: false }, S().keys || {});
   const saveKs = patch => { S().keys = { ...ks(), ...patch }; svc.saveSettings(); };
 
   /* ---------- track & clip helpers ---------- */
@@ -65,9 +69,9 @@ export function createKeysView() {
   }
 
   /** Make a clip at the playhead's bar (or the loop region) and select it. Returns the clip id. */
-  function createClipHere(inGesture = false) {
+  function createClipHere(inGesture = false, at = null) {
     const t = track(); if (!t) return null;
-    const p = P(), bpb = T.beatsPerBar(p), b = beatNow();
+    const p = P(), bpb = T.beatsPerBar(p), b = at == null ? beatNow() : at;
     const loop = p.loop;
     let start = Math.floor(b / bpb) * bpb, len = bpb * 4;
     if (loop.on && loop.end > loop.start && b >= loop.start && b < loop.end) { start = loop.start; len = loop.end - loop.start; }
@@ -97,7 +101,8 @@ export function createKeysView() {
     if (st.step != null && !isDrums()) { stepAdd(played, vel); play(played, vel); return; }
     if (k.arp.on && !isDrums()) { st.arpHeld.add(played); arpStart(); return; }
     play(played, vel);
-    if (st.rec) recNoteOn(played, vel);
+    if (st.rec) { recNoteOn(played, vel); if (!isDrums()) roll.ensurePitch(played); }
+    else capDown(played, vel);
   }
   function releaseKey(src, pitch) {
     const key = src + ':' + pitch;
@@ -110,6 +115,7 @@ export function createKeysView() {
     if (st.sustain && src === 'midi') { st.sustained.add(played); return; }
     stop(played);
     if (st.rec) recNoteOff(played);
+    else capUp(played);
   }
   function lightKey(p, on) { if (isDrums()) { const b = padsEl.querySelector(`[data-pad="${p}"]`); if (b) b.classList.toggle('on', on); } else keyboard.light(p, on); }
 
@@ -123,8 +129,10 @@ export function createKeysView() {
     let clipId = currentClip() && currentClip().id;
     app.begin('Record notes');
     if (!clipId) clipId = createClipHere(true);
-    st.rec = { clipId, pending: new Map(), count: 0, metroWas: svc.transport.metronome, trackId: t.id };
+    st.rec = { clipId, pending: new Map(), count: 0, metroWas: svc.transport.metronome, trackId: t.id,
+      ids: new Set(), replace: k.take === 'replace', wipeFrom: null };
     svc.transport.holdOpen = true;
+    renderStrip(); renderBottom(); // the button shows Count-in…; a hidden keyboard comes up small while recording
     if (!svc.transport.metronome && S().recMetronome !== false) svc.transport.setMetronome(true);
     const fromSec = svc.transport.positionSec;
     if (svc.transport.playing) svc.transport.stop();
@@ -146,6 +154,8 @@ export function createKeysView() {
   function recNoteOn(pitch, vel) {
     const b = recBeat();
     if (b == null) return;
+    // Replace: from the first note you play, what was there is wiped as the playhead passes (see frame()).
+    if (st.rec.replace && st.rec.wipeFrom == null) { st.rec.wipeFrom = b; wipe(b - 0.02, b + 0.02); }
     st.rec.pending.set(pitch, { beat: b, vel });
     if (isDrums()) { commitNote(pitch, b, 0.25, vel); st.rec.pending.delete(pitch); }
   }
@@ -160,7 +170,16 @@ export function createKeysView() {
   }
   function commitNote(pitch, beat, len, vel) {
     if (!st.rec) return;
-    const id = st.rec.clipId;
+    const key = writeNote(st.rec.clipId, pitch, beat, len, vel);
+    if (key) st.rec.ids.add(key);
+    st.rec.count++;
+  }
+  /**
+   * Write one played note into clip `id` at song beat `beat` (a step on a drum pattern). Returns the new
+   * note's id (or "pad:step" for drums), so a take knows which notes are its own.
+   */
+  function writeNote(id, pitch, beat, len, vel) {
+    let key = null;
     app.live(p => {
       const f = findClip(p, id); if (!f) return;
       const { t, c } = f;
@@ -174,6 +193,7 @@ export function createKeysView() {
         const step = Math.round(cb / sl) % pat.steps;
         const padId = DRUM_PADS[pitch < DRUM_PADS.length ? pitch : 0].id;
         (pat.cells[padId] = pat.cells[padId] || new Array(pat.steps).fill(null))[step] = { v: Math.max(0.3, vel), p: 1 };
+        key = padId + ':' + step;
       } else {
         if (beat + len > c.start + c.length && !(p.loop.on && c.start === p.loop.start && c.length === p.loop.end - p.loop.start)) {
           c.length = Math.ceil((beat + len - c.start) / bpb) * bpb;
@@ -182,21 +202,121 @@ export function createKeysView() {
         let cb = beat - c.start + (c.offset || 0);
         const L = c.contentLength || c.length;
         if (c.loop !== false) cb = ((cb % L) + L) % L;
-        c.notes.push({ id: uid(), pitch, start: Math.max(0, cb), length: Math.min(len, L), velocity: vel });
+        key = uid();
+        c.notes.push({ id: key, pitch, start: Math.max(0, cb), length: Math.min(len, L), velocity: vel });
       }
     }, 'notes');
-    st.rec.count++;
+    return key;
+  }
+  /** Replace takes: remove what was in the clip between song beats a and b (not this take's own notes). */
+  function wipe(a, b) {
+    if (!st.rec || b <= a) return;
+    const id = st.rec.clipId, mine = st.rec.ids;
+    app.live(p => {
+      const f = findClip(p, id); if (!f) return;
+      const { t, c } = f;
+      const span = (L) => {
+        let x = a - c.start + (c.offset || 0), y = b - c.start + (c.offset || 0);
+        if (c.loop !== false || c.kind === 'pattern') { x = ((x % L) + L) % L; y = x + (b - a); }
+        return [x, y, L];
+      };
+      const inSpan = (v, [x, y, L]) => (v >= x && v < y) || (y > L && v < y - L);
+      if (c.kind === 'pattern') {
+        const pat = t.instrument.patterns[c.pattern], sl = pat.stepLen || 0.25, sp = span(pat.steps * sl);
+        for (const [padId, row] of Object.entries(pat.cells)) {
+          for (let i = 0; i < row.length; i++) if (row[i] && inSpan(i * sl, sp) && !mine.has(padId + ':' + i)) row[i] = null;
+        }
+      } else {
+        const sp = span(c.contentLength || c.length);
+        c.notes = c.notes.filter(n => mine.has(n.id) || !inSpan(n.start, sp));
+      }
+    }, 'notes');
   }
   function finishRecord() {
     if (!st.rec) return;
     for (const [pitch] of st.rec.pending) recNoteOff(pitch);
-    const n = st.rec.count;
+    const n = st.rec.count, ids = st.rec.ids, clipId = st.rec.clipId;
     svc.transport.holdOpen = false;
     if (!st.rec.metroWas && svc.transport.metronome) svc.transport.setMetronome(false);
+    const tidy = ks().recTidy && !isDrums() && n;
+    if (tidy) { // "Tidy the timing" is part of the same undo step as the take
+      const grid = ks().noteLen;
+      app.live(p => { const f = findClip(p, clipId); if (!f) return; const q = new Map(quantize(f.c.notes.filter(x => ids.has(x.id)), grid, { strength: 1, lengths: false }).map(x => [x.id, x])); f.c.notes = f.c.notes.map(x => q.get(x.id) || x); }, 'notes');
+    }
     st.rec = null;
     app.end('notes');
-    renderBar();
-    if (n) toast(`Recorded ${n} note${n > 1 ? 's' : ''}. ${isDrums() ? '' : 'Tap Quantise to tidy the timing.'}`, { ms: 3500 });
+    renderBar(); renderBottom();
+    if (n) toast(`Recorded ${n} note${n > 1 ? 's' : ''}.${tidy ? ' Timing tidied.' : isDrums() ? '' : ' Tap Quantise to tidy the timing.'} Undo takes the whole take away.`, { ms: 3500 });
+    else toast('Nothing was played, so nothing changed.', { ms: 2000 });
+  }
+
+  /* ---------- ⏺ Capture: keep what you just played (no need to have pressed record) ---------- */
+  // Every note played while not recording goes in a short memory: its time, and its song beat when the song
+  // was playing. Capture writes the last phrase (notes with less than 4 s of quiet between them) to the track.
+  const CAP_GAP = 4, CAP_MAX = 400;
+  const capNow = () => (engine.ctx ? engine.ctx.currentTime : performance.now() / 1000);
+  function capDown(pitch, vel) {
+    if (st.step != null || (ks().arp.on && !isDrums())) return;
+    const tr = svc.transport, playing = tr.playing && !tr.countingIn;
+    const n = { pitch, vel, t: capNow(), beat: playing ? beatNow() : null, end: null, endBeat: null, drums: isDrums(), trackId: track()?.id };
+    const last = st.cap[st.cap.length - 1];
+    if (last && (last.trackId !== n.trackId || n.t - Math.max(last.end ?? last.t, last.t) > CAP_GAP + 30)) st.cap = []; // another track, or long ago
+    st.cap.push(n); if (st.cap.length > CAP_MAX) st.cap.shift();
+    st.capOpen.set(pitch, n);
+    if (n.drums) { n.end = n.t + 0.1; st.capOpen.delete(pitch); }
+    renderStrip();
+  }
+  function capUp(pitch) {
+    const n = st.capOpen.get(pitch); if (!n) return;
+    st.capOpen.delete(pitch);
+    n.end = capNow();
+    if (n.beat != null && svc.transport.playing) { let e = beatNow(); if (e < n.beat && P().loop.on) e += P().loop.end - P().loop.start; n.endBeat = e; }
+  }
+  /** The last phrase: notes since the last gap of CAP_GAP seconds, on the current track. */
+  function capPhrase() {
+    const t = track(); if (!t) return [];
+    const ns = st.cap.filter(n => n.trackId === t.id);
+    let i = ns.length - 1;
+    while (i > 0 && ns[i].t - Math.max(...ns.slice(0, i).map(x => x.end ?? x.t)) < CAP_GAP) i--;
+    return ns.slice(Math.max(0, i));
+  }
+  function capture() {
+    const t = track(); if (!t) { toast('Add an instrument track first (＋ Instrument)'); return; }
+    const ns = capPhrase();
+    if (!ns.length) { toast('Play something first: Capture keeps what you just played, even without recording.', { ms: 3000 }); return; }
+    for (const n of ns) if (n.end == null) n.end = capNow();
+    const p = P(), bpb = T.beatsPerBar(p), bps = T.spb(p) ? 1 / T.spb(p) : p.bpm / 60;
+    const inTime = ns.every(n => n.beat != null);
+    let beats;
+    if (inTime) beats = ns.map(n => ({ n, b: n.beat, len: n.endBeat != null ? Math.max(0.05, n.endBeat - n.beat) : Math.max(0.05, (n.end - n.t) * bps) }));
+    else {
+      // Played with the song stopped: start at the playhead's bar, first note on its first beat.
+      const base = Math.floor(beatNow() / bpb) * bpb, t0 = ns[0].t;
+      beats = ns.map(n => ({ n, b: base + (n.t - t0) * bps, len: Math.max(0.05, (n.end - n.t) * bps) }));
+    }
+    const first = Math.min(...beats.map(x => x.b));
+    app.begin('Capture');
+    let clip = t.clips.find(c => first >= c.start - 1e-6 && first < c.start + c.length - 1e-6);
+    let clipId = clip ? clip.id : createClipHere(true, first);
+    // A fresh clip grows to fit everything played (up to the next clip on the track).
+    if (!clip) {
+      const end = Math.max(...beats.map(x => x.b + x.len));
+      app.live(q => {
+        const f = findClip(q, clipId); if (!f) return;
+        const nextStart = Math.min(...f.t.clips.filter(c => c.start > f.c.start).map(c => c.start), Infinity);
+        const want = Math.ceil((end - f.c.start) / bpb) * bpb;
+        f.c.length = Math.max(f.c.length, Math.min(want, nextStart - f.c.start));
+        if (f.c.kind !== 'pattern') f.c.contentLength = Math.max(f.c.contentLength || 0, want);
+      }, 'notes');
+    }
+    let wrote = 0;
+    for (const x of beats) if (writeNote(clipId, x.n.pitch, x.b, x.len, x.n.vel)) wrote++;
+    app.end('notes');
+    st.cap = [];
+    app.selection.clips.clear(); app.selection.clips.add(clipId);
+    renderAll();
+    requestAnimationFrame(() => { if (!isDrums()) { roll.centreOnNotes(ks().octave + 12); const c = currentClip(); if (c) roll.scrollToBeat(contentBeat(c, first) ?? 0); } });
+    toast(`Captured ${wrote} note${wrote === 1 ? '' : 's'}${inTime ? ' where you played them' : ` at bar ${Math.floor(first / bpb) + 1}`}. Undo takes them away.`, { ms: 3200 });
   }
 
   /* ---------- step input ---------- */
@@ -340,7 +460,99 @@ export function createKeysView() {
   const sub = h('div', { class: 'toolbar keys-sub' });
   const main = h('div', { class: 'keys-main' });
   const bottom = h('div', { class: 'keys-bottom' });
-  const el = h('section', { class: 'view keys-view', 'aria-label': 'Keys' }, bar, sub, main, bottom);
+  const strip = h('div', { class: 'kb-strip', role: 'toolbar', 'aria-label': 'Record and keyboard size' });
+  const el = h('section', { class: 'view keys-view', 'aria-label': 'Keys' }, bar, sub, main, strip, bottom);
+
+  /* ---------- keyboard panel size: hidden / small / big, or dragged; one setting for Edit, one for Play ---------- */
+  const SIZES = ['hidden', 'slim', 'full'];
+  const SIZE_LABEL = { hidden: 'Hidden', slim: 'Small', full: 'Big' };
+  const smallScreen = () => Math.min(innerWidth, innerHeight) < 600;
+  function kbSize(mode = splitMode()) {
+    let v = (ks().kb || {})[mode];
+    if (v == null) v = mode === 'play' ? 'full' : (smallScreen() ? 'hidden' : 'slim');
+    // Recording with the keyboard hidden (and no MIDI keyboard): show a small one so there's something to play.
+    if (v === 'hidden' && st.rec && !st.midi) return 'slim';
+    return v;
+  }
+  function setKbSize(v, mode = splitMode()) { saveKs({ kb: { ...(ks().kb || {}), [mode]: v } }); renderStrip(); renderBottom(); }
+  /** Room the panel may use: the view's height minus the toolbars and the strip, keeping ~90 px for the notes. */
+  // Short screens (phones held sideways) keep 120 px for the notes so you can see what you record.
+  const notesRoom = () => (innerHeight < 500 ? 120 : 110);
+  function kbRoom() {
+    const total = el.clientHeight || innerHeight * 0.6;
+    return Math.max(56, total - bar.offsetHeight - sub.offsetHeight - strip.offsetHeight - notesRoom());
+  }
+  function kbPx(size = kbSize()) {
+    const room = kbRoom();
+    if (size === 'hidden') return 0;
+    if (typeof size === 'number') return clamp(size, 48, room);
+    if (size === 'slim') return clamp(Math.round(room * 0.24), 52, Math.min(110, room));
+    return clamp(Math.round(room * 0.62), Math.min(110, room), Math.min(360, room));
+  }
+  // Drag the grip up or down for any height in between (it's remembered for Edit and Play separately).
+  function gripDrag(e) {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = bottom.offsetHeight ? kbPx() : 0;
+    const g = e.currentTarget; try { g.setPointerCapture(e.pointerId); } catch (err) {}
+    let moved = false;
+    const mv = ev => { const px = clamp(h0 + (y0 - ev.clientY), 0, kbRoom()); if (Math.abs(ev.clientY - y0) > 4) moved = true; if (moved) { bottom.style.setProperty('--kb-h', Math.round(px) + 'px'); bottom.classList.toggle('kb-hidden', px < 40); } };
+    const upf = ev => {
+      g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', upf); g.removeEventListener('pointercancel', upf);
+      if (!moved) { cycleSize(); return; }
+      const px = clamp(h0 + (y0 - ev.clientY), 0, kbRoom());
+      setKbSize(px < 40 ? 'hidden' : Math.round(px));
+    };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', upf); g.addEventListener('pointercancel', upf);
+  }
+  function cycleSize() {
+    const cur = kbSize(), i = typeof cur === 'number' ? (cur < kbPx('slim') + 10 ? 0 : 1) : SIZES.indexOf(cur);
+    setKbSize(SIZES[(i + 1) % SIZES.length]);
+  }
+
+  /** The strip between the notes and the keyboard: ● Record, how takes work, ⏺ Capture, keyboard size. */
+  function renderStrip() {
+    const t = track();
+    if (!t) { put(strip); strip.classList.add('hidden'); return; }
+    strip.classList.remove('hidden');
+    const k = ks(), size = kbSize(), recording = !!st.rec;
+    const tiny = (el.clientWidth || innerWidth) < 400; // small phones: icons only on the smaller buttons
+    const grip = h('button', { class: 'kb-grip', title: 'Drag to resize the keyboard (tap: hidden → small → big)', 'aria-label': 'Keyboard size: ' + (typeof size === 'number' ? 'custom' : SIZE_LABEL[size]) + '. Drag to resize, tap to change' }, h('span', { class: 'grip-bar' }));
+    grip.addEventListener('pointerdown', gripDrag);
+    const cnt = recording ? st.rec.count : 0;
+    const rec = h('button', { class: 'big-rec' + (recording ? ' on' : ''), title: 'Record onto this track from the playhead (R)', onclick: () => toggleRecord() },
+      h('span', { class: 'dot' }, recording ? '■' : '●'), h('span', { class: 'rec-lbl' }, recLabel()));
+    const take = h('button', { class: 'chip take-chip' + (k.take === 'replace' ? ' warn' : ''), title: 'How recording works: add to what is there, or replace it', 'aria-label': 'Recording: ' + (k.take === 'replace' ? 'replace' : 'add') + '. Options', onclick: () => takeMenu() },
+      k.take === 'replace' ? (tiny ? '↺' : '↺ Replace') : (tiny ? '＋' : '＋ Add'), h('span', { class: 'caret' }, '▾'));
+    const nCap = recording ? 0 : capPhrase().length;
+    const cap = h('button', { class: 'chip cap-chip' + (nCap ? ' has' : ''), disabled: recording, title: 'Keep what you just played, without having pressed Record', 'aria-label': 'Capture what you just played' + (nCap ? ` (${nCap} notes)` : ''), onclick: () => capture() },
+      tiny ? '⏺' : '⏺ Capture', nCap ? h('span', { class: 'badge' }, String(nCap)) : null);
+    const narrow = (el.clientWidth || innerWidth) < 480;
+    const sizeBtn = h('button', { class: 'chip size-chip', title: 'Keyboard: hidden, small or big', onclick: () => cycleSize(), 'aria-label': 'Keyboard size: ' + (typeof size === 'number' ? 'custom' : SIZE_LABEL[size]) },
+      '🎹', narrow ? null : ' ' + (typeof size === 'number' ? 'Custom' : SIZE_LABEL[size]));
+    put(strip, grip, rec, take, cap, h('div', { class: 'spacer' }), sizeBtn);
+  }
+  function recLabel() {
+    if (!st.rec) return 'Record';
+    const n = st.rec.count;
+    return svc.transport.countingIn ? 'Count-in…' : `Stop · ${n} note${n === 1 ? '' : 's'}`;
+  }
+  function takeMenu() {
+    const k = ks();
+    const seg = h('div', { class: 'seg' }, [['add', '＋ Add'], ['replace', '↺ Replace']].map(([v, l]) =>
+      h('button', { class: 'seg-btn' + (k.take === v ? ' on' : ''), onclick: () => { saveKs({ take: v }); s.close(); renderStrip(); } }, l)));
+    const tidy = h('input', { type: 'checkbox', checked: !!k.recTidy });
+    tidy.onchange = () => { saveKs({ recTidy: tidy.checked }); renderStrip(); };
+    const count = h('select', { class: 'field compact' }, [[0, 'None'], [1, '1 bar'], [2, '2 bars']].map(([v, l]) => h('option', { value: v }, l)));
+    count.value = String(k.countIn);
+    count.onchange = () => saveKs({ countIn: +count.value });
+    const s = sheet({ title: 'Recording', body: [
+      h('p', { class: 'small' }, '● Record starts at the playhead after a count-in, on the track you have picked, and makes a clip if there isn\'t one. With the loop on it keeps going round, so you can build a part up pass by pass. Stop (or ■) ends the take; Undo takes the whole take away.'),
+      h('div', { class: 'row' }, h('label', {}, 'Each take', h('small', { class: 'dim block' }, 'Add keeps what is there. Replace wipes the old notes as the playhead passes, from the first note you play.')), seg),
+      h('div', { class: 'row' }, h('label', {}, 'Tidy the timing', h('small', { class: 'dim block' }, 'Snap what you play to the note-length grid when you stop')), tidy),
+      h('div', { class: 'row' }, h('label', {}, 'Count-in'), count),
+      h('p', { class: 'small dim' }, '⏺ Capture: no need to press Record. Just play; if you like it, tap Capture and the last thing you played (until a 4-second pause) goes onto the track, where you played it in the song, or from the playhead if the song was stopped.'),
+    ] });
+  }
 
   function renderBar() {
     const t = track(), k = ks();
@@ -349,14 +561,23 @@ export function createKeysView() {
       h('option', { value: '__new' }, '＋ New instrument track…'));
     if (t) sel.value = t.id; else sel.value = '__new';
     sel.onchange = () => { if (sel.value === '__new') { newInstrumentTrack(); sel.value = t ? t.id : '__new'; } else { st.trackId = sel.value; app.selectTrack(sel.value); app.selection.clips.clear(); renderAll(); } };
-    const recBtn = h('button', { class: 'tool-btn rec-btn' + (st.rec ? ' on' : ''), title: 'Record notes (R)', onclick: () => toggleRecord() }, h('span', { class: 'ti' }, '●'), h('span', {}, st.rec ? 'Stop' : 'Rec'));
-    const scaleBtn = h('button', { class: 'tool-btn toggle' + (k.scaleLock ? ' on' : ''), title: 'Scale lock: only notes in the key', onclick: () => scaleMenu() },
-      h('span', { class: 'ti' }, k.scaleLock ? '🔒' : '🔓'), h('span', {}, `${P().key.root} ${(SCALES[P().key.scale] || SCALES.major).label.split(' (')[0]}`));
+    // Narrow screens (phones held upright): Sound as an icon, a short key name, and the rest under ⋯ More.
+    const narrow = (el.clientWidth || innerWidth) < 640;
+    const keyLabel = narrow ? P().key.root + ((SCALES[P().key.scale] || SCALES.major).label.startsWith('Minor') ? 'm' : '') : `${P().key.root} ${(SCALES[P().key.scale] || SCALES.major).label.split(' (')[0]}`;
+    const scaleBtn = h('button', { class: 'tool-btn toggle' + (k.scaleLock ? ' on' : ''), title: 'Key and scale lock: only notes in the key', onclick: () => scaleMenu() },
+      h('span', { class: 'ti' }, k.scaleLock ? '🔒' : '🔓'), h('span', {}, keyLabel));
+    const soundBtn = t ? h('button', { class: 'tool-btn primary' + (narrow ? ' icon-only' : ''), onclick: () => openInstrumentPanel(t.id), title: 'Sound and presets: ' + (t.instrument.preset || 'Sound'), 'aria-label': 'Sound: ' + (t.instrument.preset || 'Sound') }, h('span', { class: 'ti' }, KINDS[t.instrument.kind].icon), narrow ? null : h('span', {}, t.instrument.preset || 'Sound')) : h('button', { class: 'tool-btn primary', onclick: () => newInstrumentTrack() }, h('span', { class: 'ti' }, '＋'), h('span', {}, 'Instrument'));
+    const frozen = t && t.frozen && t.frozen.sampleId ? h('button', { class: 'tool-btn frozen-btn', title: 'This track is frozen (playing as audio). Tap to unfreeze it so you can play and edit.', onclick: () => { unfreezeTrack(t.id); renderAll(); } }, h('span', { class: 'ti' }, '🧊'), h('span', {}, 'Unfreeze')) : null;
+    if (narrow) {
+      put(bar, sel, soundBtn, frozen, isDrums() ? null : scaleBtn, h('div', { class: 'spacer' }),
+        h('button', { class: 'tool-btn icon-only', onclick: () => moreMenu(), 'aria-label': 'More: chords, arpeggiator, step input, MIDI, help', title: 'More' }, '⋯'));
+      renderSub(); renderStrip();
+      return;
+    }
     put(bar, 
       sel,
-      t ? h('button', { class: 'tool-btn primary', onclick: () => openInstrumentPanel(t.id), title: 'Sound and presets' }, h('span', { class: 'ti' }, KINDS[t.instrument.kind].icon), h('span', {}, t.instrument.preset || 'Sound')) : h('button', { class: 'tool-btn primary', onclick: () => newInstrumentTrack() }, h('span', { class: 'ti' }, '＋'), h('span', {}, 'Instrument')),
-      t && t.frozen && t.frozen.sampleId ? h('button', { class: 'tool-btn frozen-btn', title: 'This track is frozen (playing as audio). Tap to unfreeze it so you can play and edit.', onclick: () => { unfreezeTrack(t.id); renderAll(); } }, h('span', { class: 'ti' }, '🧊'), h('span', {}, 'Unfreeze')) : null,
-      recBtn,
+      soundBtn,
+      frozen,
       isDrums() ? null : scaleBtn,
       isDrums() ? null : h('button', { class: 'tool-btn toggle' + (k.chords ? ' on' : ''), onclick: () => { saveKs({ chords: !k.chords }); renderAll(); }, title: 'Chord helper' }, h('span', { class: 'ti' }, '🎼'), h('span', {}, 'Chords')),
       isDrums() ? null : h('button', { class: 'tool-btn toggle' + (k.arp.on ? ' on' : ''), onclick: () => arpMenu(), title: 'Arpeggiator' }, h('span', { class: 'ti' }, '🔀'), h('span', {}, 'Arp')),
@@ -364,7 +585,18 @@ export function createKeysView() {
       h('button', { class: 'tool-btn icon-only' + (st.midi ? ' on' : ''), onclick: () => enableMidi(), title: st.midiNames && st.midiNames.length ? 'MIDI: ' + st.midiNames.join(', ') : 'Connect a MIDI keyboard', 'aria-label': 'MIDI' }, 'MIDI'),
       h('div', { class: 'spacer' }),
       h('button', { class: 'tool-btn icon-only', onclick: () => svc.openHelp('keys'), 'aria-label': 'Help' }, '?'));
-    renderSub();
+    renderSub(); renderStrip();
+  }
+  function moreMenu() {
+    const k = ks();
+    menuSheet('Keys', [
+      isDrums() ? null : { icon: '🎼', label: k.chords ? 'Hide the chord pads' : 'Chord pads', hint: 'one tap plays a whole chord in your key', action: () => { saveKs({ chords: !k.chords }); renderAll(); } },
+      isDrums() ? null : { icon: '🔀', label: 'Arpeggiator' + (k.arp.on ? ' (on)' : ''), hint: 'hold a chord, it plays the notes in turn', action: () => arpMenu() },
+      isDrums() ? null : { icon: '👣', label: st.step != null ? 'Stop step input' : 'Step input', hint: 'enter notes one at a time, no timing needed', action: () => setStep(st.step == null) },
+      { icon: '🎚️', label: 'Recording options', hint: 'add or replace, tidy the timing, count-in', action: () => takeMenu() },
+      { icon: '🎹', label: st.midi ? 'MIDI: ' + ((st.midiNames || []).join(', ') || 'on, nothing plugged in') : 'Connect a MIDI keyboard', action: () => enableMidi() },
+      { icon: '❓', label: 'Help', action: () => svc.openHelp('keys') },
+    ].filter(Boolean));
   }
 
   function renderSub() {
@@ -404,7 +636,13 @@ export function createKeysView() {
   function renderBottom() {
     const k = ks();
     const split = splitMode();
-    bottom.className = 'keys-bottom size-' + (split === 'play' ? 'big' : k.pianoSize) + (split === 'play' ? ' mode-play' : ' mode-edit');
+    const px = track() ? kbPx() : 0;
+    bottom.className = 'keys-bottom sized' + (split === 'play' ? ' mode-play' : ' mode-edit') + (px ? '' : ' kb-hidden');
+    el.classList.toggle('play-mode', split === 'play');
+    bottom.style.setProperty('--kb-h', px + 'px');
+    // The notes area changed height: keep your notes in view.
+    if (px !== lastKbPx) { lastKbPx = px; if (!isDrums() && track()) requestAnimationFrame(() => roll.centreOnNotes(ks().octave + 12)); }
+    if (!px) { put(bottom); return; }
     const oct = h('div', { class: 'oct' },
       h('button', { class: 'chip', onclick: () => shiftOct(-12), 'aria-label': 'Octave down', title: 'Octave down (Z)' }, '◀'),
       h('span', { class: 'small' }, isDrums() ? 'Pads' : noteName(k.octave)),
@@ -469,8 +707,7 @@ export function createKeysView() {
       return;
     }
     if (isDrums()) { put(main, drumGrid.el); drumGrid.render(); }
-    else { if (main.firstChild !== roll.el) { put(main, roll.el); requestAnimationFrame(() => roll.centre(ks().octave + 12)); } roll.refresh(); }
-    main.classList.toggle('hidden', splitMode() === 'play' && innerHeight < 700);
+    else { if (main.firstChild !== roll.el) { put(main, roll.el); requestAnimationFrame(() => roll.centreOnNotes(ks().octave + 12)); } roll.refresh(); }
   }
 
   function renderAll() { renderBar(); renderMain(); renderBottom(); }
@@ -665,8 +902,8 @@ export function createKeysView() {
     if (sel && sel.type === 'instrument' && !st.rec) st.trackId = sel.id; // follow the track selected anywhere (Arrange, tutorial…)
     if (el.isConnected && !st.rec) { renderBar(); renderMain(); }
   });
-  window.addEventListener('resize', () => { if (el.isConnected) renderBottom(); });
-  let lastClipId = null;
+  window.addEventListener('resize', () => { if (el.isConnected) { renderBar(); renderBottom(); if (isDrums()) drumGrid.render(); } });
+  let lastClipId = null, frameN = 0, lastKbPx = -1;
 
   return {
     id: 'keys', el,
@@ -675,8 +912,18 @@ export function createKeysView() {
     frame() {
       if (!el.isConnected) return;
       const c = currentClip(), id = c ? c.id : null;
-      if (id !== lastClipId) { lastClipId = id; renderSub(); renderMain(); }
-      if (isDrums()) drumGrid.frame(); else roll.frame();
+      if (id !== lastClipId) { lastClipId = id; renderSub(); renderMain(); if (!isDrums()) requestAnimationFrame(() => roll.centreOnNotes(ks().octave + 12)); }
+      const tr = svc.transport;
+      // Replace takes: wipe the old notes the playhead has just passed (round the loop too).
+      if (st.rec && st.rec.live && st.rec.wipeFrom != null && tr.playing && !tr.countingIn) {
+        const b = beatNow(), last = st.rec.wipeAt ?? st.rec.wipeFrom, l = P().loop;
+        if (b >= last) wipe(last, b);
+        else if (l.on) { wipe(last, l.end); wipe(l.start, b); }
+        st.rec.wipeAt = b;
+      }
+      if (st.rec && !(frameN++ % 6)) { const l = strip.querySelector('.rec-lbl'); if (l && l.textContent !== recLabel()) l.textContent = recLabel(); } // count-in / note count (in place: no rebuild under a finger)
+      if (isDrums()) drumGrid.frame();
+      else { if (tr.playing && c) roll.follow(contentBeat(c, beatNow())); roll.frame(); }
     },
     onKey, toggleRecord,
     get recording() { return !!st.rec; },

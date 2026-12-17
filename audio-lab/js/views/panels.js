@@ -53,11 +53,14 @@ const HELP = {
   keys: {
     title: 'Keys help',
     tips: [
-      'Pick a track at the top left, then play the piano (or tap the drum pads). Press ● Rec to record: you get a count-in, then play along with the metronome. If looping is on, every pass adds more notes (overdub).',
+      'Pick a track at the top left, then play the piano (or tap the drum pads). Press ● Record (in the strip above the keys, or the ● at the top, or R) to record onto that track from the playhead: you get a count-in, then play along with the metronome. If looping is on it keeps going round. The button counts your notes; Stop ends the take and one Undo takes the whole take away.',
+      'Each take: ＋ Add keeps what is there and adds to it; ↺ Replace wipes the old notes as the playhead passes, from the first note you play. Tap the chip to switch, and to turn on "Tidy the timing" (snaps what you play to the grid when you stop) or change the count-in.',
+      '⏺ Capture: no need to press Record. Just play; if you like what you played, tap Capture and it goes onto the track: where you played it in the song if the song was playing, or from the playhead if it was stopped. It keeps the last phrase (until a 4-second pause); the number shows how many notes.',
+      'The keyboard can be hidden, small or big: tap 🎹 to switch, or drag the grip (≡) to any height. Edit and Play remember their own sizes, so you can keep the piano roll big for editing and the keys big for playing. On a phone the keys start hidden in Edit.',
       'Scale lock (🔒) greys out notes outside the key and moves wrong notes to the nearest good one. Pentatonic scales sound good whatever you play.',
       '🎼 Chords shows a row of chord buttons for your key. Tap one to play it, or pick a progression like "Heroic" and tap ＋ Insert to write four bars for you.',
       'In the piano roll: tap to add a note, drag to move, drag its right end to make it longer, double-tap to delete. Use two fingers to scroll and pinch to zoom. ⇥ Quantise tidies the timing.',
-      '👣 Step lets you enter notes one at a time without playing in time. 🔀 Arp turns held chords into arpeggios. Tap the instrument button to change sound, presets and the simple knobs.',
+      '👣 Step lets you enter notes one at a time without playing in time. 🔀 Arp turns held chords into arpeggios. Tap the instrument button to change sound, presets and the simple knobs. On a phone held upright, chords, arpeggiator, step input, MIDI and help are under ⋯.',
     ],
   },
   record: {

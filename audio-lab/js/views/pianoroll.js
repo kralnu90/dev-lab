@@ -292,6 +292,25 @@ export function createPianoRoll(opts) {
     clearSelection() { st.sel.clear(); st.dirty = true; },
     setSelection(ids) { st.sel = new Set(ids); st.dirty = true; },
     scrollToBeat(b) { scroller.scrollLeft = Math.max(0, b * st.ppb - 40); },
+    /** Show the clip's notes: centre on the middle of their range (or `fallback` when it has none). */
+    centreOnNotes(fallback = 60) {
+      const ns = notes();
+      if (!ns.length) { centre(fallback); return; }
+      let lo = 127, hi = 0;
+      for (const n of ns) { if (n.pitch < lo) lo = n.pitch; if (n.pitch > hi) hi = n.pitch; }
+      centre(Math.round((lo + hi) / 2));
+    },
+    /** Keep a pitch on screen (when a note is played that's above or below the view). */
+    ensurePitch(p) {
+      const y = (TOP - p) * st.rowH - scroller.scrollTop;
+      if (y < 0 || y > scroller.clientHeight - st.rowH) centre(p);
+    },
+    /** Page along with the playhead (content beat) when it reaches the right edge or is off to the left. */
+    follow(b) {
+      if (b == null || !scroller.clientWidth) return;
+      const x = b * st.ppb - scroller.scrollLeft, w = scroller.clientWidth;
+      if (x < 0 || x > w * 0.92) scroller.scrollLeft = Math.max(0, b * st.ppb - w * 0.08);
+    },
     markDirty() { st.dirty = true; },
   };
 }

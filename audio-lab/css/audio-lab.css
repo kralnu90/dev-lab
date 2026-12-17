@@ -39,7 +39,7 @@ kbd{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padd
 .pos{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;min-width:70px;padding:0 4px;line-height:1.1}
 .pos span{font-weight:700;font-size:1rem}
 .pos small{color:var(--dim);font-size:.72rem}
-@media (min-width:760px){
+@media (min-width:1000px){
   .transport{order:0;flex:0 1 auto}
   .hdr-left{flex:1 1 0}
   .hdr-right{flex:1 1 0;justify-content:flex-end}
@@ -424,7 +424,7 @@ body.dragging::after{content:'Drop audio files to import';position:fixed;inset:1
 
 /* toasts never block playing: only toasts with a button take taps; in Keys they sit at the top */
 .toast.has-action{pointer-events:auto}
-body.view-keys .toasts{top:calc(var(--hdr-h) + 6px);bottom:auto}
+body.view-keys .toasts{top:calc(var(--hdr-real, var(--hdr-h)) + 6px);bottom:auto}
 
 /* segmented buttons never wrap into stacks */
 .seg{flex-wrap:nowrap;flex:0 0 auto}
@@ -596,3 +596,42 @@ body.view-keys .coach{top:calc(var(--hdr-h, 56px) + 100px);bottom:auto}
 .intensity{min-width:60px;width:100%}
 .int-lbl{min-width:0}
 .layer-preview .seg{flex-wrap:wrap;max-width:100%}.layer-preview .seg-btn{white-space:normal}
+
+/* ---------- Keys on phones and tablets (v0.34): record strip, keyboard sizes, drum grid that fits ---------- */
+.kb-strip{display:flex;align-items:center;gap:6px;padding:4px 8px;border-top:1px solid var(--line);background:var(--panel);flex:0 0 auto;overflow-x:auto;scrollbar-width:none}
+.kb-strip::-webkit-scrollbar{display:none}
+.kb-strip .spacer{flex:1}
+.kb-grip{flex:0 0 auto;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ns-resize}
+.kb-grip .grip-bar{display:block;width:18px;height:12px;border-top:2px solid var(--dim);border-bottom:2px solid var(--dim);position:relative}
+.kb-grip .grip-bar::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:2px solid var(--dim)}
+.big-rec{flex:0 0 auto;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--bad);background:transparent;color:var(--text);font-weight:800;white-space:nowrap}
+.big-rec .dot{color:var(--bad);font-size:1.1rem;line-height:1}
+.big-rec.on{background:var(--bad);color:#fff}
+.big-rec.on .dot{color:#fff}
+.take-chip,.cap-chip,.size-chip{min-height:40px;white-space:nowrap;flex:0 0 auto}
+.take-chip.warn{border-color:var(--warn);color:var(--warn)}
+.take-chip .caret{margin-left:4px}
+.cap-chip.has{border-color:var(--accent2);color:var(--accent2)}
+.cap-chip .badge{display:inline-block;margin-left:6px;min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent2);color:#0d1a14;font-size:.72rem;font-weight:800;line-height:18px;text-align:center}
+.cap-chip:disabled{opacity:.4}
+.keys-view .keys-bottom.sized.kb-hidden{display:none}
+.keys-view .keys-bottom.sized .piano{height:var(--kb-h)}
+.keys-view .keys-bottom.sized .pk-lbl{display:block}
+.keys-view .keys-bottom.sized .dpads{display:grid;height:var(--kb-h);grid-auto-rows:1fr;align-content:stretch}
+.keys-view .keys-bottom.sized .dpad{min-height:0}
+.keys-main{min-height:90px}
+@media (max-width:639px){
+  .keys-bar .track-sel{max-width:44vw}
+  .dg-help{display:none}
+  .kb-strip{padding:4px 6px;gap:5px}
+  .big-rec{padding:0 12px;gap:6px}
+  .kb-strip .chip{padding-left:10px;padding-right:10px}
+  .take-chip .caret{margin-left:2px}
+}
+@media (max-height:420px){ .keys-view .keys-bottom.sized .pk-lbl{display:none} }
+.dg-grid.narrow{gap:2px}
+.dg-grid.narrow .dg-pad{font-size:.68rem;padding:0 5px}
+.dg-grid .dg-pad,.dg-grid .dg-cell{min-height:0}
+/* Play mode: no velocity lane (that's for editing), so the notes you record get the room */
+.keys-view.play-mode .roll{grid-template-rows:1fr 0}
+.keys-view.play-mode .roll-vel,.keys-view.play-mode .roll-vel-lbl{display:none}

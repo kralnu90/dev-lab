@@ -66,7 +66,7 @@ export function toast(msg, { type = 'info', ms = 3200, action } = {}) {
   const t = h('div', { class: 'toast ' + type + (action ? ' has-action' : '') }, h('span', {}, msg));
   if (action) t.append(h('button', { class: 'btn small', onclick: () => { action.fn(); t.remove(); } }, action.label));
   toastWrap.append(t);
-  const max = innerHeight < 500 ? 2 : 3;
+  const max = innerHeight < 500 || innerWidth < 640 ? 2 : 3; // phones: two at most, so they don't cover the tools
   while (toastWrap.children.length > max) toastWrap.firstChild.remove();
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, ms);
   return t;

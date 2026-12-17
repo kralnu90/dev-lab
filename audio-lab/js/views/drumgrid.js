@@ -11,6 +11,9 @@ const PROB_STEPS = [1, 0.75, 0.5, 0.25];
 /**
  * opts: { getTrack(), getClip(), edit(label, fn(track, clip)), audition(padIndex, vel), getStep() → current step index or null }
  */
+const SHORT = { kick: 'Kick', snare: 'Snare', clap: 'Clap', hatC: 'Hat', hatO: 'Open', tomL: 'Tom L', tomH: 'Tom H', rim: 'Rim', cymbal: 'Cym' };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
 export function createDrumGrid(opts) {
   let mode = 'toggle';
   const grid = h('div', { class: 'dg-grid' });
@@ -105,11 +108,18 @@ export function createDrumGrid(opts) {
     }, n)));
     stepsSel.value = String(pat.steps);
     swing.value = t.instrument.swing || 0; swingLbl.textContent = Math.round((t.instrument.swing || 0) * 100) + '%';
-    grid.style.gridTemplateColumns = `92px repeat(${pat.steps}, minmax(26px, 1fr))`;
+    // Phones: short pad names and narrower steps, so a 16-step bar fits without scrolling sideways.
+    // Tablets: rows grow to fill the space (up to a comfortable size).
+    const w = el.clientWidth || innerWidth, narrow = w < 640;
+    grid.style.gridTemplateColumns = narrow ? `52px repeat(${pat.steps}, minmax(${pat.steps > 16 ? 18 : 14}px, 1fr))` : `92px repeat(${pat.steps}, minmax(26px, 1fr))`;
+    grid.classList.toggle('narrow', narrow);
+    const scrollEl = grid.parentElement;
+    const room = scrollEl ? scrollEl.clientHeight - 12 : 0;
+    grid.style.gridAutoRows = room > 0 ? `${Math.round(clamp((room - 3 * (DRUM_PADS.length - 1)) / DRUM_PADS.length, narrow ? 30 : 34, 64))}px` : '';
     cells = [];
     const kids = [];
     DRUM_PADS.forEach((pad, pi) => {
-      const lbl = h('button', { class: 'dg-pad', onclick: () => opts.audition(pi, 0.9) }, pad.name);
+      const lbl = h('button', { class: 'dg-pad', title: pad.name, 'aria-label': pad.name, onclick: () => opts.audition(pi, 0.9) }, narrow ? (SHORT[pad.id] || pad.name) : pad.name);
       lbl.addEventListener('contextmenu', e => { e.preventDefault(); padSettings(pad); });
       let lp; lbl.addEventListener('pointerdown', () => { lp = setTimeout(() => { lbl._lp = true; padSettings(pad); }, 500); });
       lbl.addEventListener('pointerup', () => clearTimeout(lp)); lbl.addEventListener('pointerleave', () => clearTimeout(lp));

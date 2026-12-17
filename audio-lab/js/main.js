@@ -85,6 +85,9 @@ const els = {
   bpm: $('#tBpm'), pos: $('#tPos'), time: $('#tTime'), undo: $('#undoBtn'), redo: $('#redoBtn'), save: $('#saveState'),
 };
 $('#projBtn').onclick = () => openProjectsPanel();
+// The header is one row or two (transport underneath on narrow screens): messages in Keys sit just below it.
+{ const hdr = document.querySelector('.al-header'); const setH = () => document.documentElement.style.setProperty('--hdr-real', hdr.offsetHeight + 'px');
+  if (hdr) { setH(); if (typeof ResizeObserver === 'function') new ResizeObserver(setH).observe(hdr); else addEventListener('resize', setH); } }
 $('#exportBtn').onclick = () => openExport();
 const tutorial = createTutorial();
 svc.startTutorial = () => tutorial.start();
