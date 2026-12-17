@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.29.1',
+    date: '2026-12-17',
+    items: ['No Pixel Art changes (the lab\'s main menu now says when it has been updated).'],
+  },
+  {
     version: '0.29.0',
     date: '2026-12-17',
     items: ['Android app: Update now downloads and installs the new version for you (through the Dev Lab\'s main menu), instead of opening the releases page.'],

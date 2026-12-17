@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.29.1
+
+After an update, the main menu now says **✅ Updated to v…** once, with a button to What's New. (This is also the first update the Android app installs by itself.)
+
 ## v0.29.0
 
 **📲 The Android app updates itself**, like the Linux app: when it says there's a new version, press **Update**. It downloads the new version inside the app (with a progress bar), checks it's the genuine file, then Android asks "install an update to this app?": tap Install and your work stays. The first time, Android asks you to allow the Dev Lab to install its updates (one switch; the app takes you there). No more APK files piling up in Downloads: the download is tidied away after the update. Pixel Art's Update button does the same.

@@ -1,5 +1,8 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 37 – 17 Dec 2026 (v0.29.1) – first self-update test
+- Small release to try the Android in-app updater (and the Linux one) for real: launcher remembers `kdl:lastVersion` in localStorage and shows "✅ Updated to vX" (What's New button, gone after 12 s) when it changes. First visit ever shows nothing. (A Reset clears `kdl:` keys, so after a reset nothing shows either.)
+
 ## Session 36 – 17 Dec 2026 (v0.29.0) – the Android app updates itself
 Kris: "any way of getting the apk to update within itself like the linux .deb" (and stop old APKs clogging the phone).
 - `android-app/.../UpdaterPlugin.java` (registered in `MainActivity.onCreate`, `Capacitor.Plugins.KdlUpdater`): `canInstall` (`canRequestPackageInstalls`), `openInstallSettings` (ACTION_MANAGE_UNKNOWN_APP_SOURCES, resolves on return), `downloadAndInstall({ url, sha256, size })` (only `https://github.com/…apk`; follows the redirect by hand; `cache/updates/`; SHA-256 from the release asset's `digest`; `progress` events; then ACTION_VIEW through the existing FileProvider → Android's installer). `cache/updates/` is wiped on every start. Manifest: `REQUEST_INSTALL_PACKAGES`. Android only accepts it when signed with the same key (the keystore secret: never make a new one).
