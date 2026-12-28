@@ -202,7 +202,7 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     const [r] = await Promise.all([listen('audition', 2600), (async () => { await page.waitForTimeout(150); await p.tap(); })()]);
     // The kick block has a kick on every beat: each onset should be on a beat of the song.
     const beat = 60 / 140, on = []; let last = -1;
-    for (let i = 64; i < r.x.length; i++) if (Math.abs(r.x[i]) > 0.06 && (last < 0 || i - last > r.sr * 0.25)) { on.push(i); last = i; }
+    for (let i = 64; i < r.x.length; i++) if (Math.abs(r.x[i]) > 0.06) { if (last < 0 || i - last > r.sr * 0.03) on.push(i); last = i; } // a kick = loud after 30 ms of quiet (the first may be joined part-way through)
     const off = on.slice(1).map(i => { const b = (r.song0 + i / r.sr) / beat; return (b - Math.round(b)) * beat * 1000; });
     assert(off.length >= 3 && off.every(ms => Math.abs(ms) < 6), 'ms from the beat: ' + off.map(x => x.toFixed(1)).join(', '));
     await p.tap(); assert(await AL(() => !AudioLab.views.blocks._state.aud), 'tap again stops it');
