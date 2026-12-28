@@ -17,7 +17,7 @@ const PRESETS = {
 };
 
 export function openAmbience() {
-  const all = samples.all().filter(s => s.origin !== 'freeze' && s.origin !== 'take');
+  const all = samples.all().filter(s => s.origin !== 'freeze' && s.origin !== 'take' && s.origin !== 'block');
   const beds = all.filter(s => ['ambience', 'loop', 'long'].includes(sampleKind(s)));
   const shots = all.filter(s => s.duration <= 8);
   const o = { name: 'Ambience', lengthSec: 30, fit: true, base: null, baseGainDb: -6, layers: [], seed: 7 };

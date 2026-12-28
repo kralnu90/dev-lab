@@ -28,6 +28,8 @@ import { openTuner } from './views/tuner.js';
 import { openScope } from './views/scope.js';
 import { checkHandoff, HANDOFF_IN } from './storage/handoff.js';
 import { cleanupFreezes } from './engine/freeze.js';
+import { startBlockSync, cleanupBlocks } from './engine/blocks.js';
+import { createBlocksView } from './views/blocks.js';
 
 const store = KDL.store('audio-lab');
 const DEFAULTS = {
@@ -41,8 +43,10 @@ const transport = new Transport(() => app.project, () => svc.settings);
 svc.transport = transport;
 
 /* ---------- views ---------- */
+startBlockSync(); // before the views, so they always draw blocks that are already matched to the song
 const views = {
   library: createLibraryView(),
+  blocks: createBlocksView(),
   arrange: createArrangeView(),
   keys: createKeysView(),
   mixer: createMixerView(),
@@ -61,6 +65,7 @@ function showView(id) {
   current.show();
   document.querySelectorAll('#nav [data-view]').forEach(b => { b.classList.toggle('on', b.dataset.view === id); b.setAttribute('aria-current', b.dataset.view === id ? 'page' : 'false'); });
   document.body.classList.toggle('view-keys', id === 'keys');
+  document.body.classList.toggle('view-blocks', id === 'blocks');
   svc.settings.view = id; svc.saveSettings();
   updateRotateHint();
 }
@@ -70,6 +75,7 @@ svc.openHelp = openHelp;
 svc.openExport = opts => openExport(opts);
 svc.openTemplates = () => openTemplates();
 svc.importFiles = files => importFlow(files);
+svc.openSong = p => openProject(p);
 svc.addSampleToArrangement = (sampleId, trackId) => {
   const r = views.arrange.addSample(sampleId, trackId);
   if (!r) return;
@@ -123,6 +129,7 @@ els.redo.onclick = () => doRedo();
 async function togglePlay() {
   if (transport.playing) { transport.stop(); return; }
   views.arrange.onPlay && views.arrange.onPlay();
+  views.blocks.onPlay();
   await transport.play();
   if (!transport.playing && engine.state !== 'running') showGate();
 }
@@ -183,6 +190,7 @@ app.on('project', d => {
   dirty = true; els.save.textContent = '•'; els.save.title = 'Unsaved changes';
   autosave();
   if (kind === 'arrange' || kind === 'undo' || kind === 'loop') invalidate();
+  else if (kind === 'blocks') transport.refresh(); // only blocks changed: the rest plays on without a gap
   updateHeader();
 });
 app.on('history', updateHeader);
@@ -267,6 +275,7 @@ window.addEventListener('keydown', e => {
   const typing = t.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' ||
     (tag === 'INPUT' && !/^(range|checkbox|radio|button|color)$/i.test(t.type));
   if (e.key === 'Escape' && anySheetOpen()) { topSheet().close(); return; }
+  if (e.key === 'Escape' && current === views.blocks && views.blocks.escape()) return;
   if (typing) return;
   if (e.key === ' ' && tag === 'INPUT') return; // space toggles a focused checkbox
   if (e.key === ' ' && (tag === 'BUTTON' || tag === 'A')) t.blur(); // stop Space also "clicking" the focused button
@@ -276,14 +285,15 @@ window.addEventListener('keydown', e => {
   if (mod && k === 'y') { e.preventDefault(); doRedo(); return; }
   if (anySheetOpen()) return;
   if (current === views.keys && views.keys.onKey(e, true)) { e.preventDefault(); return; }
-  if (mod && k === 'd') { e.preventDefault(); if (current === views.arrange) views.arrange.duplicateSelection(); return; }
+  if (mod && k === 'd') { e.preventDefault(); if (current === views.arrange) views.arrange.duplicateSelection(); else if (current === views.blocks) views.blocks.repeatSel(); return; }
   if (mod || e.altKey) return;
   switch (k) {
     case ' ': e.preventDefault(); togglePlay(); break;
     case 'home': e.preventDefault(); els.start.click(); break;
     case 'l': toggleLoop(); break;
     case 'm': toggleMetronome(); break;
-    case 'delete': case 'backspace': if (current === views.arrange && views.arrange.deleteSelection()) e.preventDefault(); break;
+    case 'delete': case 'backspace': if ((current === views.arrange || current === views.blocks) && current.deleteSelection()) e.preventDefault(); break;
+    case 'a': if (current === views.blocks) views.blocks.addAtPlayhead(); break;
     case 's': if (current === views.arrange) views.arrange.splitAtPlayhead(); break;
     case '+': case '=': if (current === views.arrange) views.arrange.zoomBy(1.4); break;
     case '-': case '_': if (current === views.arrange) views.arrange.zoomBy(1 / 1.4); break;
@@ -307,8 +317,8 @@ function openTemplates() {
         const p = buildTemplate(t.id);
         try { await projects.save(p); } catch (e) { toast(e.message, { type: 'error' }); }
         await openProject(p);
-        showView(t.id === 'empty' ? 'library' : t.id === 'adaptive' ? 'game' : 'keys');
-        if (t.id !== 'empty') toast(`"${t.name}" ready. Press ▶ to hear it, then play along in Keys.`, { ms: 4000 });
+        showView(t.id === 'empty' ? 'library' : t.id === 'adaptive' ? 'game' : t.id === 'blocks' ? 'blocks' : 'keys');
+        if (t.id !== 'empty' && t.id !== 'blocks') toast(`"${t.name}" ready. Press ▶ to hear it, then play along in Keys.`, { ms: 4000 });
       } }, h('span', { class: 'ico' }, t.icon), h('strong', {}, t.name), h('small', {}, t.desc)))),
     ],
   });
@@ -402,6 +412,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pickUpHandoff(); });
   tutorial.render();
   try { const n = await cleanupFreezes(await projects.all()); if (n) console.info(`Removed ${n} unused freeze renders`); } catch (e) { console.warn(e); }
+  try { const n = await cleanupBlocks((await projects.all()).concat(app.project)); if (n) console.info(`Removed ${n} unused blocks`); } catch (e) { console.warn(e); }
 }
 
 /** Sounds sent from Sound Lab ("Send to Audio Lab") arrive through localStorage. */

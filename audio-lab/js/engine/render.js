@@ -23,9 +23,12 @@ import { normalizeLoudness } from '../util/dsp.js';
  *   mono               downmix to one channel
  *   trackIds           optional subset of tracks to include (others muted; mute/solo ignored) - stems, layers, bounce
  *   limiter            false → master limiter off (stems, so they add up exactly to the mix)
+ *   feedSec            start notes in batches this long as the render goes, instead of all at the beginning. The sound
+ *                      is the same but busy parts render several times faster (used for blocks; needs offline suspend)
  * @returns {Promise<{channels: Float32Array[], sampleRate: number, length: number, peak: number}>}
  */
 export async function renderProject(project, o) {
+  if (engine.beforeRender) await engine.beforeRender(project);
   const sr = o.sampleRate || 44100;
   const fromSec = T.beatToSec(project, o.fromBeat);
   const toSec = T.beatToSec(project, o.toBeat);
@@ -71,6 +74,7 @@ export async function renderProject(project, o) {
     }
   }
   // instrument tracks: fresh instrument instances in the offline context
+  const feed = o.feedSec > 0 && typeof ctx.suspend === 'function' ? [] : null;
   for (const track of p.tracks) {
     if (track.type !== 'instrument' || !track.instrument || T.isFrozen(track)) continue;
     jobs.push((async () => {
@@ -78,11 +82,22 @@ export async function renderProject(project, o) {
       await inst.prepare();
       const endB = o.loop ? o.toBeat : o.toBeat + tail / s;
       for (const ev of collectNoteEvents(track, o.fromBeat, endB, o.loop ? o.toBeat : Infinity)) {
-        inst.playNote((ev.beat - o.fromBeat) * s, ev.pitch, ev.vel, ev.dur * s);
+        const at = (ev.beat - o.fromBeat) * s;
+        if (feed && at >= o.feedSec) feed.push({ at, play: () => inst.playNote(at, ev.pitch, ev.vel, ev.dur * s) });
+        else inst.playNote(at, ev.pitch, ev.vel, ev.dur * s);
       }
     })());
   }
   await Promise.all(jobs);
+  if (feed && feed.length) {
+    feed.sort((a, b) => a.at - b.at);
+    for (let t = o.feedSec; t < total / sr; t += o.feedSec) {
+      ctx.suspend(t - 0.02).then(() => { // a moment early, so nothing starts late
+        while (feed.length && feed[0].at < t + o.feedSec) feed.shift().play();
+        ctx.resume();
+      });
+    }
+  }
 
   const rendered = await ctx.startRendering();
   const nCh = o.mono ? 1 : 2;

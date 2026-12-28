@@ -1,0 +1,29 @@
+{
+ "pack": "Kralnu Audio Lab: Dance blocks",
+ "approach": "The basses, chords, leads and effects are recipes (pack.js) played by Audio Lab's own synths and effects in the browser. The drum hits and vocals are CC0 recordings, trimmed, mixed to mono and levelled by scripts/dance-pack-samples.py.",
+ "licence": "CC0 1.0 Universal (public domain dedication)",
+ "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+ "creditRequired": false,
+ "source": "https://github.com/stargatedaw/stargate-sample-pack (commit dbfd6ec, 24 Dec 2022; the whole pack is CC0 1.0)",
+ "notUsed": "The pack's freesound folder (gathered from Freesound by others, so where each file started can't be checked).",
+ "files": [
+  { "file": "kick.wav", "by": "Stargate DAW team, Fugue State Audio", "from": "stargate/kicks/kick-2-A.wav (low end), fugue-state-audio/drums/kicks/x0xproc1-kick.wav (attack)" },
+  { "file": "clap.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/claps/x0xproc1-clap.wav" },
+  { "file": "snare.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/snares/sdbkit-snare.wav, x0xproc1-snare.wav" },
+  { "file": "hat.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/hihats/x0xproc2-hatclsd.wav" },
+  { "file": "openhat.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/hihats/x0xproc2-hatopen.wav" },
+  { "file": "shaker.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/percussion/x0xproc2-maracas.wav" },
+  { "file": "crash.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/cymbals/x0xproc2-cymbal.wav" },
+  { "file": "cowbell.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/percussion/x0xproc2-cowbell.wav" },
+  { "file": "clave.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/percussion/x0xproc2-claves.wav" },
+  { "file": "rim.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/percussion/x0xproc2-rimshot.wav" },
+  { "file": "tom-low.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/toms/x0xproc1-lotom.wav" },
+  { "file": "tom-mid.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/toms/x0xproc1-midtom.wav" },
+  { "file": "tom-high.wav", "by": "Fugue State Audio", "from": "fugue-state-audio/drums/toms/x0xproc1-hitom.wav" },
+  { "file": "v-check.wav", "by": "microlag", "from": "microlag/One-Shots/Vocals/Vocal_Check_This_Out.wav" },
+  { "file": "v-123.wav", "by": "microlag", "from": "microlag/One-Shots/Vocals/One_Two_Three_Let's_Go.wav" },
+  { "file": "v-insane.wav", "by": "microlag", "from": "microlag/One-Shots/Vocals/That's_Insane.wav" },
+  { "file": "v-life.wav", "by": "microlag", "from": "microlag/One-Shots/Vocals/Life_Goes_On.wav" },
+  { "file": "v-wordup.wav", "by": "microlag", "from": "microlag/One-Shots/Vocals/Word_Up.wav" }
+ ]
+}

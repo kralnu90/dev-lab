@@ -38,6 +38,7 @@ export class FMSynth extends InstrumentBase {
     car.type = W[p.carrier.wave] || 'sine'; mod.type = W[p.mod.wave] || 'sine';
     const cf = f * (p.carrier.ratio || 1);
     const mf = p.mod.fixed > 0 ? p.mod.fixed : f * (p.mod.ratio || 1);
+    car.frequency.value = cf; mod.frequency.value = mf; // at once too, or the first 3 ms play at the browser's default 440 Hz
     car.frequency.setValueAtTime(cf, when); car.detune.setValueAtTime(p.carrier.detune || 0, when);
     mod.frequency.setValueAtTime(mf, when);
     mod.connect(modGain); modGain.connect(car.frequency);

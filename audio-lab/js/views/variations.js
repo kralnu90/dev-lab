@@ -11,7 +11,7 @@ import { makeZip } from '../util/zip.js';
 import { slug, fmtTime } from '../util/format.js';
 
 export function openVariations(sampleId) {
-  const usable = samples.all().filter(s => s.origin !== 'freeze' && s.origin !== 'take' && s.duration <= 20).sort((a, b) => (sampleKind(a) === 'one-shot' ? 0 : 1) - (sampleKind(b) === 'one-shot' ? 0 : 1) || a.name.localeCompare(b.name));
+  const usable = samples.all().filter(s => s.origin !== 'freeze' && s.origin !== 'take' && s.origin !== 'block' && s.duration <= 20).sort((a, b) => (sampleKind(a) === 'one-shot' ? 0 : 1) - (sampleKind(b) === 'one-shot' ? 0 : 1) || a.name.localeCompare(b.name));
   if (!usable.length) { toast('Your Library has no short sounds yet. Import or record a sound effect first.'); return; }
   const o = Object.assign({ count: 6, pitch: 2, volume: 3, filter: 0.4, seed: 1 }, svc.settings.variationPrefs || {});
   let src = sampleId && samples.get(sampleId) ? sampleId : (usable.find(s => /footstep|hit|coin|click|impact|snare/i.test(s.name)) || usable[0]).id;

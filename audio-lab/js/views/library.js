@@ -16,7 +16,7 @@ export const ACCEPT = 'audio/*,.wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,.webm,.
 
 const FILTERS = [
   ['all', 'All'], ['fav', '★ Favourites'], ['one-shot', 'One-shots'], ['loop', 'Loops'], ['ambience', 'Ambience'],
-  ['project', 'Used in this song'], ['credit', 'Needs credit (CC-BY)'], ['check', 'Check licence'], ['takes', 'Recording takes'],
+  ['project', 'Used in this song'], ['credit', 'Needs credit (CC-BY)'], ['check', 'Check licence'], ['takes', 'Recording takes'], ['blocks', 'Blocks in your songs'],
 ];
 const SORTS = [['new', 'Newest'], ['name', 'Name A–Z'], ['dur', 'Length'], ['bpm', 'BPM']];
 
@@ -59,6 +59,7 @@ export function createLibraryView() {
       if (st.tag && !(s.tags || []).includes(st.tag)) return false;
       if (s.origin === 'freeze') return false; // temporary track-freeze renders are not library sounds
       if ((s.origin === 'take') !== (st.filter === 'takes')) return false; // takes live under their own filter
+      if ((s.origin === 'block') !== (st.filter === 'blocks') && st.filter !== 'project') return false; // so do blocks (and "Used in this song" shows them)
       switch (st.filter) {
         case 'fav': return !!s.favourite;
         case 'one-shot': case 'loop': case 'ambience': return sampleKind(s) === st.filter;

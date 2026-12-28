@@ -9,6 +9,7 @@ export const svc = {
   openProjects: null,  // () => void
   openHelp: null,      // (viewId) => void
   importFiles: null,   // (File[]) => Promise
+  openSong: null,      // (project) => Promise: save the open song and switch to this one
   addSampleToArrangement: null, // (sampleId, trackId?) => void
   startTutorial: null, // () => void
   loadMeter: null,     // { read(project) } CPU/voices estimate (after the audio engine starts)

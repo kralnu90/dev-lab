@@ -57,7 +57,8 @@ export async function soundLabRef(id) {
 /** Audio Lab's library (samples, recordings and bounced songs): [{ id, name, duration, tags }]. */
 export async function listAudioLab() {
   const all = await readAll('kdl-audio-lab', 'samples');
-  return all.filter(s => s && s.blob).sort((a, b) => (b.modified || 0) - (a.modified || 0)).map(s => ({ id: s.id, name: s.name, duration: s.duration || 0, tags: s.tags || [] }));
+  // origin 'block': the building blocks of a Blocks tune, not finished sounds
+  return all.filter(s => s && s.blob && s.origin !== 'block').sort((a, b) => (b.modified || 0) - (a.modified || 0)).map(s => ({ id: s.id, name: s.name, duration: s.duration || 0, tags: s.tags || [] }));
 }
 export async function audioLabRef(id) {
   const rec = await readAll('kdl-audio-lab', 'samples', id);

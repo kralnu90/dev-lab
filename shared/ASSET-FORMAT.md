@@ -75,7 +75,7 @@ All times in projects are in **beats** (one count of the time signature); offset
   "tags": ["drums"], "favourite": false,
   "licence": { "source": "Freesound", "author": "someone", "licence": "CC0 | CC-BY | Own work | Own recording | Other | Kralnu original (generated)", "url": "", "notes": "" },
   "peaks": { "spp": 256, "sampleRate": 44100, "data": "Int8Array of min,max pairs" },
-  "origin": "import | starter | recording | take | edit | slice | bounce | sound-lab",
+  "origin": "import | starter | recording | take | edit | slice | bounce | sound-lab | block",
   "created": 1700000000000, "modified": 1700000000000
 }
 ```
@@ -129,6 +129,13 @@ In IndexedDB the record also holds `blob` (the original file, e.g. the MP3 as im
   The project has `"buses": [{ "id": "bus-reverb", "name": "Reverb", "volumeDb": 0, "pan": 0, "mute": false, "fx": [], "automation": [] }]`
   (return buses for sends, or group buses). Automation values are in natural units: dB for volume, −1..1 for pan, the effect's own units otherwise.
 - **Audio clips** from the recorder can have `"takes": ["sampleId", …]`; `sampleId` is the take in use.
+- **Blocks:** a lane in the Blocks tab is an audio track with `"blocks": true`. A block on it is an ordinary looping (or
+  one-shot) audio clip with `"block": "dance/kick"` (pack/block, see `audio-lab/blocks/<pack>/pack.js`). For those clips Audio Lab
+  works out `sampleId`, `phase` and `offset` itself from where the clip is and the song's tempo and key, and makes the sound
+  again if it is missing, so a file only needs `block`, `start` and `length` to be right. `"own": true` marks someone's own
+  sound placed as a block. The sounds are saved as samples with `"origin": "block"` and ids like
+  `block-dance1-supersaw-140-Amin` (pack + version, block, BPM, key; no key for drums, effects and vocals). Tools that list the
+  Library leave them out; anything that plays a song treats them like any other sample.
 
 **`.kdlaudio` file** = one JSON file for moving a song between devices:
 `{ "kdlaudio": 1, "kdl": 1, "type": "project", "tool": "audio-lab", "exported": "ISO date", "project": {…}, "samples": [ sample + "data" ] }`.

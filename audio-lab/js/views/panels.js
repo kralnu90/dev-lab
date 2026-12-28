@@ -15,7 +15,7 @@ export const SHORTCUTS = [
   ['Shift + click', 'Select several clips'], ['Ctrl + mouse wheel', 'Zoom the timeline'],
   ['R', 'Record notes (in Keys; with count-in)'], ['Q', 'Quantise (in Keys)'],
   ['A W S E D F T G Y H U J K', 'Piano keys (in Keys) – drum pads on drum tracks'], ['Z / X', 'Octave down / up (in Keys)'],
-  ['Arrows', 'Nudge selected notes (Shift + ↑↓ = octave)'], ['Ctrl/Cmd + C / V / A', 'Copy / paste / select all notes (in Keys)'],
+  ['A', 'Add the picked block at the playhead (in Blocks)'], ['Arrows', 'Nudge selected notes (Shift + ↑↓ = octave)'], ['Ctrl/Cmd + C / V / A', 'Copy / paste / select all notes (in Keys)'],
 ];
 
 const HELP = {
@@ -27,6 +27,18 @@ const HELP = {
       'Fill in where each sound came from when you import. The Credits button then writes your game credits for you.',
       'Green badge = free to use (CC0 or your own). Yellow = needs credit (CC-BY). Red = check the licence before using it.',
       'Tap + on a sound to drop it on the selected track at the playhead.',
+    ],
+  },
+  blocks: {
+    title: 'Blocks help',
+    tips: [
+      'Tap a block to hear it, then tap a lane to drop it in. Or drag it onto one. While the song plays, a block you tap joins in, in time, so you can hear how it fits before you use it.',
+      '1 2 4 8 sets how many bars a block lasts when you drop it. Beats, basses, chords and leads can be any length; effects and vocals play once.',
+      'Tap a block on a lane to make it longer or shorter, copy it or delete it. Hold it for a moment, then drag, to move it. Dropping it on another block pushes that one aside.',
+      'Everything follows the same four chords, one a bar, so bass, chords and leads fit wherever you put them. 🎼 changes the key and BPM the speed: the blocks are remade to match.',
+      'Tap a lane\'s number to mute it; hold it for more. Tap the bar numbers to jump there, or drag along them to loop a few bars.',
+      'Risers and Snare Build always finish at the end of their block, so end them where the drop starts. 1, 2, 3, Let\'s Go! says "go" on the second bar.',
+      'It is a normal song underneath: open Arrange to split and fade, the Mixer for levels, and Export when you are happy. The blocks are free to use in your games, no credit needed.',
     ],
   },
   arrange: {
@@ -158,7 +170,8 @@ export function openAbout() {
       h('p', {}, 'Ideas, design and testing by Kris. Built with Claude, an AI by Anthropic.'),
       h('p', {}, h('strong', {}, 'Kralnu Games'), h('br'), h('a', { href: 'https://kralnugames.com', target: '_blank', rel: 'noopener' }, 'kralnugames.com'), h('br'), 'hello@kralnugames.com'),
       h('h3', {}, 'Sounds and libraries'),
-      h('p', {}, 'Starter pack: every sound is synthesised from scratch by Audio Lab itself (Kralnu original, CC0). No third-party audio is bundled.'),
+      h('p', {}, 'Starter pack: every sound is synthesised from scratch by Audio Lab itself (Kralnu original, CC0).'),
+      h('p', {}, 'Blocks: made by Audio Lab\'s own synths. The drum hits and vocals are CC0 (public domain) sounds from the Stargate DAW sample pack, by Fugue State Audio, the Stargate DAW team and microlag. No credit is needed when you use them, but thank you!'),
       h('p', {}, 'Third-party code: none. Audio Lab uses only the browser\'s built-in Web Audio API.'),
       h('h3', {}, 'Privacy'),
       h('p', {}, 'Your songs, sounds and recordings stay on this device. Audio Lab never uploads anything.'),
@@ -199,7 +212,7 @@ export function openTempo() {
       tapBtn,
       h('p', { class: 'small' }, 'Tap the button in time with the music to find its tempo. Between 20 and 300 BPM.'),
       h('div', { class: 'row' }, h('label', {}, 'Time signature'), sig),
-      h('p', { class: 'small' }, 'Changing tempo keeps clips on the same bars and beats. Audio is not time-stretched, so long loops recorded at another tempo will drift. Use a clip\'s Speed (Advanced mode) or the "Sync previews" setting to match.'),
+      h('p', { class: 'small' }, 'Changing tempo keeps clips on the same bars and beats. Audio is not time-stretched, so long loops recorded at another tempo will drift. Use a clip\'s Speed (Advanced mode) or the "Sync previews" setting to match. Blocks are the exception: they are remade at the new tempo.'),
       h('p', { class: 'small dim' }, `Handy: at ${p.bpm} BPM one beat lasts ${(60000 / p.bpm).toFixed(0)} ms, an eighth note ${(30000 / p.bpm).toFixed(0)} ms.`),
     ],
   });

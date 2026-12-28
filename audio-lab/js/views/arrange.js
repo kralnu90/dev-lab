@@ -729,7 +729,7 @@ export function createArrangeView() {
     const q = h('input', { class: 'field', type: 'search', placeholder: 'Search sounds…', autofocus: true });
     const render = () => {
       const term = q.value.toLowerCase();
-      const arr = samples.all().filter(s => !term || s.name.toLowerCase().includes(term) || (s.tags || []).some(t => t.includes(term)))
+      const arr = samples.all().filter(s => s.origin !== 'block').filter(s => !term || s.name.toLowerCase().includes(term) || (s.tags || []).some(t => t.includes(term)))
         .sort((a, b) => (b.favourite - a.favourite) || (b.created - a.created));
       list.replaceChildren(...arr.map(s => h('button', { class: 'pick-item', onclick: () => { addSample(s.id, trackId); sh.close(); } },
         h('span', {}, (s.favourite ? '★ ' : '') + s.name), h('span', { class: 'dim small' }, `${s.duration.toFixed(1)} s`))),

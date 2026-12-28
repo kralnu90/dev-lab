@@ -46,6 +46,8 @@ export class Synth extends InstrumentBase {
     const o = ctx.createOscillator();
     if (spec.wave === 'pulse') o.setPeriodicWave(pulseWave(ctx, spec.pw ?? 0.5));
     else o.type = { saw: 'sawtooth', sawtooth: 'sawtooth', square: 'square', triangle: 'triangle', sine: 'sine' }[spec.wave] || 'sawtooth';
+    // Set at once as well as at `when`: with only the timed one, browsers start the note at their default 440 Hz for up to 3 ms.
+    o.frequency.value = freq * Math.pow(2, spec.octave || 0);
     o.frequency.setValueAtTime(freq * Math.pow(2, spec.octave || 0), when);
     o.detune.setValueAtTime(spec.detune || 0, when);
     o.start(when);

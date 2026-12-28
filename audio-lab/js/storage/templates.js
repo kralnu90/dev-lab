@@ -5,9 +5,12 @@ import { builtInPresets, instrumentFromPreset, defaultInstrument } from '../inst
 import { diatonicChords, PROGRESSIONS, rootIndex } from '../util/music.js';
 import { emptyPattern } from '../engine/notes.js';
 import { uid } from '../util/format.js';
+import { BAR, isLane, newBlockClip } from '../util/blocks-core.js';
+import { DANCE } from '../../blocks/dance/pack.js';
 
 export const TEMPLATES = [
   { id: 'empty', name: 'Empty song', icon: '📄', desc: '3 empty audio tracks' },
+  { id: 'blocks', name: 'Blocks tune', icon: '🧩', desc: '140 BPM · A minor · 8 lanes to stack ready-made blocks on' },
   { id: 'battle', name: 'Battle Loop', icon: '⚔️', desc: '140 BPM · A minor · drums, bass, lead, strings' },
   { id: 'adaptive', name: 'Adaptive Battle (3 layers)', icon: '🎮', desc: '140 BPM · A minor · Calm, Tension and Combat layers for a game to blend' },
   { id: 'town', name: 'Town Theme', icon: '🏘️', desc: '100 BPM · C major · cosy keys and marimba' },
@@ -45,6 +48,7 @@ export function buildTemplate(id, name) {
   const t = TEMPLATES.find(x => x.id === id) || TEMPLATES[0];
   const p = newProject(name || (t.id === 'empty' ? 'My Song' : t.name));
   if (t.id === 'empty') return p;
+  if (t.id === 'blocks') return newBlocksSong(name || t.name);
   p.tracks = [];
   const bars = n => n * 4;
   const prog = pid => PROGRESSIONS.find(x => x.id === pid).degrees;
@@ -145,3 +149,24 @@ export function buildTemplate(id, name) {
 }
 
 export { emptyPattern, rootIndex };
+
+/* ---------- blocks tunes ---------- */
+
+/** Add empty lanes for blocks: audio tracks marked `blocks`. */
+export function addLanes(p, n) {
+  const have = p.tracks.filter(isLane).length;
+  for (let i = 0; i < n; i++) { const t = newTrack(p, 'audio', `Lane ${have + i + 1}`); t.blocks = true; p.tracks.push(t); }
+}
+/** A song ready for blocks: the pack's tempo and key, and empty lanes. */
+export function newBlocksSong(name = 'My blocks tune', pack = DANCE, lanes = 8) {
+  const p = newProject(name);
+  Object.assign(p, { bpm: pack.bpm, key: { ...pack.key }, tracks: [], loop: { on: false, start: 0, end: 4 * BAR } });
+  addLanes(p, lanes);
+  return p;
+}
+/** A pack's ready-made tune. */
+export function demoSong(pack = DANCE) {
+  const p = newBlocksSong(pack.example.name, pack, pack.example.lanes);
+  for (const [lane, bar, bars, id] of pack.example.clips) p.tracks[lane].clips.push(newBlockClip(pack.blocks.find(b => b.id === id), p, (bar - 1) * BAR, bars * BAR, uid()));
+  return p;
+}

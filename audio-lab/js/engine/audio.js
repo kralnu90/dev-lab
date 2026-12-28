@@ -19,6 +19,7 @@ export const engine = {
   ready: null,
   buffers: new Map(), // key -> Promise<AudioBuffer>
   preview: null,
+  beforeRender: null, // async (project) => void: anything that has to be ready before an offline render (blocks)
 
   get state() { return this.ctx ? this.ctx.state : 'none'; },
   onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },

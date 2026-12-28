@@ -554,6 +554,85 @@ test('FM synth presets valid and macros stay in range', () => {
   }
 });
 
+/* ---------- Blocks ---------- */
+const BK = await import('../js/util/blocks-core.js');
+const { DANCE } = await import('../blocks/dance/pack.js');
+const KEYS24 = M.ROOTS.flatMap(root => ['minor', 'major'].map(scale => ({ root, scale })));
+const partsOf = (def, key, bpm = 140) => def.build(BK.makeKit(key), 60 / bpm).flatMap(g => g.parts || [g]);
+test('Dance pack: six blocks of each kind, everything a block needs, unique names', () => {
+  eq(DANCE.blocks.length, 36);
+  for (const c of BK.CATS) eq(DANCE.blocks.filter(b => b.cat === c.id).length, 6, c.id);
+  eq(new Set(DANCE.blocks.map(b => b.ref)).size, 36, 'ids'); eq(new Set(DANCE.blocks.map(b => b.name)).size, 36, 'names');
+  for (const b of DANCE.blocks) {
+    ok([1, 2, 4].includes(b.bars) && b.lufs < -10 && b.lufs > -35 && b.version >= 1, b.id);
+    if (b.loop && b.tonal) eq(b.bars, 4, b.id + ' follows the four chords, so it must be four bars');
+    ok(!(b.loop && b.ends), b.id);
+  }
+});
+test('Dance pack: every bass, chord and lead note is in key, in all 24 keys, at sensible pitches', () => {
+  for (const key of KEYS24) for (const b of DANCE.blocks.filter(x => x.tonal && x.loop)) for (const p of partsOf(b, key)) for (const n of p.notes || []) {
+    ok(BK.inBlockScale(n.p, key), `${b.id} in ${BK.keyName(key)}: note ${n.p}`);
+    ok(n.p >= 28 && n.p <= 100, `${b.id} in ${BK.keyName(key)}: pitch ${n.p}`);
+  }
+});
+test('Dance pack: notes and hits stay inside their block, and every sound file exists, is used and is credited', () => {
+  const dir = new URL('../blocks/dance/', import.meta.url), used = new Set();
+  for (const bpm of [70, 140, 200]) for (const b of DANCE.blocks) for (const p of partsOf(b, DANCE.key, bpm)) {
+    for (const n of p.notes || []) ok(n.s >= 0 && n.s < b.bars * 4 && n.l > 0 && n.v > 0 && n.v <= 1, `${b.id} note ${JSON.stringify(n)}`);
+    for (const x of p.hits || []) { ok(x.s >= 0 && x.s < b.bars * 4, `${b.id} hit at ${x.s}`); ok(DANCE.files.includes(x.f), `${b.id} uses ${x.f}`); used.add(x.f); }
+  }
+  eq([...DANCE.files].sort().join(), [...used].sort().join(), 'files listed and used');
+  const lic = JSON.parse(fs.readFileSync(new URL('licences.json', dir), 'utf8'));
+  eq(lic.files.map(f => f.file).sort().join(), DANCE.files.map(f => f + '.wav').sort().join(), 'licences.json');
+  for (const f of DANCE.files) { const w = parseWAV(fs.readFileSync(new URL(f + '.wav', dir)).buffer.slice(0)); eq(w.sampleRate, 44100, f); }
+});
+test('blocks: chords for a key (Am F C G; a major key starts on its own chord)', () => {
+  const names = key => { const k = BK.makeKit(key); return [0, 1, 2, 3].map(b => { const v = k.voice((b + k.rotate) % 4, 0, 3).map(n => n % 12), root = k.bass((b + k.rotate) % 4) % 12; return M.ROOTS[root] + (v.includes((root + 3) % 12) ? 'm' : ''); }).join(' '); };
+  eq(names({ root: 'A', scale: 'minor' }), 'Am F C G');
+  eq(names({ root: 'C', scale: 'major' }), 'C G Am F');
+  eq(names({ root: 'E', scale: 'dorian' }), 'Em C G D', 'other minor-like scales count as minor');
+  for (const key of KEYS24) { const k = BK.makeKit(key); for (let b = 0; b < 4; b++) ok(k.bass(b) >= 28 && k.bass(b) <= 39, 'bass range'); }
+});
+test('blocks: a placed block plays the bars it sits on, wherever it is and whatever the tempo', () => {
+  const def = DANCE.blocks.find(b => b.id === 'supersaw'), song = { bpm: 120, key: { root: 'A', scale: 'minor' } };
+  const at = (start, s = song) => BK.newBlockClip(def, s, start, 16, 'x').phase;
+  eq(at(0), 0); near(at(8), 4, 1e-6, 'bar 3 = two bars in'); near(at(20), 2, 1e-6, 'bar 6 = one bar in'); near(at(8, { ...song, bpm: 240 }), 2, 1e-6, 'twice the speed');
+  const c = BK.newBlockClip(def, song, 0, 16, 'x');
+  ok(!BK.differs(c, BK.derive(c, def, song)), 'already right');
+  c.start = 4; ok(BK.differs(c, BK.derive(c, def, song)), 'moved: needs putting right');
+  c.loop = false; eq(Object.keys(BK.derive(c, def, song)).join(), 'sampleId', 'Loop turned off in Arrange is left alone');
+  const riser = DANCE.blocks.find(b => b.id === 'riser');
+  near(BK.newBlockClip(riser, song, 0, 8, 'y').offset, 4, 1e-6, 'a short riser keeps its end');
+  eq(BK.newBlockClip(riser, song, 0, 64, 'y').length, 16, 'one-shots are never longer than they are');
+});
+test('blocks: saved once per tempo, and per key only when the key matters', () => {
+  const id = (b, bpm, root, scale) => BK.renderId(DANCE.blocks.find(x => x.id === b), { bpm, key: { root, scale } });
+  eq(id('kick', 140, 'A', 'minor'), id('kick', 140, 'D', 'major')); ok(id('kick', 140, 'A', 'minor') !== id('kick', 141, 'A', 'minor'));
+  ok(id('arp', 140, 'A', 'minor') !== id('arp', 140, 'A#', 'minor') && id('arp', 140, 'A', 'minor') !== id('arp', 140, 'A', 'major'));
+  eq(id('arp', 140, 'A', 'minor'), id('arp', 140.0001, 'A', 'dorian'));
+});
+test('blocks: making room on a lane (cut, split, push aside) and finding space', () => {
+  const L = (id, start, length, loop = true) => ({ id, start, length, loop });
+  let n = 0; const mk = () => 'n' + ++n;
+  const show = a => a.map(c => `${c.id}:${c.start}+${c.length}`).sort().join(' ');
+  eq(show(BK.clearRange([L('a', 0, 32)], 8, 16, mk)), 'a:0+8 n1:16+16', 'split');
+  eq(show(BK.clearRange([L('a', 0, 8), L('b', 8, 8), L('c', 20, 8)], 4, 24, mk)), 'a:0+4 c:24+4', 'cut both sides, remove the middle');
+  eq(show(BK.clearRange([L('v', 0, 8, false)], 0, 4, mk)), '', 'half a word makes no sense');
+  eq(show(BK.clearRange([L('a', 0, 8), L('m', 0, 8)], 0, 8, mk, new Set(['m']))), 'm:0+8', 'the one being moved is kept');
+  const clips = [L('a', 8, 8), L('b', 24, 8)];
+  eq(BK.roomAt(clips, 0), 8); eq(BK.roomAt(clips, 8), 0); eq(BK.roomAt(clips, 12), 0); eq(BK.roomAt(clips, 16), 8); eq(BK.roomAt(clips, 32), Infinity); eq(BK.roomAt(clips, 8, new Set(['a'])), 16);
+  eq(BK.freeLane([{ type: 'audio', blocks: true, clips }, { type: 'audio', clips: [] }, { type: 'audio', blocks: true, clips: [] }], 8, 12), 2, 'only blocks lanes count');
+});
+{
+  const { demoSong, newBlocksSong } = await import('../js/storage/templates.js');
+  test('blocks: the demo tune is tidy (real blocks, nothing overlapping, "go" lands on the drop)', () => {
+    const p = demoSong(); eq(p.bpm, 140); eq(p.tracks.length, 8); eq(T.contentEndBeat(p), 160, '40 bars');
+    for (const t of p.tracks) { ok(BK.isLane(t)); const c = [...t.clips].sort((a, b) => a.start - b.start); for (let i = 1; i < c.length; i++) ok(c[i].start >= c[i - 1].start + c[i - 1].length, `${t.name}: ${c[i - 1].name} runs into ${c[i].name}`); }
+    const go = p.tracks.flatMap(t => t.clips).find(c => c.block === 'dance/go'), drop = p.tracks[4].clips.find(c => c.block === 'dance/supersaw');
+    eq(go.start + 4, drop.start); eq(newBlocksSong().tracks.length, 8);
+  });
+}
+
 console.log(results.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

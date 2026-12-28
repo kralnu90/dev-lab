@@ -26,6 +26,9 @@ function makeTicker(fn) {
   }
 }
 
+/** Everything about an audio clip that changes how it plays. */
+const clipSig = (t, c) => [t.id, c.sampleId, c.start, c.length, c.offset, c.phase, c.gainDb, c.fadeIn, c.fadeOut, c.rate, !!c.loop, !!c.reverse].join('|');
+
 export class Transport {
   constructor(getProject, getSettings) {
     this.getProject = getProject;
@@ -143,6 +146,30 @@ export class Transport {
     this._startAt(pos, engine.ctx.currentTime + 0.03);
   }
 
+  /**
+   * Audio clips were added, moved or removed while playing: stop and start only those, so everything else carries on
+   * without a gap. For changes that touch nothing but audio clips (Blocks); anything else needs invalidate().
+   */
+  refresh() {
+    if (!this.playing) return;
+    const p = this.getProject(), now = engine.ctx.currentTime + 0.02;
+    clearTimeout(this._refreshAgain);
+    // The next pass of a loop may already be lined up: wait until it has begun, then sort things out.
+    const last = this.anchors[this.anchors.length - 1];
+    if (last && last.ctx > now) { this._refreshAgain = setTimeout(() => this.refresh(), (last.ctx - now) * 1000 + 30); return; }
+    const want = new Map();
+    for (const t of p.tracks) for (const c of T.audioClipsOf(t)) want.set(c.id, clipSig(t, c));
+    const sounding = new Set();
+    for (const inst of [...this.instances]) {
+      if (want.get(inst.clipId) === inst.sig) sounding.add(inst.clipId);
+      else { this._fadeOut(inst, now); this.instances.delete(inst); }
+    }
+    const pos = this._posAt(now), loop = this.loopRange(p), cut = loop && pos < loop.end ? loop.end : Infinity;
+    for (const a of T.clipsActiveAt(p, pos)) if (!sounding.has(a.clip.id)) this._play(a.track, a.clip, now, pos - a.start, cut - a.start);
+    // …and any that start in the stretch that is already scheduled
+    for (const a of T.clipsStartingIn(p, pos, Math.min(this.schedSong, cut))) if (!sounding.has(a.clip.id)) this._play(a.track, a.clip, now + (a.start - pos), 0, cut - a.start);
+  }
+
   setMetronome(on) { this.metronome = !!on; this.invalidateClicks(); this._emit(); }
   invalidateClicks() {
     if (!this.playing) return;
@@ -157,18 +184,20 @@ export class Transport {
     }
   }
 
+  _fadeOut(inst, t) {
+    try {
+      inst.gain.gain.cancelScheduledValues(t);
+      inst.gain.gain.setValueAtTime(inst.gain.gain.value, t);
+      inst.gain.gain.linearRampToValueAtTime(0, t + 0.012);
+      inst.stop(t + 0.015);
+    } catch (e) {}
+  }
+
   _silence() {
     const ctx = engine.ctx;
     if (!ctx) return;
     const t = ctx.currentTime;
-    for (const inst of this.instances) {
-      try {
-        inst.gain.gain.cancelScheduledValues(t);
-        inst.gain.gain.setValueAtTime(inst.gain.gain.value, t);
-        inst.gain.gain.linearRampToValueAtTime(0, t + 0.012);
-        inst.stop(t + 0.015);
-      } catch (e) {}
-    }
+    for (const inst of this.instances) this._fadeOut(inst, t);
     this.instances.clear();
     for (const c of this.clicks) { try { c.stop(); } catch (e) {} }
     this.clicks.clear();
@@ -191,7 +220,7 @@ export class Transport {
     const go = b => {
       if (!this.playing) return;
       const inst = playClip(engine.ctx, dest, clip, b, T.spb(p), when, rel, cutRel);
-      if (inst) { this.instances.add(inst); inst.onended = () => this.instances.delete(inst); }
+      if (inst) { inst.clipId = clip.id; inst.sig = clipSig(track, clip); this.instances.add(inst); inst.onended = () => this.instances.delete(inst); }
     };
     if (buf) go(buf);
     else engine.getBuffer(clip.sampleId, !!clip.reverse).then(go, e => console.warn(e));

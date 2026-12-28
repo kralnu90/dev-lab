@@ -9,7 +9,7 @@ export const SPACES = {
   forest: { label: 'Forest', decay: 1.3, pre: 0.015, bright: 3800, darkEnd: 900, sparse: true, early: [[0.06, 0.25], [0.11, 0.2], [0.19, 0.15], [0.29, 0.1]] },
 };
 
-const cache = new WeakMap();
+const cache = new Map(); // 'hall|44100' → AudioBuffer. Buffers aren't tied to one context, so playback, exports and blocks share them
 
 /** Raw IR channels (pure, testable). */
 export function makeIRChannels(type, sr, seed = 1) {
@@ -37,12 +37,11 @@ export function makeIRChannels(type, sr, seed = 1) {
 }
 
 export function getIR(ctx, type) {
-  let m = cache.get(ctx);
-  if (!m) { m = new Map(); cache.set(ctx, m); }
-  if (m.has(type)) return m.get(type);
+  const key = type + '|' + ctx.sampleRate;
+  if (cache.has(key)) return cache.get(key);
   const chans = makeIRChannels(type, ctx.sampleRate, type.length);
   const b = ctx.createBuffer(2, chans[0].length, ctx.sampleRate);
   chans.forEach((c, i) => b.copyToChannel(c, i));
-  m.set(type, b);
+  cache.set(key, b);
   return b;
 }
