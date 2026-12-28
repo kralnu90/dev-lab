@@ -1,6 +1,6 @@
 # NOTES – Kralnu Dev Lab handover
 
-## Session 42 – 28 Dec 2026 (branch `claude/blocks`, NOT released) – Audio Lab Blocks (the Dance eJay idea)
+## Session 42 – 28 Dec 2026 (v0.35.0) – Audio Lab Blocks (the Dance eJay idea)
 Kris: "do you remember the dance ejay games… is there a way we could put that kind of thing into the audio lab?", then CC0 samples: "sure give it a go". Agreed: CC0 for drums and vocals, the Lab's own synths for the rest, his own voice through the mic, no eJay samples, a Dance pack at 140 BPM first.
 - **New tab 🧩 Blocks** (`js/views/blocks.js`): tray of colour-coded blocks (Drums, Bass, Chords, Leads, FX, Vocals), 8 lanes that snap to bars. Tap = hear it and pick it, tap a lane = drop it (cut to the space there is); or drag it up from the tray. Hold a block, then drag, to move it (drops push others aside: `clearRange`). Picked block: − + ⧉ 🗑. Ruler: tap = go there, drag = loop bars. While the song plays, a tapped block joins in, in time. ＋ Your own in Vocals = the mic or anything in the Library, brought to about −20 LUFS.
 - **It is a normal song.** Lane = audio track with `blocks: true`, placed block = audio clip with `block: 'dance/kick'` (`shared/ASSET-FORMAT.md`), so Arrange, Mixer, exports, `.kdlaudio` and undo all just work.
@@ -14,7 +14,7 @@ Kris: "do you remember the dance ejay games… is there a way we could put that 
 - Tests: new `audio-lab/tests/e2e-blocks.cjs` 16/16 (phone touch gestures, chords follow bars, undo, tempo/key, no gap while playing, auditions within 6 ms of the beat, own sounds, Arrange, reload, demo tune export, other songs, 3/4, four screen sizes), unit 65 (8 new: every note in key in all 24 keys, licences complete…). Existing suites all pass: Audio Lab e2e 22, phase2 18, phase3 17, phase4 19, keys-touch 13; Storyboard 18 + 15 + 10 + 39; Yard 29 + 6; Sound Lab 14 + 12 + 39; Tileset unit 68. Also by hand: works offline, 8 runs of random fast tapping, processor slowed 4×.
 - **Known limits:** the sound was checked by measurement only (levels, chords, loop joins), Kris's ears decide. One chord sequence for the whole pack. 4/4 only (it says so in a 3/4 song); other scales count as plain major or minor. Blocks are whole bars. Opening a tune with new blocks takes a while the first time (about 15 s for the demo on a slow 2-core machine; it plays meanwhile and blocks join as they are ready). Your own sounds are not stretched or tuned to the song. Only tested in Chrome.
 - Noticed, not changed: on a 360 px wide phone the clock in Audio Lab's top bar is cut off at the right (already so on main).
-- **To release:** the usual checklist (v0.35.0), and add `e2e-blocks` to the Audio Lab list in the Pixel Art workflow.
+- Kris tried it on a private try-out page first ("that's sick man"), then said to merge. `e2e-blocks` now runs in the Pixel Art workflow with the other two Audio Lab suites.
 - **Ideas:** more packs (House, Drum & Bass, Chiptune), fills and variations per block, a chord-sequence choice, a "surprise me" arranger.
 
 ## Session 41 – 17 Dec 2026 (v0.34.0) – Audio Lab Keys for phones and tablets; record straight to the track

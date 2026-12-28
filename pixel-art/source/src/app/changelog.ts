@@ -2,6 +2,11 @@
 // lab, when it was its own app (Kralnu Pixel Labs).
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: '0.35.0',
+    date: '2026-12-28',
+    items: ['No Pixel Art changes (Audio Lab got 🧩 Blocks: build a tune by stacking ready-made loops).'],
+  },
+  {
     version: '0.34.0',
     date: '2026-12-17',
     items: ['No Pixel Art changes (Audio Lab\'s Keys got a phone and tablet layout, ● Record in a strip above the keys, Replace takes and ⏺ Capture).'],

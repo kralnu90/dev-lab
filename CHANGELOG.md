@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.35.0
+
+**🧩 Blocks in Audio Lab: build a tune by stacking loops.** A new tab with 36 ready-made dance blocks (drums, bass, chords, leads, FX and vocals) and 8 lanes to stack them on. **Tap a block to hear it**, tap a lane to drop it in, or drag it there; hold a block and drag to move it. While the song plays, a block you tap joins in, in time. Blocks are made in **your song's tempo and key** and follow the same chords, so they fit together, and changing either remakes them all to match. **＋ Your own** in Vocals adds your voice or anything from your Library. It's a normal song underneath, so Arrange, the Mixer and Export all work on it, and the blocks are free to use in your games. New here? Try ⋯ → Open the demo tune. Also fixed: **track colours** now show in Arrange, the Mixer and Game, synth notes no longer start with a tiny blip at the wrong pitch, and the Export and CPU panels no longer show a stray "null".
+
 ## v0.34.0
 
 **🎹 Audio Lab's Keys, made for phones and tablets.** The keyboard can be **hidden, small or big** (tap 🎹, or drag the grip to any height), and Edit and Play remember their own size: on a phone it starts hidden in Edit, so the piano roll gets the screen. The roll now opens **on your notes** and follows the playhead. A strip above the keys has a big **● Record** that plays straight onto the track you're on (count-in, it makes the clip, the button counts your notes, one Undo removes the take), with **＋ Add** or **↺ Replace** takes (Replace wipes the old notes as the playhead passes) and an optional "tidy the timing". **⏺ Capture** keeps what you just played without having pressed Record: noodle, like it, tap Capture. Also: the drum grid fits all 16 steps on a phone and fills a tablet, the toolbar no longer runs off the edge (extras under ⋯ on a phone), Play mode keeps room to see what you record, the song name is no longer hidden on tablets, and fewer messages pile up over the controls.
