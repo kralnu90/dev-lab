@@ -1,12 +1,17 @@
 // UI helpers: element builder, sheets (panels), toasts, confirm/prompt sheets (never alert/confirm),
 // menus, long-press, downloads.
 
+/** Set several styles at once. Custom properties (like a track's --tc colour) need setProperty: assigning them does nothing. */
+export function setStyle(el, styles) {
+  for (const [k, v] of Object.entries(styles)) { if (k.startsWith('--')) el.style.setProperty(k, v); else el.style[k] = v; }
+}
+
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') setStyle(el, v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'html') el.innerHTML = v;

@@ -223,10 +223,14 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
   await step('it is a normal song in Arrange: moving a block there keeps it in step, and it exports in a .kdlaudio', async () => {
     await page.locator('#nav [data-view="arrange"]').tap();
     assert(await page.locator('.clip').count() >= 6, 'blocks show as clips');
+    assert(await AL(() => [...document.querySelectorAll('.clip')].every(c => getComputedStyle(c).backgroundColor !== 'rgba(0, 0, 0, 0)')), 'clips have their track\'s colour');
     await AL(() => AudioLab.app.edit('Move clip', p => { p.tracks[3].clips.find(c => c.start === 8).start = 12; }));
     assert(await AL(() => Math.abs(AudioLab.app.project.tracks[3].clips.find(c => c.start === 12).phase - 3 * 240 / 140) < 1e-4), 'follows its bars');
     const n = await AL(async () => { const P = await import('/audio-lab/js/storage/projects.js'); const b = await P.exportKdlaudio(AudioLab.app.project); return JSON.parse(await b.text()).samples.filter(s => s.origin === 'block').length; });
     assert(n >= 5, 'block sounds travel with the song: ' + n);
+    await page.locator('#exportBtn').tap(); await page.waitForSelector('.sheet strong');
+    assert(!/null|undefined/.test(await page.locator('.sheet').last().innerText()), 'no stray words in the Export panel');
+    await page.keyboard.press('Escape');
     await page.locator('#nav [data-view="blocks"]').tap();
   });
 

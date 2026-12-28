@@ -42,7 +42,7 @@ export function openLoad() {
     top.replaceChildren(
       h('div', { class: 'load-bar ' + lvl }, h('div', { class: 'load-fill', style: { width: r.percent + '%' } }), h('span', {}, `Estimated load ${r.percent}%`)),
       h('div', { class: 'small' }, `${r.voices} instrument voice${r.voices === 1 ? '' : 's'} · ${r.clips} audio clip${r.clips === 1 ? '' : 's'} sounding`, r.measured ? ` · measured by the browser: ${Math.round(r.measured.average * 100)}% average, ${Math.round(r.measured.peak * 100)}% peak${r.measured.underruns > 0 ? ', some dropouts!' : ''}` : ''),
-      lvl === 'high' ? h('div', { class: 'warn small' }, 'This is a lot for a phone. Freeze the top tracks below, or move reverbs to the shared Reverb send.') : null);
+      ...(lvl === 'high' ? [h('div', { class: 'warn small' }, 'This is a lot for a phone. Freeze the top tracks below, or move reverbs to the shared Reverb send.')] : []));
     const p = app.project;
     list.replaceChildren(...r.parts.filter(x => !x.bus).map(x => {
       const t = p.tracks.find(y => y.id === x.id); if (!t) return null;

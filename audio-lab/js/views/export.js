@@ -146,13 +146,13 @@ export function openExport(opts = {}) {
     go.dataset.label = label;
     const anySolo = p.tracks.some(t => t.solo), muted = p.tracks.filter(t => t.mute).length;
     const est = Math.round(sec * prefs.rate * (prefs.channels === 'stereo' ? 2 : 1) * prefs.bits / 8 / 1024) * (prefs.format === 'ogg' ? 0.09 : 1) * Math.max(1, n);
-    info.replaceChildren(
+    info.replaceChildren(...[
       prefs.what === 'regions' ? null : h('div', {}, h('strong', {}, prefs.what === 'mix' ? `${base()}.${ext()}` : `${base()}_${prefs.what}${multi && prefs.zip ? '.zip' : ''}`)),
       prefs.what === 'regions' ? null : h('div', { class: 'dim small' }, `${fmtTime(sec, 2)} · ${+((r.to - r.from) / T.beatsPerBar(p)).toFixed(2)} bars at ${p.bpm} BPM · about ${est > 1024 ? (est / 1024).toFixed(1) + ' MB' : Math.round(est) + ' KB'}${n > 1 ? ' in total' : ''}`),
       r.loop && prefs.what !== 'regions' ? h('div', { class: 'dim small' }, `Loop-ready: exactly ${Math.round(sec * (prefs.format === 'ogg' ? 48000 : prefs.rate))} samples long, effect tails wrap round to the start, loop points saved in the file and the JSON.`) : null,
       prefs.what === 'mix' && (anySolo || muted) ? h('div', { class: 'warn small' }, `Note: ${anySolo ? 'solo is on' : `${muted} muted track(s)`} – the export matches what you hear.`) : null,
       prefs.what === 'mix' && !p.master.limiter.on ? h('div', { class: 'warn small' }, 'The master limiter is off, so loud parts could clip.') : null,
-      prefs.format === 'ogg' && support && !support.any ? h('div', { class: 'warn small' }, 'Compressed export is not available in this browser.') : null);
+      prefs.format === 'ogg' && support && !support.any ? h('div', { class: 'warn small' }, 'Compressed export is not available in this browser.') : null].filter(Boolean)); // (empty lines would show up as the word "null")
     fadeRow.classList.toggle('disabled', r.loop || prefs.what === 'stems' || prefs.what === 'layers');
     zipRow.classList.toggle('hidden', !multi);
     levelHint.textContent = prefs.what === 'stems' || prefs.what === 'layers'

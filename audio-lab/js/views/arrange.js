@@ -1,7 +1,7 @@
 // Arrange view: multi-track timeline with ruler, loop region, markers, clips (move, trim, fades, split…),
 // snap, zoom (buttons, ctrl+wheel, pinch) and a clip inspector.
 
-import { h, sheet, toast, menuSheet, longPress, drawPeaks, promptSheet, confirmSheet } from '../ui.js';
+import { h, sheet, toast, menuSheet, longPress, drawPeaks, promptSheet, confirmSheet, setStyle } from '../ui.js';
 import { app } from '../state.js';
 import { engine } from '../engine/audio.js';
 import { svc } from '../services.js';
@@ -164,7 +164,7 @@ export function createArrangeView() {
     rec.el.classList.remove('notes');
     const s = samples.get(c.sampleId);
     const x = c.start * ppb(), w = Math.max(6, c.length * ppb()), y = ti * trackH() + 3, hh = trackH() - 6;
-    Object.assign(rec.el.style, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
+    setStyle(rec.el, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
     rec.el.classList.toggle('missing', !s);
     rec.el.classList.toggle('looped', !!c.loop);
     const tagBits = [c.loop ? '🔁' : '', c.reverse ? '⇆' : '', Math.abs(c.gainDb) > 0.05 ? fmtDb(c.gainDb) : '', (c.rate || 1) !== 1 ? '×' + (+c.rate).toFixed(2) : ''].filter(Boolean).join(' ');
@@ -189,7 +189,7 @@ export function createArrangeView() {
   /** Instrument clips: a mini view of the notes (or drum hits), repeated when looped. */
   function updateNoteClipEl(rec, c, t, ti) {
     const x = c.start * ppb(), w = Math.max(6, c.length * ppb()), y = ti * trackH() + 3, hh = trackH() - 6;
-    Object.assign(rec.el.style, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
+    setStyle(rec.el, { left: x + 'px', width: w + 'px', top: y + 'px', height: hh + 'px', '--tc': t.color });
     rec.el.classList.remove('missing'); rec.el.classList.add('notes');
     rec.el.classList.toggle('looped', c.loop !== false);
     const L = contentLength(t, c);
