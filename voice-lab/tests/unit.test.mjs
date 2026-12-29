@@ -4,9 +4,10 @@
 // the manifest, project clean-up and the sw.js list.
 import fs from 'node:fs';
 import { prepare, renderVoice, MAX_TAKE_SEC } from '../js/dsp/chain.js';
+import { measureVoice } from '../js/dsp/measure.js';
 import * as FX from '../js/dsp/fx.js';
 import * as P from '../js/params.js';
-import { PRESETS, PRESET_BY_ID, TEST_PRESETS, tipFor } from '../js/presets.js';
+import { PRESETS, PRESET_BY_ID, TEST_PRESETS, tipFor, setFit, fitVoice, isOlder } from '../js/presets.js';
 import * as M from '../js/model.js';
 import { encodeWAV, parseWAV } from '../../audio-lab/js/util/wav.js';
 import { makeZip, readZip } from '../../audio-lab/js/util/zip.js';
@@ -121,12 +122,31 @@ await test('script: bullets, numbers, bold tags, Windows line ends, ignored name
 await test('script: adding it to a project numbers the lines and matches names whatever the case', () => { const p = M.newProject('G'); p.characters.push(M.newCharacter(p, 'Guard')); const r = M.addScript(p, M.parseScript('GUARD: a\nElf King: b\nc', { characters: p.characters, currentName: 'Guard' }), p.characters[0].id); eq([r.added, r.created.map(c => c.name), p.lines.map(l => [M.lineCode(l), M.characterOf(p, l).name])], [3, ['Elf King'], [['l001', 'Guard'], ['l002', 'Elf King'], ['l003', 'Guard']]]); });
 
 /* ---------- voices ---------- */
-await test('presets: the 18 asked for, with the pitch, size and speed they were specified with', () => {
-  const want = { natural: [0, 0, 100], 'female-lead': [4, 18, 102], 'female-soft': [3, 22, 98], villainess: [2, 12, 94], 'elder-woman': [3, 8, 92], elf: [3, 15, 100], witch: [2, 10, 95], 'young-hero': [2, 10, 104], knight: [-1, -5, 100], 'tavern-keeper': [-2, -8, 98], 'deep-narrator': [-4, -12, 94], 'dwarf-smith': [-5, -18, 96], goblin: [6, 25, 108], orc: [-7, -25, 92], demon: [-8, -20, 90], ghost: [3, 10, 92], robot: [0, 0, 100], radio: [0, 0, 100] };
+await test('presets: the 18 asked for, with the pitch, size and speed they should have', () => {
+  const want = { natural: [0, 0, 100], 'female-lead': [6, 30, 102], 'female-soft': [5, 31, 98], villainess: [2, 12, 94], 'elder-woman': [3, 8, 92], elf: [3, 15, 100], witch: [2, 10, 95], 'young-hero': [2, 10, 104], knight: [-1, -5, 100], 'tavern-keeper': [-2, -8, 98], 'deep-narrator': [-4, -12, 94], 'dwarf-smith': [-5, -18, 96], goblin: [6, 25, 108], orc: [-7, -25, 92], demon: [-8, -20, 90], ghost: [3, 10, 92], robot: [0, 0, 100], radio: [0, 0, 100] };
   eq(Object.fromEntries(PRESETS.map(p => [p.id, [p.voice.pitch, p.voice.size, p.voice.speed]])), want); for (const p of PRESETS) { eq(P.cleanVoice(p.voice), p.voice, p.id); ok(tipFor(p.id).length > 30); } ok(!PRESETS.some(p => /child|kid|boy|girl|toddler/i.test(p.name + p.about))); ok(TEST_PRESETS.every(i => PRESET_BY_ID[i]));
 });
 await test('a voice survives saving and loading; junk becomes safe values', () => { const v = P.cleanVoice({ ...PRESET_BY_ID.demon.voice, pitch: -7.3 }); eq(P.cleanVoice(JSON.parse(JSON.stringify(v))), v); const j = P.cleanVoice({ pitch: 99, size: 'x', speed: null, echo: NaN, shadowDir: 'left', cleanup: 'yes', evil: 1 }); eq([j.pitch, j.size, j.speed, j.echo, j.shadowDir, j.cleanup, 'evil' in j], [12, 0, 100, 0, 'down', true, false]); });
 await test('"Modified" shows only when a slider really differs', () => { const v = PRESET_BY_ID.elf.voice; eq([M.presetState('elf', { ...v }).modified, M.presetState('elf', { ...v, pitch: 3.1 }).modified, M.presetState('gone', v).name], [false, true, 'Custom voice']); eq([P.formatParam('pitch', 4), P.formatParam('size', -18), P.formatParam('speed', 95)], ['+4.0 st', '−18%', '95%']); });
+
+/* ---------- fit to my voice ---------- */
+/** Speech-like sound from a throat of a known size (1 = the fixture's man) at a known pitch. */
+const person = (f0, k) => noise(join(...[[650, 1150], [300, 2050], [480, 900], [550, 1700]].flatMap(([a, b]) => [vowel({ sec: 0.6, f0, glide: 0.1, formants: [[a * k, 70, 1], [b * k, 90, 0.6], [2600 * k, 130, 0.4], [3580 * k, 160, 0.3]] }), silence(0.08)])));
+const measured = async (x, sr = SR) => measureVoice((await prepare([x], sr, SR)).a);
+await test('measuring a voice: pitch within 1%, throat size in the right order and proportion', async () => {
+  const out = []; let last = 0; for (const [f, k] of [[88, 0.93], [95, 1], [120, 1.05], [190, 1.12]]) { const m = await measured(person(f, k)); ok(m.ok, 'ok'); ok(Math.abs(m.hz / f - 1) < 0.01, `${f} Hz heard as ${m.hz}`); ok(Math.abs(m.throat / k - 1) < 0.05, `throat ${k} measured ${m.throat}`); ok(m.throat > last, 'order'); last = m.throat; out.push(`${m.hz} Hz ${m.throat}`); } return out.join('; ');
+});
+await test('measuring holds up on a quiet, noisy or muffled recording; silence and hiss are refused', async () => {
+  const x = person(90, 1), a = await measured(x), b = await measured(noise(Float32Array.from(x, v => v * 0.05), 0.0006)), y = Float32Array.from(x); for (let i = 1, z = 0; i < y.length; i++) { z += (x[i] - z) * 0.35; y[i] = z; } const c = await measured(y);
+  for (const m of [b, c]) { ok(m.ok && Math.abs(m.hz - a.hz) < 1 && Math.abs(m.throat - a.throat) < 0.05, JSON.stringify([a, m])); } ok(!(await measured(noise(silence(2)))).ok); ok(!(await measured(hiss({ sec: 2 }))).ok); ok(!(await measured(vowel({ sec: 0.8 }))).ok, 'too short'); return [a, b, c].map(m => m.throat).join(', ');
+});
+await test('fitted: the same destination from 85, 95, 110, 125 and 150 Hz; deeper voices get more', () => {
+  for (const id of ['female-lead', 'female-soft', 'villainess', 'elder-woman', 'elf', 'witch']) { const p = PRESET_BY_ID[id]; let last = 99; for (const hz of [85, 95, 110, 125, 150]) { setFit({ hz, throat: 1 }); const v = p.voice, land = hz * 2 ** (v.pitch / 12); ok(Math.abs(land / p.fit.hz - 1) < 0.01 || v.pitch === 12, `${id} from ${hz} lands at ${land}`); ok(v.size >= 18 && v.size <= 40 && v.size <= last, `${id} size ${v.size}`); last = v.size; for (const k of Object.keys(v)) if (k !== 'pitch' && k !== 'size') eq(v[k], p.base[k], k); } } setFit(null);
+});
+await test('fitted: a woman\'s own voice is hardly moved; nonsense measurements are ignored', () => { setFit({ hz: 195, throat: 1.08 }); const v = PRESET_BY_ID['female-lead'].voice; ok(Math.abs(v.pitch) <= 1 && v.size <= 6, `${v.pitch}/${v.size}`); for (const m of [{ hz: 0, throat: 1 }, { hz: 90, throat: 9 }, { hz: NaN, throat: 1 }, 'x']) { setFit(m); eq(PRESET_BY_ID.elf.voice, PRESET_BY_ID.elf.base); } setFit(null); });
+await test('fitted: the other 12 voices, Demon and Ghost included, never change', () => { const before = PRESETS.filter(p => !p.fit).map(p => JSON.stringify(p.voice)); eq(before.length, 12); setFit({ hz: 85, throat: 0.95 }); eq(PRESETS.filter(p => !p.fit).map(p => JSON.stringify(p.voice)), before); setFit(null); eq([PRESET_BY_ID.demon, PRESET_BY_ID.ghost].map(p => [p.voice.pitch, p.voice.size, p.voice.rough, p.voice.shadow, p.voice.chorus, p.voice.space, p.voice.air, p.voice.echo]), [[-8, -20, 20, 30, 16, 20, 0, 0], [3, 10, 0, 6, 24, 28, 26, 12]]); });
+await test('characters made before are recognised as older, not as changed by hand', () => { const p = PRESET_BY_ID['female-lead'], v036 = { ...p.base, pitch: 4, size: 18 }; eq([M.presetState('female-lead', v036).older, M.presetState('female-lead', v036).modified], [true, false]); setFit({ hz: 92, throat: 1 }); const mineThen = { ...p.voice }; eq([isOlder(p, p.base), isOlder(p, p.voice), M.presetState('female-lead', p.voice).modified], [true, false, false]); setFit({ hz: 97, throat: 1.02 }, [{ hz: 92, throat: 1 }]); eq(M.presetState('female-lead', mineThen).older, true); eq(M.presetState('female-lead', { ...mineThen, air: 60 }).modified, true); setFit(null); });
+await test('fitted and rendered: a 90 Hz voice comes out at the target pitch with the resonances moved up', async () => { const x = person(90, 1), p = await prepare([x], SR, SR), m = measureVoice(p.a), v = fitVoice(PRESET_BY_ID['female-lead'].base, PRESET_BY_ID['female-lead'].fit, m), one = noise(vowel({ sec: 1.6, f0: 90 }), 0.0003), r = (await renderVoice(await prepare([one], SR, SR), { ...v, ...PLAIN, speed: 100, air: 0 })).channels[0], hz = pitchOf(r), k = resonance(mid(r), hz, 2900, 3900) / resonance(mid(one), 90, 2000, 3100); ok(Math.abs(hz / 172 - 1) < 0.03, 'pitch ' + hz); ok(Math.abs(k - 1 - v.size / 100) < 0.09, `resonances ×${k}`); return `${m.hz} Hz → ${hz.toFixed(0)} Hz, resonances ×${k.toFixed(2)}`; });
 
 /* ---------- projects and the manifest ---------- */
 function sample() { const p = M.newProject('Crystal Circuit'); p.characters.push(M.newCharacter(p, 'Guard', 'knight'), M.newCharacter(p, 'Mira', 'female-lead')); const [g, m] = p.characters; const add = (c, t, n, ap) => { const l = M.newLine(p, c.id, t); for (let i = 1; i <= n; i++) { l.takes.push(M.normalizeTake({ id: `${l.num}-${i}`, n: i, duration: 2, size: 100 })); l.chosen = `${l.num}-${i}`; } l.approved = ap; p.lines.push(l); return l; }; add(g, 'Halt, "you"!', 2, true); add(m, 'Please, no.', 1, true); add(m, '=not a sum', 1, false); add(g, 'Unrecorded', 0, false); return p; }

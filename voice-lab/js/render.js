@@ -41,6 +41,7 @@ async function onPage(msg, j) {
   const { prepare, renderVoice } = await import('./dsp/chain.js'), key = `${msg.take}@${msg.sr}`;
   const step = async f => { j.onProgress && j.onProgress(f); await new Promise(r => setTimeout(r)); if (j.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true }); };
   if (!here || here.key !== key) { const s = await sourceOf(msg.take); here = { key, p: await prepare(s.channels, s.rate, msg.sr, step) }; }
+  if (msg.measure) return (await import('./dsp/measure.js')).measureVoice(here.p.a);
   return renderVoice(here.p, msg.voice, msg.edit, { stereo: msg.stereo, step });
 }
 
@@ -48,8 +49,8 @@ async function onPage(msg, j) {
  * @param job { take: id, voice, edit, format: { rate, stereo }, group, onProgress }
  * @returns the renderVoice result (see dsp/chain.js). Rejects with `.cancelled` when a newer job replaced it.
  */
-export function render({ take, voice, edit, format = {}, group = null, onProgress }) {
-  const id = nextId++, msg = { id, take, voice: { ...voice }, edit: { ...edit }, sr: format.rate || 44100, stereo: !!format.stereo };
+export function render({ take, voice, edit, format = {}, group = null, onProgress, measure = false }) {
+  const id = nextId++, msg = { measure, id, take, voice: { ...voice }, edit: { ...edit }, sr: format.rate || 44100, stereo: !!format.stereo };
   if (group) cancel(group);
   return new Promise((resolve, reject) => {
     const j = { msg, resolve, reject, onProgress, cancelled: false };
@@ -64,3 +65,5 @@ export function cancel(group) {
   if (jobs.has(id) && worker) worker.postMessage({ cancel: id });
   const j = pageJobs.get(id) || jobs.get(id); if (j) j.cancelled = true; pageJobs.delete(id);
 }
+/** How high and how big the speaker's voice is (dsp/measure.js): { hz, throat, voiced, ok }. */
+export const measureTake = take => render({ take, voice: {}, edit: {}, measure: true });

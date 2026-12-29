@@ -163,3 +163,6 @@ textarea.field{resize:vertical;line-height:1.45}
 
 /* sliders inside sheets: a full-size target too */
 .ts-overlay input[type=range]{height:44px}
+
+/* fit to my voice */
+.fit-card .row{border:0;padding:0} .fit-card label b{display:block} .fit-ask{display:flex;gap:10px;align-items:center;flex-wrap:wrap} .fit-ask p{flex:1 1 180px;margin:0} .fit-ask .btn{flex:none}

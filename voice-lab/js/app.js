@@ -5,9 +5,17 @@ import { newProject, newLine, uid, nextTakeNumber, takeOf, characterOf, lineCode
 import { encodeWAV } from '../../audio-lab/js/util/wav.js';
 import { peaksOf, decodeFile, stopAll } from './audio.js';
 import { dropSource } from './render.js';
+import { setFit } from './presets.js';
 import { MAX_TAKE_SEC } from './dsp/chain.js';
 
 export const settings = KDL.store('voice-lab');
+/** "Fit to my voice": remember this measurement (null = stop fitting) and aim the female voices with it. */
+export function useFit(m) {
+  const old = settings.get('fit', null), past = settings.get('fitPast', []), now = m ? { hz: m.hz, throat: m.throat } : null;
+  if (old && (!now || old.hz !== now.hz || old.throat !== now.throat)) { past.unshift(old); past.length = Math.min(past.length, 8); settings.set('fitPast', past); }
+  settings.set('fit', now); setFit(now, past);
+}
+setFit(settings.get('fit', null), settings.get('fitPast', []));
 export const PRIVACY = 'Your recordings never leave this device. No uploads, no accounts, no tracking.';
 export const app = { project: null, customs: [], onSave: null };
 

@@ -1,9 +1,11 @@
 // Settings, How to use, More (What's New, Credits, Review, Support, Get Latest Version).
 import { h, sheet, tileBtn, row, toggle, confirmSheet, toast } from '../../tileset-creator/js/ui.js';
 import { clearAll, usage, sizeText } from './storage.js';
-import { settings, PRIVACY, openStorage } from './app.js';
+import { settings, go, PRIVACY, openStorage } from './app.js';
+import { getFit } from './presets.js';
 
 export const CHANGES = [
+  ['0.37.0', 'Fit to my voice: Test my voice now measures how deep your voice is and aims all six female voices at where a woman\'s voice really sits, instead of a fixed step up from yours. Much more convincing for deep voices. Characters you already made keep their sound until you tap "Use the new ones".'],
   ['0.36.0', 'First version: record your own voice line by line from a script, turn it into any of 18 game characters with real pitch, voice size and speed controls that work separately, compare with the original at any moment, and export evenly loud, tidily named WAVs with a manifest.'],
 ];
 
@@ -16,7 +18,7 @@ export function openHowTo() {
     step('🎙️', '3. Record', 'Read the big words. Press ●, say it, press ■. Hear it back as you and as the character, then Keep & next line.'),
     step('🎛️', '4. Tweak the voice', 'Tap a voice card, then nudge the sliders. Hold ✋ to hear the original. Your recording is never changed: every setting is applied on top.'),
     step('📦', '5. Approve and export', 'Approve the lines you like, then download them all as one zip of evenly loud WAVs plus a list of what is what.'),
-    step('👩', 'Making a feminine voice', 'Voice size does most of the work, pitch only a little. Speak softly, a touch higher and lighter than normal, with a slight smile. If it turns into a cartoon, bring Pitch down before Voice size.'),
+    step('👩', 'Making a feminine voice', 'Start with Test my voice: it measures how deep your voice is and fits the female voices to you. Then speak softly and lightly, with a slight smile. If it turns into a cartoon, bring Pitch down before Voice size.'),
     step('📱', 'A good recording', 'Same distance from the mic every take. A quiet room with soft furnishings: a phone on a cushion beats a fancy mic in a tiled kitchen.'),
     h('p', { class: 'hint' }, 'Keyboard: Space plays or pauses · R records and stops · hold A for the original · ← → change line. Everything saves on this device as you go.'),
     h('p', { class: 'privacy' }, '🔒 ' + PRIVACY));
@@ -35,6 +37,7 @@ export function openSettings() {
     h('h3', {}, 'Recording'),
     row('3-2-1 countdown', toggle(settings.get('countdown', true), v => settings.set('countdown', v)), 'A moment to breathe in before each take'),
     row('Phone call clean-up', toggle(settings.get('callCleanup', false), v => settings.set('callCleanup', v)), 'Your device\'s own noise and echo removal. Off gives the cleanest characters; on helps in a noisy room'),
+    h('div', { class: 'row' }, h('label', {}, 'Fit to my voice', h('small', { class: 'hint' }, getFit() ? `On: your voice is about ${Math.round(getFit().hz)} Hz, and the female voices are fitted to it` : 'Not set: Test my voice measures yours and fits the female voices to it')), h('button', { class: 'btn ghost', onclick: () => { s.close(); go('test'); } }, getFit() ? 'Redo' : 'Measure')),
     h('h3', {}, 'Data'),
     h('div', { class: 'row' }, h('label', {}, 'Storage', used), h('button', { class: 'btn ghost', onclick: openStorage }, 'Open')),
     row('Reset Voice Lab data', h('button', { class: 'btn danger', onclick: async () => {

@@ -6,7 +6,7 @@
 // take = { id, n, duration, sampleRate, size, created, source: 'mic' | 'file', name, edit: { start, end, fadeIn, fadeOut }, peaks }
 // The sound itself (a WAV of the untouched recording) lives in the `takes` store under the take's id.
 import { cleanVoice, sameVoice, PARAMS } from './params.js';
-import { PRESET_BY_ID } from './presets.js';
+import { PRESET_BY_ID, isOlder } from './presets.js';
 
 export const uid = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 export const COLORS = ['#7c5cff', '#2fd3a0', '#ffb547', '#ff6b8b', '#4fb3ff', '#c38bff', '#9be15d', '#ff8f4f'];
@@ -67,11 +67,12 @@ export function counts(p, characterId = null) {
   return o;
 }
 export const bytesOf = p => p.lines.reduce((n, l) => n + l.takes.reduce((m, t) => m + t.size, 0), 0);
-/** Which preset a voice is (id), and whether it has been changed. customs: [{ id, name, voice }] */
+/** Which preset a voice is (id), whether it has been changed, or is the preset as it was before (older). customs: [{ id, name, voice }] */
 export function presetState(presetId, voice, customs = []) {
   const p = PRESET_BY_ID[presetId] || customs.find(c => c.id === presetId);
-  if (!p) return { id: null, name: 'Custom voice', icon: '🎛️', modified: false };
-  return { id: p.id, name: p.name, icon: p.icon || '🎛️', modified: !sameVoice(p.voice, voice) };
+  if (!p) return { id: null, name: 'Custom voice', icon: '🎛️', modified: false, older: false };
+  const older = isOlder(p, voice);
+  return { id: p.id, name: p.name, icon: p.icon || '🎛️', older, modified: !older && !sameVoice(p.voice, voice) };
 }
 /** A take gets the next free number, even if earlier ones were deleted. */
 export const nextTakeNumber = line => line.takes.reduce((m, t) => Math.max(m, t.n), 0) + 1;

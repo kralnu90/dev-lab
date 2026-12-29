@@ -1,10 +1,10 @@
 // The voice editor. Two ways in: a line (tweaks belong to that line until you save them to the character) or a
 // character from the Cast screen (every change is theirs, heard on one of their recordings).
 import { h, toast, promptSheet, segmented, toggle } from '../../../tileset-creator/js/ui.js';
-import { app, settings, currentLine, linesOf, place, pgo, changed, secs, loadCustoms, importAudio, dropZone, refreshScreen, put } from '../app.js';
+import { app, settings, go, currentLine, linesOf, place, pgo, changed, secs, loadCustoms, importAudio, dropZone, refreshScreen, put } from '../app.js';
 import { characterOf, takeOf, voiceOf, statusOf, presetState, presetIdOf, ICONS } from '../model.js';
 import { PARAMS, GROUPS, SWITCHES, SHADOW_DIRS, cleanVoice, sameVoice } from '../params.js';
-import { tipFor } from '../presets.js';
+import { tipFor, getFit, PRESET_BY_ID } from '../presets.js';
 import { projectShell, lineStepper, charChip, empty, paramSlider, voiceOptions, voiceById, openMyVoices, pickLine, plural, statusBadge } from './common.js';
 import { referenceLine } from './cast.js';
 import { waveform } from './waveform.js';
@@ -88,9 +88,15 @@ export function voiceView(root, { lineId = null, charId = null }) {
   function drawBar() {
     const st = presetState(presetId, voice, app.customs), own = !cast && !!line.voice, base = voiceById(presetId);
     const sharing = cast ? null : linesOf(c.id).length;
-    bar.replaceChildren(...[h('div', { class: 'vb-top' }, h('b', {}, `${st.icon} ${st.name}`), st.modified ? h('span', { class: 'mod' }, '● Modified') : null, h('span', { class: 'grow' }), st.modified && base ? h('button', { class: 'btn ghost small', onclick: () => setVoice(base.voice, presetId) }, '↺ Reset') : null),
+    bar.replaceChildren(...[h('div', { class: 'vb-top' }, h('b', {}, `${st.icon} ${st.name}`), st.modified || st.older ? h('span', { class: 'mod' }, st.older ? '● Older settings' : '● Modified') : null, h('span', { class: 'grow' }), (st.modified || st.older) && base ? h('button', { class: 'btn ghost small', onclick: () => setVoice(base.voice, presetId) }, st.older ? '🎯 Use the new ones' : '↺ Reset') : null),
+      fitNote(),
       own ? h('p', { class: 'vb-msg' }, `Just for this line. ${c.name} normally sounds different.`) : h('p', { class: 'hint' }, cast ? `This is ${c.name}'s voice. Changes save as you go.` : `${c.name}'s voice${sharing > 1 ? `, used on ${plural(sharing, 'line')}` : ''}.`),
       own ? h('div', { class: 'two' }, h('button', { class: 'btn', onclick: saveToCharacter }, `Save to ${c.name}`), h('button', { class: 'btn ghost', onclick: () => setVoice(c.voice, c.presetId) }, `Use ${c.name}'s`)) : null].filter(Boolean));
+  }
+  /** The women aim at a place, so they need to know where your voice starts. */
+  function fitNote() {
+    if (!(PRESET_BY_ID[presetId] || {}).fit) return null; const m = getFit();
+    return m ? h('p', { class: 'hint' }, `🎯 Fitted to your voice (about ${Math.round(m.hz)} Hz).`) : h('div', { class: 'fit-ask' }, h('p', { class: 'hint' }, 'This voice works far better when it knows how deep yours is.'), h('button', { class: 'btn ghost small', onclick: () => go('test') }, '🎯 Fit to my voice'));
   }
   function saveToCharacter() {
     const old = { voice: c.voice, presetId: c.presetId, icon: c.icon }, mine = { voice: line.voice, presetId: line.presetId };
