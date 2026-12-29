@@ -61,7 +61,7 @@ if (shot.result?.data) {
 }
 // Open every tool page (folder addresses, the way the launcher links them) and check each one
 // really is that tool's page with all its files loaded.
-const TOOLS = ['pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio-lab', 'storyboard'];
+const TOOLS = ['pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio-lab', 'storyboard', 'voice-lab'];
 const pageExpr = `JSON.stringify({
   url: location.href, title: document.title, launcher: !!document.getElementById('toolGrid'),
   sheets: [...document.styleSheets].map(s => { try { return s.cssRules.length; } catch (e) { return -1; } }),

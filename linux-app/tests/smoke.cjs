@@ -69,7 +69,7 @@ const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-
     assert(regs === 0, 'registrations: ' + regs);
   });
 
-  for (const [dir, ready] of [['studio-art', '.home-head'], ['tileset-creator', 'body'], ['sound-lab', 'body'], ['audio-lab', 'body'], ['storyboard', 'body'], ['pixel-art', 'body']]) {
+  for (const [dir, ready] of [['studio-art', '.home-head'], ['tileset-creator', 'body'], ['sound-lab', 'body'], ['audio-lab', 'body'], ['storyboard', 'body'], ['voice-lab', '.home-head'], ['pixel-art', 'body']]) {
     await step(`${dir} opens with no errors`, async () => {
       const before = errors.length;
       await win.goto(`app://lab/${dir}/`);

@@ -1,7 +1,7 @@
 // Kralnu Dev Lab for Linux (Electron). The whole web lab is copied into www/ (npm run stage) and served from a
 // private app://lab/ address, so ES modules, IndexedDB and fetch() work as they do on the website, offline.
 // Saving: Electron turns the lab's <a download> links into the system Save dialog. Links to other sites open in
-// your normal browser. Microphone access (Sound Lab, Audio Lab) is allowed; nothing else is asked for.
+// your normal browser. Microphone access (Sound Lab, Audio Lab, Voice Lab) is allowed; nothing else is asked for.
 'use strict';
 const { app, BrowserWindow, protocol, shell, session, Menu, nativeImage, ipcMain } = require('electron');
 const path = require('node:path');

@@ -1,0 +1,152 @@
+// Voice Lab unit tests (Node, no dependencies):  node voice-lab/tests/unit.test.mjs
+// The voice engine on made-up speech whose pitch and resonances are known: pitch, size and speed move on their own,
+// loudness and limiter, trimming, the same result every time; then WAV, zip, script reading, file names, presets,
+// the manifest, project clean-up and the sw.js list.
+import fs from 'node:fs';
+import { prepare, renderVoice, MAX_TAKE_SEC } from '../js/dsp/chain.js';
+import * as FX from '../js/dsp/fx.js';
+import * as P from '../js/params.js';
+import { PRESETS, PRESET_BY_ID, TEST_PRESETS, tipFor } from '../js/presets.js';
+import * as M from '../js/model.js';
+import { encodeWAV, parseWAV } from '../../audio-lab/js/util/wav.js';
+import { makeZip, readZip } from '../../audio-lab/js/util/zip.js';
+import { vowel, hiss, silence, join, noise, babble } from './fixture.mjs';
+
+let pass = 0, fail = 0;
+async function test(name, fn) { try { const r = await fn(); pass++; console.log('  ✓ ' + name + (typeof r === 'string' ? `  (${r})` : '')); } catch (e) { fail++; console.log('  ✗ ' + name + '\n      ' + (e && e.stack || e)); } }
+const eq = (a, b, m) => { const A = JSON.stringify(a), B = JSON.stringify(b); if (A !== B) throw new Error(`${m || ''} expected ${B} got ${A}`); };
+const ok = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
+const SR = 44100;
+
+/* ---------- measuring (separate from the engine's own pitch tracker) ---------- */
+/** Fundamental by autocorrelation over the middle of the sound. */
+function pitchOf(x, sr = SR, lo = 45, hi = 420) {
+  const W = Math.round(sr * 0.12), vals = [];
+  for (let at = Math.round(x.length * 0.25); at + 2 * W < x.length * 0.8; at += Math.round(sr * 0.05)) {
+    const T1 = Math.round(sr / lo), T0 = Math.round(sr / hi), r = new Float32Array(T1 + 2); let best = 0;
+    for (let T = T0; T <= T1; T++) { let s = 0, a = 0, b = 0; for (let i = 0; i < W; i += 2) { const p = x[at + i], q = x[at + i + T]; s += p * q; a += p * p; b += q * q; } r[T] = s / Math.sqrt(a * b + 1e-12); if (r[T] > best) best = r[T]; }
+    let T = T0; while (T < T1 && !(r[T] > best * 0.92 && r[T] >= r[T - 1] && r[T] >= r[T + 1])) T++;
+    const d = (r[T - 1] - r[T + 1]) / (2 * (r[T - 1] - 2 * r[T] + r[T + 1]) || 1); vals.push(sr / (T + d));
+  }
+  vals.sort((a, b) => a - b); return vals[vals.length >> 1];
+}
+/** Level around a frequency (Goertzel over a band) and where the resonance peak lies between lo and hi. */
+function levelAt(x, f, sr = SR) { const N = Math.min(x.length, 16384), o = (x.length - N) >> 1, w = 2 * Math.PI * f / sr; let a = 0, b = 0; for (let i = 0; i < N; i++) { const v = x[o + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); a += v * Math.cos(w * i); b += v * Math.sin(w * i); } return a * a + b * b; }
+/** Centre of a resonance: energy-weighted mean of the harmonics near its peak. */
+function resonance(x, f0, lo, hi) { let best = 0, at = 0; const h = []; for (let k = Math.ceil(lo / f0); k * f0 <= hi; k++) { const e = levelAt(x, k * f0); h.push([k * f0, e]); if (e > best) { best = e; at = k * f0; } } let s = 0, w = 0; for (const [f, e] of h) if (Math.abs(f - at) < f0 * 2.5) { s += f * e; w += e; } return s / w; }
+const mid = x => x.subarray(Math.round(x.length * 0.2), Math.round(x.length * 0.8));
+const peakDb = ch => { let p = 0; for (const c of ch) for (const v of c) p = Math.max(p, Math.abs(v)); return 20 * Math.log10(p); };
+const rmsOf = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+
+const PLAIN = { cleanup: false, trimSilence: false }; // only the pitch / size / speed part
+const steady = noise(vowel({ sec: 1.6, f0: 120 }), 0.0003), pv = await prepare([steady], SR, SR);
+const go = (v, e, o) => renderVoice(pv, { ...PLAIN, ...v }, e, o);
+const speech = babble(), ps = await prepare([speech], SR, SR);
+
+/* ---------- the voice engine ---------- */
+await test('pitch: ±12, +4, +7 and −5 semitones land on the note and keep the length within 2%', async () => {
+  const f = pitchOf(steady), out = [];
+  for (const st of [4, 12, -12, 7, -5]) { const r = await go({ pitch: st }), x = r.channels[0], want = f * 2 ** (st / 12), got = pitchOf(x), err = 1200 * Math.log2(got / want); ok(Math.abs(err) < 25, `${st} st: wanted ${want.toFixed(1)} Hz, got ${got.toFixed(1)}`); const len = x.length / steady.length; ok(Math.abs(len - 1) < 0.02, `${st} st length ×${len}`); out.push(`${st > 0 ? '+' : ''}${st}: ${err.toFixed(0)} cents, ×${len.toFixed(3)}`); }
+  return out.join('; ');
+});
+await test('speed: 50, 75, 125 and 150% change the length and not the pitch', async () => {
+  const f = pitchOf(steady), out = [];
+  for (const sp of [50, 75, 125, 150]) { const x = (await go({ speed: sp })).channels[0], len = x.length / steady.length * sp / 100, err = 1200 * Math.log2(pitchOf(x) / f); ok(Math.abs(len - 1) < 0.02, `${sp}% length off ×${len}`); ok(Math.abs(err) < 20, `${sp}% pitch moved ${err} cents`); out.push(`${sp}%: ×${len.toFixed(3)}, ${err.toFixed(0)} cents`); }
+  return out.join('; ');
+});
+await test('voice size: ±20% moves the resonances the right way and leaves the pitch alone', async () => {
+  const f = pitchOf(steady), out = [], F2 = resonance(mid(steady), f, 900, 1600), F3 = resonance(mid(steady), f, 2000, 3300);
+  for (const s of [20, -20]) {
+    const x = (await go({ size: s })).channels[0], g = pitchOf(x), k = 1 + s / 100, a = resonance(mid(x), g, 900 * k, 1600 * k) / F2, b = resonance(mid(x), g, 2000 * k, 3300 * k) / F3;
+    ok(Math.abs(1200 * Math.log2(g / f)) < 20, `pitch moved to ${g}`); for (const q of [a, b]) ok(Math.abs(q - k) < 0.07, `${s}%: resonances ×${a.toFixed(3)}, ×${b.toFixed(3)}`); out.push(`${s > 0 ? '+' : ''}${s}%: ×${a.toFixed(2)} ×${b.toFixed(2)}`);
+  }
+  return out.join('; ');
+});
+await test('pitch alone leaves the resonances where they were (no chipmunk)', async () => {
+  const f = pitchOf(steady), x = (await go({ pitch: 5 })).channels[0], g = pitchOf(x), q = resonance(mid(x), g, 2000, 3300) / resonance(mid(steady), f, 2000, 3300); ok(Math.abs(q - 1) < 0.07, `moved ×${q}`); return `×${q.toFixed(3)} at +5 st`;
+});
+await test('all three at once: each lands on its own target', async () => {
+  const f = pitchOf(steady), x = (await go({ pitch: 4, size: 18, speed: 80 })).channels[0]; ok(Math.abs(1200 * Math.log2(pitchOf(x) / f) - 400) < 25, 'pitch'); ok(Math.abs(x.length / steady.length * 0.8 - 1) < 0.02, 'length');
+  const q = resonance(mid(x), pitchOf(x), 2200, 3900) / resonance(mid(steady), f, 2000, 3300); ok(Math.abs(q - 1.18) < 0.07, 'size ×' + q);
+});
+await test('hiss sounds (s, sh) survive a big change instead of vanishing', async () => {
+  const x = noise(join(vowel({ sec: 0.5 }), hiss({ sec: 0.25, amp: 0.08 }), vowel({ sec: 0.5 }))), p = await prepare([x], SR, SR), y = (await renderVoice(p, { ...PLAIN, normalize: false, pitch: 4, size: 18 })).channels[0];
+  const a = Math.round(0.54 * SR), b = Math.round(0.71 * SR), d = 20 * Math.log10(rmsOf(y.subarray(a, b)) / rmsOf(x.subarray(a, b))); ok(Math.abs(d) < 5, `hiss level changed ${d.toFixed(1)} dB`); return `${d.toFixed(1)} dB`;
+});
+await test('melody 0 gives one flat note', async () => {
+  const x = noise(vowel({ sec: 1.6, f0: 120, glide: 0.5 })), p = await prepare([x], SR, SR), y = (await renderVoice(p, { ...PLAIN, melody: 0 })).channels[0], n = y.length, a = pitchOf(y.subarray(0, n >> 1)), b = pitchOf(y.subarray(n >> 1)); ok(Math.abs(1200 * Math.log2(b / a)) < 40, `${a} → ${b}`);
+});
+await test('very hot input never passes −1 dBFS, very quiet input comes up to the same loudness', async () => {
+  const out = [];
+  for (const [n, g] of [['hot', 4], ['quiet', 0.02]]) { const x = Float32Array.from(speech, v => Math.max(-1, Math.min(1, v * g))), r = await renderVoice(await prepare([x], SR, SR), {}); ok(peakDb(r.channels) <= -1, `${n} peak ${peakDb(r.channels)}`); ok(Math.abs(r.lufs - FX.TARGET_LUFS) < 1.2, `${n} loudness ${r.lufs}`); out.push(`${n}: ${r.lufs.toFixed(1)} LUFS, peak ${peakDb(r.channels).toFixed(2)} dB`); }
+  const loud = await renderVoice(ps, { volume: 12, bass: 12, treble: 12, rough: 100 }); ok(peakDb(loud.channels) <= -1, 'everything up: ' + peakDb(loud.channels)); return out.join('; ');
+});
+await test('the limiter itself holds the ceiling on a square wave at +12 dB', () => { const x = Float32Array.from({ length: SR }, (_, i) => (i % 200 < 100 ? 4 : -4)); const o = FX.limit([x], SR); const c = Array.isArray(o) ? o : [x]; ok(peakDb(c) <= -1, peakDb(c)); });
+await test('normalise off keeps the level you recorded (still limited)', async () => { const x = Float32Array.from(speech, v => v * 0.2), r = await renderVoice(await prepare([x], SR, SR), { ...PLAIN, normalize: false }); const d = 20 * Math.log10(rmsOf(r.channels[0]) / rmsOf(x)); ok(Math.abs(d) < 1.5, `level moved ${d.toFixed(1)} dB`); });
+await test('trim silence: cuts the ends, keeps a quiet word start', async () => {
+  const soft = hiss({ sec: 0.12, amp: 0.012 }), x = noise(join(silence(1), soft, vowel({ sec: 0.6 }), silence(1.2)), 0.0003), r = await renderVoice(await prepare([x], SR, SR), { trimSilence: true });
+  ok(r.start > 0.7 && r.start <= 0.97, `starts at ${r.start} (the soft start is at 1.00)`); ok(r.end >= 1.72 && r.end < 2.05, `ends at ${r.end} (the word ends at 1.72)`); const off = await renderVoice(await prepare([x], SR, SR), { trimSilence: false }); ok(Math.abs(off.end - off.start - 2.92) < 0.01, 'switch off keeps all of it'); return `kept ${r.start.toFixed(2)}–${r.end.toFixed(2)} s of 1.00–1.72`;
+});
+await test('silence in, silence out: no crash, no boosted hiss', async () => { const r = await renderVoice(await prepare([noise(silence(1), 0.00005)], SR, SR), PRESET_BY_ID.demon.voice); ok(r.silent && peakDb(r.channels) < -40, `${r.silent} ${peakDb(r.channels)}`); const z = await renderVoice(await prepare([silence(0.5)], SR, SR), {}); ok(z.channels[0].every(Number.isFinite)); });
+await test('trim handles and fades: only that part, silent at both ends', async () => { const r = await go({}, { start: 0.4, end: 1.0, fadeIn: 200, fadeOut: 300 }), x = r.channels[0]; ok(Math.abs(x.length / SR - 0.6) < 0.01, x.length / SR); ok(Math.abs(x[5]) < 0.01 && Math.abs(x[x.length - 5]) < 0.01); ok(rmsOf(x.subarray(0, 2000)) < rmsOf(x.subarray(12000, 14000)) * 0.4, 'fade in'); });
+await test('preview = export: the same settings give the same samples, in any order', async () => {
+  const v = PRESET_BY_ID.witch.voice, p2 = await prepare([speech], SR, SR), a = await renderVoice(p2, v), first = Float32Array.from(a.channels[0]); await renderVoice(ps, PRESET_BY_ID.demon.voice); await renderVoice(ps, { ...v, space: 0 }); const b = await renderVoice(ps, v);
+  eq(first.length, b.channels[0].length); for (let i = 0; i < first.length; i++) if (first[i] !== b.channels[0][i]) throw new Error('differs at ' + i);
+});
+await test('48 kHz and stereo: same length in seconds, two sides, same loudness', async () => { const v = PRESET_BY_ID.demon.voice, a = await renderVoice(ps, v), b = await renderVoice(await prepare([speech], SR, 48000), v, {}, { stereo: true }); eq([b.sampleRate, b.channels.length], [48000, 2]); ok(Math.abs(a.channels[0].length / SR - b.channels[0].length / 48000) < 0.25); ok(Math.abs(a.lufs - b.lufs) < 1); ok(b.channels[0].some((q, i) => Math.abs(q - b.channels[1][i]) > 1e-3), 'the room is wide'); });
+await test('every preset: right loudness, never over −1 dBFS, length follows its speed', async () => {
+  let worst = -99; const base = (await renderVoice(ps, PRESET_BY_ID.natural.voice));
+  for (const q of PRESETS) { const r = await renderVoice(ps, q.voice), pk = peakDb(r.channels); worst = Math.max(worst, pk); ok(pk <= -1, `${q.id} peak ${pk}`); ok(Math.abs(r.lufs - FX.TARGET_LUFS) < 1.6, `${q.id} ${r.lufs.toFixed(1)} LUFS`); ok(r.channels[0].every(Number.isFinite), q.id + ' has bad samples'); const dry = (r.end - r.start) / r.tempo; ok(r.channels[0].length / SR >= dry * 0.98 && Math.abs(r.start - base.start) < 1e-6, q.id + ' length'); }
+  return `18 voices, highest peak ${worst.toFixed(2)} dB`;
+});
+await test('a cancelled render stops at the next checkpoint', async () => { let n = 0; try { await renderVoice(ps, PRESET_BY_ID.orc.voice, {}, { step: async () => { if (++n === 2) throw new Error('cancelled'); } }); ok(false, 'ran on'); } catch (e) { eq(e.message, 'cancelled'); } });
+await test('a two-minute take renders without trouble', async () => { const one = babble(), x = new Float32Array(120 * SR); for (let i = 0; i < x.length; i++) x[i] = one[i % one.length]; const t = performance.now(), p = await prepare([x], SR, SR), t1 = performance.now(), r = await renderVoice(p, PRESET_BY_ID['female-lead'].voice), t2 = performance.now(); ok(Math.abs((r.end - r.start) / r.tempo - r.channels[0].length / SR) < 0.5); ok(peakDb(r.channels) <= -1); ok(MAX_TAKE_SEC >= 120); return `listen ${((t1 - t) / 1000).toFixed(1)} s, render ${((t2 - t1) / 1000).toFixed(1)} s`; });
+
+/* ---------- files ---------- */
+await test('WAV: header, rate, channels, length and samples survive a round trip', () => {
+  for (const [sr, n] of [[44100, 1], [48000, 2]]) { const ch = Array.from({ length: n }, (_, c) => Float32Array.from({ length: 1234 }, (_, i) => Math.sin(i * 0.05 + c) * 0.8)), b = encodeWAV(ch, sr, 16), v = new DataView(b), tag = o => String.fromCharCode(...new Uint8Array(b, o, 4)); eq([tag(0), tag(8), tag(12), tag(36)], ['RIFF', 'WAVE', 'fmt ', 'data']); eq([v.getUint32(4, true), v.getUint16(20, true), v.getUint16(22, true), v.getUint32(24, true), v.getUint16(34, true), v.getUint32(40, true)], [b.byteLength - 8, 1, n, sr, 16, 1234 * 2 * n]); const w = parseWAV(b); eq([w.sampleRate, w.channels.length, w.channels[0].length], [sr, n, 1234]); ok(w.channels.every((c, k) => c.every((q, i) => Math.abs(q - ch[k][i]) < 1e-4))); }
+});
+await test('zip: opens, names in order, contents identical byte for byte', async () => { const a = new Uint8Array(5000).map((_, i) => i * 7), files = [{ name: 'game_guard_l001_t1.wav', data: a }, { name: 'manifest.csv', data: 'é,"x"\r\n' }], u = new Uint8Array(await (await makeZip(files)).arrayBuffer()), z = await readZip(u); const list = Array.isArray(z) ? z : [...z.entries ? z.entries() : Object.entries(z)].map(([name, data]) => ({ name, data })); eq(list.map(f => f.name), files.map(f => f.name)); const by = async f => { const d = f.data || f.bytes; return d instanceof Uint8Array ? d : new Uint8Array(await (d.arrayBuffer ? d.arrayBuffer() : d)); }; eq([...await by(list[0])], [...a]); eq(new TextDecoder('utf-8', { ignoreBOM: true }).decode(await by(list[1])), 'é,"x"\r\n'); });
+await test('file names: always lower-case a-z 0-9 - _, never empty', () => {
+  eq([M.slug('Crystal Circuit — Act 1'), M.slug('Żółć & Søn'), M.slug('../../some/file'), M.slug('💀'), M.slug("Guard's  Dog"), M.slug('a_b')], ['crystal-circuit-act-1', 'zo-c-son', 'some-file', 'untitled', 'guards-dog', 'a-b']);
+  const p = M.newProject('Crystal Circuit!'); p.characters.push(M.newCharacter(p, 'Guard Captain')); const l = M.newLine(p, p.characters[0].id, 'Hi'); p.lines.push(l); l.takes.push(M.normalizeTake({ id: 'x', n: 3, duration: 1 })); eq(M.fileName(p, l, l.takes[0]), 'crystal-circuit_guard-captain_l001_t3.wav'); p.name = '💀'; p.characters[0].name = '???'; ok(/^[a-z0-9_-]+\.wav$/.test(M.fileName(p, l, l.takes[0])), M.fileName(p, l, l.takes[0]));
+});
+
+/* ---------- scripts ---------- */
+const read = (t, o) => { const r = M.parseScript(t, { currentName: 'Narrator', characters: [{ id: '1', name: 'Narrator' }], ...o }); return [r.lines.map(l => [l.name, l.text]), r.created]; };
+await test('script: tags make characters, plain lines go to the current one', () => eq(read('GUARD: Halt!\nMIRA: Please.\n\nThe gate creaks.\nguard: Go on, then.'), [[['Guard', 'Halt!'], ['Mira', 'Please.'], ['Narrator', 'The gate creaks.'], ['Guard', 'Go on, then.']], ['Guard', 'Mira']]));
+await test('script: a tag alone covers the lines under it; directions become notes', () => { eq(read('OLD TOM:\nEvening.\nCold out.'), [[['Old Tom', 'Evening.'], ['Old Tom', 'Cold out.']], ['Old Tom']]); const r = M.parseScript('MIRA (whispering): Shh.', { currentName: 'X' }); eq([r.lines[0].notes, r.lines[0].text], ['whispering', 'Shh.']); });
+await test('script: talk with a colon in it is not a character', () => { for (const s of ['Listen to me: run.', 'Meet me at 10:30 sharp', 'See https://kralnugames.com', 'I have one rule, and it is this: never look back.']) eq(read(s), [[['Narrator', s]], []], s); });
+await test('script: bullets, numbers, bold tags, Windows line ends, ignored names', () => { eq(read('1. GUARD: One\r\n- **MIRA:** Two'), [[['Guard', 'One'], ['Mira', 'Two']], ['Guard', 'Mira']]); eq(read('NOTE: keep this', { ignore: new Set(['note']) }), [[['Narrator', 'NOTE: keep this']], []]); });
+await test('script: adding it to a project numbers the lines and matches names whatever the case', () => { const p = M.newProject('G'); p.characters.push(M.newCharacter(p, 'Guard')); const r = M.addScript(p, M.parseScript('GUARD: a\nElf King: b\nc', { characters: p.characters, currentName: 'Guard' }), p.characters[0].id); eq([r.added, r.created.map(c => c.name), p.lines.map(l => [M.lineCode(l), M.characterOf(p, l).name])], [3, ['Elf King'], [['l001', 'Guard'], ['l002', 'Elf King'], ['l003', 'Guard']]]); });
+
+/* ---------- voices ---------- */
+await test('presets: the 18 asked for, with the pitch, size and speed they were specified with', () => {
+  const want = { natural: [0, 0, 100], 'female-lead': [4, 18, 102], 'female-soft': [3, 22, 98], villainess: [2, 12, 94], 'elder-woman': [3, 8, 92], elf: [3, 15, 100], witch: [2, 10, 95], 'young-hero': [2, 10, 104], knight: [-1, -5, 100], 'tavern-keeper': [-2, -8, 98], 'deep-narrator': [-4, -12, 94], 'dwarf-smith': [-5, -18, 96], goblin: [6, 25, 108], orc: [-7, -25, 92], demon: [-8, -20, 90], ghost: [3, 10, 92], robot: [0, 0, 100], radio: [0, 0, 100] };
+  eq(Object.fromEntries(PRESETS.map(p => [p.id, [p.voice.pitch, p.voice.size, p.voice.speed]])), want); for (const p of PRESETS) { eq(P.cleanVoice(p.voice), p.voice, p.id); ok(tipFor(p.id).length > 30); } ok(!PRESETS.some(p => /child|kid|boy|girl|toddler/i.test(p.name + p.about))); ok(TEST_PRESETS.every(i => PRESET_BY_ID[i]));
+});
+await test('a voice survives saving and loading; junk becomes safe values', () => { const v = P.cleanVoice({ ...PRESET_BY_ID.demon.voice, pitch: -7.3 }); eq(P.cleanVoice(JSON.parse(JSON.stringify(v))), v); const j = P.cleanVoice({ pitch: 99, size: 'x', speed: null, echo: NaN, shadowDir: 'left', cleanup: 'yes', evil: 1 }); eq([j.pitch, j.size, j.speed, j.echo, j.shadowDir, j.cleanup, 'evil' in j], [12, 0, 100, 0, 'down', true, false]); });
+await test('"Modified" shows only when a slider really differs', () => { const v = PRESET_BY_ID.elf.voice; eq([M.presetState('elf', { ...v }).modified, M.presetState('elf', { ...v, pitch: 3.1 }).modified, M.presetState('gone', v).name], [false, true, 'Custom voice']); eq([P.formatParam('pitch', 4), P.formatParam('size', -18), P.formatParam('speed', 95)], ['+4.0 st', '−18%', '95%']); });
+
+/* ---------- projects and the manifest ---------- */
+function sample() { const p = M.newProject('Crystal Circuit'); p.characters.push(M.newCharacter(p, 'Guard', 'knight'), M.newCharacter(p, 'Mira', 'female-lead')); const [g, m] = p.characters; const add = (c, t, n, ap) => { const l = M.newLine(p, c.id, t); for (let i = 1; i <= n; i++) { l.takes.push(M.normalizeTake({ id: `${l.num}-${i}`, n: i, duration: 2, size: 100 })); l.chosen = `${l.num}-${i}`; } l.approved = ap; p.lines.push(l); return l; }; add(g, 'Halt, "you"!', 2, true); add(m, 'Please, no.', 1, true); add(m, '=not a sum', 1, false); add(g, 'Unrecorded', 0, false); return p; }
+await test('statuses and progress', () => { const p = sample(); eq(M.counts(p), { total: 4, todo: 1, recorded: 1, approved: 2 }); eq(M.counts(p, p.characters[1].id).total, 2); p.lines[3].approved = true; eq(M.statusOf(p.lines[3]), 'todo', 'nothing recorded is never approved'); });
+await test('export lists: approved, one character, one line', () => { const p = sample(); eq(M.exportList(p, { kind: 'all' }).map(x => x.file), ['crystal-circuit_guard_l001_t2.wav', 'crystal-circuit_mira_l002_t1.wav']); eq(M.exportList(p, { kind: 'character', id: p.characters[1].id }).length, 2); eq(M.exportList(p, { kind: 'line', id: p.lines[3].id }).length, 0); });
+await test('manifest: every field, full settings, CSV that spreadsheets read safely', () => {
+  const p = sample(); p.lines[1].voice = P.cleanVoice({ ...p.characters[1].voice, pitch: 5 }); p.lines[1].presetId = 'female-lead';
+  const rows = [...M.exportList(p, { kind: 'all' }), ...M.exportList(p, { kind: 'line', id: p.lines[2].id })].map(i => M.manifestRow(p, i, { duration: 1.23456, lufs: -16.04, peakDb: -1.02 }));
+  eq([rows[0].filename, rows[0].project, rows[0].character, rows[0].text, rows[0].take, rows[0].durationSec, rows[0].preset], ['crystal-circuit_guard_l001_t2.wav', 'Crystal Circuit', 'Guard', 'Halt, "you"!', 2, 1.235, 'Knight']); eq(rows[1].preset, 'Female Lead (modified)'); eq(rows[1].settings, P.cleanVoice(p.lines[1].voice)); eq(Object.keys(rows[0].settings).length, Object.keys(P.DEFAULTS).length);
+  const csv = M.manifestCsv(rows), lines = csv.replace('\ufeff', '').trim().split('\r\n'); eq(lines.length, 4); ok(lines[1].includes('"Halt, ""you""!"')); ok(lines[3].includes("'=not a sum"), 'no formulas'); const cols = lines[2].split(',').length, heads = lines[0].split(','); for (const k of ['filename', 'project', 'character', 'text', 'take', 'duration_sec', 'preset', ...P.PARAMS.map(q => q.key), 'cleanup', 'trimSilence', 'normalize', 'shadowDir']) ok(heads.includes(k), k); eq(lines[1].match(/("([^"]|"")*"|[^,]*)(,|$)/g).filter((s, i, a) => i < a.length - (a[a.length - 1] === '' ? 1 : 0)).length, heads.length); ok(cols > 30);
+});
+await test('damaged projects are repaired, not trusted', () => { const p = M.normalizeProject({ name: 'X', characters: [{ id: 'a', name: 'A', color: 'red', voice: { pitch: 500 } }], lines: [{ id: '1', num: 4, characterId: 'zzz', takes: [{ id: 't', duration: 2, edit: { start: 5, end: -1, fadeIn: 9999 } }], chosen: 'nope', approved: true }, { id: '2', num: 4, characterId: 'a', approved: true }, null], nextLine: 1 }); eq([p.characters[0].voice.pitch, /^#/.test(p.characters[0].color), p.lines.length, p.lines[0].characterId, p.lines[0].chosen, p.lines[0].takes[0].edit, p.lines[1].approved], [12, true, 2, 'a', 't', { start: 2, end: 2, fadeIn: 500, fadeOut: 0 }, false]); eq(new Set(p.lines.map(l => l.num)).size, 2, 'line numbers stay unique'); ok(p.nextLine > Math.max(...p.lines.map(l => l.num))); ok(M.normalizeProject(null).characters.length === 1); });
+await test('take numbers are never reused while a later take exists', () => { const l = { takes: [{ n: 1 }, { n: 3 }] }; eq(M.nextTakeNumber(l), 4); eq(M.nextTakeNumber({ takes: [] }), 1); });
+
+/* ---------- the lab ---------- */
+await test('lab: sw.js caches every Voice Lab file, version matches everywhere, Reset knows its database', () => {
+  const R = new URL('../../', import.meta.url), rd = f => fs.readFileSync(new URL(f, R), 'utf8'), sw = rd('sw.js'), lab = rd('shared/lab.js'), v = /VERSION = '([^']+)'/.exec(lab)[1], files = [];
+  (function walk(d) { for (const e of fs.readdirSync(new URL(d, R), { withFileTypes: true })) { if (e.name === 'tests') continue; if (e.isDirectory()) walk(d + e.name + '/'); else files.push('./' + d + e.name); } })('voice-lab/');
+  const list = [.../const VOICE_LAB = \[([\s\S]*?)\];/.exec(sw)[1].matchAll(/'([^']+)'/g)].map(m => m[1]); eq(list.slice().sort(), files.filter(f => f !== './voice-lab/index.html').sort()); ok(sw.includes('...VOICE_LAB') && /const TOOLS = \[[^\]]*'voice-lab'/.test(sw)); eq([/kdl-v([\d.]+)/.exec(sw)[1], JSON.parse(rd('version.json')).version], [v, v]); ok(/TOOL_DBS = \[[^\]]*'kralnu-voice-lab'/.test(lab)); ok(/id: 'voice-lab'/.test(lab));
+});
+await test('privacy: nothing in Voice Lab talks to the network', () => { const bad = []; (function walk(u) { for (const e of fs.readdirSync(u, { withFileTypes: true })) { const n = new URL(e.name + (e.isDirectory() ? '/' : ''), u); if (e.isDirectory()) walk(n); else if (/\.js$/.test(e.name) && /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts\(/.test(fs.readFileSync(n, 'utf8'))) bad.push(e.name); } })(new URL('../js/', import.meta.url)); eq(bad, []); });
+
+console.log(`\nVoice Lab unit: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -39,7 +39,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Sound Lab and Audio Lab can record from the microphone (asked for only when you tap Record). -->
+    <!-- Sound Lab, Audio Lab and Voice Lab can record from the microphone (asked for only when you tap Record). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- The app updates itself: it downloads the new APK and opens Android's installer (you confirm each update). -->

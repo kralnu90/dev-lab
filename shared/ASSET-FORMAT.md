@@ -24,6 +24,8 @@ Every tool saves and exports the same wrapper, so tools can open each other's wo
 | `sfx`       | sound-lab        | synth parameters (so it can be re-edited)                | WAV |
 | `track`     | audio-lab        | tempo, patterns, instruments, mix settings               | WAV |
 | `storyboard`| storyboard       | scenes, each with image/asset ids, text, sound ids, timing | JSON / PDF |
+| `voice-lines` | voice-lab      | the manifest of a batch of exported lines (see below)    | WAV / Ogg in a zip |
+| `voice-presets` | voice-lab    | saved voice settings (see below)                         | JSON |
 
 Rules:
 - `kdl` is the format version. Bump it only if the wrapper itself changes.
@@ -491,3 +493,33 @@ Send to Yard (`pixel-art/source/src/app/yard.ts`). `kdl:yard:settings` is:
 `"sound": { "id": "<Sound Lab sound>", "name": "…" }`. Again only ids are stored, read through `storyboard/js/sources.js` (read-only);
 anything deleted from its tool falls back to the Yard's own. A tag called
 `open`, `tap`, `poke` or `hit` (or the first one that plays Once) plays on a tap; `idle` and `walk` are used when present.
+
+---
+
+## Voice Lab data shapes (v1)
+
+Voice Lab keeps everything in IndexedDB (`kralnu-voice-lab`: `projects`, `meta`, `presets`, and `takes` = the untouched
+recordings as 16-bit mono WAV blobs). The voice, trim and fades are settings applied when previewing or exporting.
+
+### `voice-lines` (`manifest.json` in every exported zip; `manifest.csv` has the same rows)
+
+```json
+{ "kdl": 1, "type": "voice-lines", "tool": "voice-lab", "name": "Crystal Circuit",
+  "data": { "format": { "sampleRate": 44100, "channels": 1, "bitDepth": 16 },
+    "lines": [{ "filename": "crystal-circuit_guard_l007_t2.wav", "project": "Crystal Circuit", "character": "Guard", "lineId": "l007",
+      "text": "Halt!", "take": 2, "durationSec": 1.234, "preset": "Knight (modified)", "notes": "", "approved": true,
+      "loudnessLufs": -16.1, "peakDbfs": -1.02, "edit": { "start": 0, "end": null, "fadeIn": 0, "fadeOut": 0 },
+      "settings": { "pitch": -1, "size": -5, "speed": 100 } }] } }
+```
+`settings` always holds every slider and switch (keys, ranges and defaults: `voice-lab/js/params.js`). `edit` is in seconds of the
+original recording (fades in ms).
+
+### `voice-presets` (My voices → Export): `{ "presets": [{ "name", "icon", "voice": { …settings } }] }`
+
+### To the other tools
+- **Audio Lab's Library** (the lab's shared sound shelf, which Storyboard reads too): finished lines are written straight into
+  `kdl-audio-lab` / `samples` with Audio Lab's own storage code, in its normal sample shape, so batches are not held to the 3 MB
+  handoff limit. Id `voice-lab-<line id>` (exporting again updates the entry), `origin: 'voice-lab'`, tags `voice` + the character,
+  licence "Own recording", and the manifest row under the extra key `voiceLab`.
+- **Sound Lab**: the usual `sample` asset in `kdl:handoff:sound-lab` (one line, up to 30 s), with the manifest row under `data.voice`.
+- **Project file** (`.kdlvoice`): an ordinary zip holding the project and its takes, the same container as the Linux app's `.kdlpack` save files.

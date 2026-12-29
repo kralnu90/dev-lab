@@ -275,7 +275,7 @@ jobs:
 
           **Linux (Pop!_OS, Ubuntu, Debian, Mint):** download \`kralnu-dev-lab-v$VERSION-linux-amd64.deb\` and open it with your software installer (or run \`sudo apt install ./kralnu-dev-lab-v$VERSION-linux-amd64.deb\`), then find Kralnu Dev Lab in your app list. To update, press **Update** when the app says there's a new version (it asks for your password, installs over the old one and restarts), or install the newer .deb the same way: your work stays. **Any other Linux:** download the \`.AppImage\`, make it executable (right-click → Properties → Allow executing, or \`chmod +x\`) and double-click it (it needs libfuse2).
 
-          Every tool is inside the apps (Pixel Art, Studio Art, Tileset Creator, Sound Lab, Audio Lab, Storyboard), so they work offline from the first launch. On Android, saving opens the share sheet; on Linux, the normal Save dialog.
+          Every tool is inside the apps (Pixel Art, Studio Art, Tileset Creator, Sound Lab, Audio Lab, Storyboard, Voice Lab), so they work offline from the first launch. On Android, saving opens the share sheet; on Linux, the normal Save dialog.
 
           The web version is still at https://kralnu90.github.io/dev-lab/
           NOTES

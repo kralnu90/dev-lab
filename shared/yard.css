@@ -15,11 +15,18 @@
   .yard-on main .tile{min-height:92px;padding:8px;gap:5px}
   .yard-on main .tile .ico{font-size:1.8rem}
 }
-/* Phones on their side: one row of six small cards. */
+/* The smallest upright phones: three to a row, names only, so seven tools still fit without scrolling. */
+@media(max-width:599px) and (max-height:600px) and (orientation:portrait){
+  .yard-on main .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .yard-on main .tile{padding:8px 4px}
+  .yard-on main .tile .lbl{font-size:.8rem;line-height:1.15}
+  .yard-on main .tile .sub{display:none}
+}
+/* Phones on their side: one row of seven small cards. */
 @media(orientation:landscape) and (max-height:520px){
   .yard-on .topbar{padding:4px max(12px,env(safe-area-inset-right,0px)) 4px max(12px,env(safe-area-inset-left,0px))}
   .yard-on main{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-  .yard-on main .grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:8px 12px;max-width:860px}
+  .yard-on main .grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding:8px 12px;max-width:960px}
   .yard-on main .tile{min-height:78px;padding:6px 4px;gap:5px}
   .yard-on main .tile .ico{font-size:1.5rem}
   .yard-on main .tile .lbl{font-size:.75rem;line-height:1.15}

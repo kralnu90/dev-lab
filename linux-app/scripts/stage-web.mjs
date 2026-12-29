@@ -10,7 +10,7 @@ const root = resolve(app, '..');
 const www = join(app, 'www');
 
 const INCLUDE = ['index.html', 'manifest.json', 'version.json', 'icons', 'shared',
-  'pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio-lab', 'storyboard'];
+  'pixel-art', 'studio-art', 'tileset-creator', 'sound-lab', 'audio-lab', 'storyboard', 'voice-lab'];
 // sw.js is left out on purpose: the files are already inside the app, and shared/lab.js skips the
 // service worker when it runs as the Linux app.
 const SKIP_DIRS = new Set(['node_modules', 'source', 'tests', 'test-output', '.git', '.github']);

@@ -25,7 +25,7 @@ export async function openFolder(sub = '') { const b = bridge(); if (b) await b.
 export function raw() { return bridge(); }
 
 /** The tool folders inside ~/Kralnu Dev Lab. */
-export const TOOL_FOLDERS = ['Studio Art', 'Pixel Art', 'Tileset Creator', 'Sound Lab', 'Audio Lab', 'Storyboard'];
+export const TOOL_FOLDERS = ['Studio Art', 'Pixel Art', 'Tileset Creator', 'Sound Lab', 'Audio Lab', 'Storyboard', 'Voice Lab'];
 
 /**
  * The launcher's "Reset all lab data": every save file (and each tool's link file) moves to ~/Kralnu Dev Lab/.trash,

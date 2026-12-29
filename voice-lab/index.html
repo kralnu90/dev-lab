@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#12131a">
+<meta name="description" content="Voice Lab: record your own voice, turn it into game characters, and export clean, neatly named lines. Nothing leaves your device.">
+<title>Voice Lab · Kralnu Dev Lab</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voice Lab">
+<link rel="stylesheet" href="../shared/lab.css">
+<!-- Shared look with the Tileset Creator (sheets, toasts, home, top bar); Voice Lab's own rules below. -->
+<link rel="stylesheet" href="../tileset-creator/css/tileset.css">
+<link rel="stylesheet" href="css/voice-lab.css">
+</head>
+<body class="ts-app">
+<div id="app" class="app-root"></div>
+<div class="version" id="versionTag"></div>
+<noscript><p style="padding:20px">Voice Lab needs JavaScript turned on.</p></noscript>
+<script src="../shared/lab.js"></script>
+<script>document.getElementById('versionTag').textContent = 'v' + KDL.VERSION;</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

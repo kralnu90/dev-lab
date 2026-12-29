@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.36.0
+
+**🎙️ Voice Lab is here: record your voice, become the whole cast.** The lab's seventh tool. Paste a script (GUARD: Halt!), record it line by line from big teleprompter text, and turn your own voice into **18 game characters**: heroines, a villainess, elf, witch, goblin, orc, demon, ghost, robot and more. Pitch, **voice size** and speed are separate controls, so a higher voice isn't a chipmunk, and you can **hold a button to hear the original** at any moment. Try **🎤 Test my voice** first: one recording, six characters, under a minute. Then approve the lines you like and export them all at once: evenly loud WAVs with tidy names, plus a list of every line and its settings. Lines can also go straight to Audio Lab's Library (Storyboard sees them too) or Sound Lab. Works offline, and **your recordings never leave your device**.
+
 ## v0.35.0
 
 **🧩 Blocks in Audio Lab: build a tune by stacking loops.** A new tab with 36 ready-made dance blocks (drums, bass, chords, leads, FX and vocals) and 8 lanes to stack them on. **Tap a block to hear it**, tap a lane to drop it in, or drag it there; hold a block and drag to move it. While the song plays, a block you tap joins in, in time. Blocks are made in **your song's tempo and key** and follow the same chords, so they fit together, and changing either remakes them all to match. **＋ Your own** in Vocals adds your voice or anything from your Library. It's a normal song underneath, so Arrange, the Mixer and Export all work on it, and the blocks are free to use in your games. New here? Try ⋯ → Open the demo tune. Also fixed: **track colours** now show in Arrange, the Mixer and Game, synth notes no longer start with a tiny blip at the wrong pitch, and the Export and CPU panels no longer show a stray "null".

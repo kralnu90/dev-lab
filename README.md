@@ -1,6 +1,6 @@
 # Kralnu Dev Lab
 
-An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tilesets, sound effects, music and storyboards, in one installable web app that works offline.
+An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tilesets, sound effects, music, storyboards and character voices, in one installable web app that works offline.
 
 ## ▶ Open it
 
@@ -11,6 +11,7 @@ An all-in-one game dev toolkit by **Kralnu Games**: pixel art, painting, tileset
 | **Pixel Art** (sprites & animation) | **https://kralnu90.github.io/dev-lab/pixel-art/** |
 | **Tileset Creator** (tiles & maps) | **https://kralnu90.github.io/dev-lab/tileset-creator/** |
 | **Sound Lab** (sound effects) | **https://kralnu90.github.io/dev-lab/sound-lab/** |
+| **Voice Lab** (character voices) | **https://kralnu90.github.io/dev-lab/voice-lab/** |
 
 **Install it like an app** (home-screen icon, full screen, works offline):
 - **Android (Chrome):** open the link → tap **📲 Install** in Audio Lab's top bar, or Chrome's **⋮ menu → Install app**.
@@ -33,6 +34,7 @@ Install from the Audio Lab link to get an **Audio Lab** icon of its own; install
 | `android-app/` | Android app (APK) | Capacitor wrapper with the whole lab bundled; built and released by `.github/workflows/app-release.yml` |
 | `linux-app/` | Linux app (.deb + AppImage) | Electron wrapper with the whole lab bundled (served from `app://lab/`); updates itself from GitHub Releases (`updater.js`: Update → download, fingerprint check, install over the old version, restart); keeps every tool's work as real files in `~/Kralnu Dev Lab` and brings in the phone's Pixel Art sprites from `~/KralnuDrive` (`files.js` + `shared/labfiles.js`); built, launch- and upgrade-tested on Ubuntu and released by `.github/workflows/app-release.yml` |
 | `storyboard/` | Storyboard – scenes & cutscenes | Complete (3 of 3): sketched panels, animatic with sound, stickers from Pixel Art and levels, cast, scenes, story choices; exports: video, game cutscene with a Godot 4 player, PDF, PNGs, storyboard file |
+| `voice-lab/` | Voice Lab – your voice, the whole cast | Complete: script and cast, teleprompter recording, 18 character voices with separate pitch / voice size (formants) / speed, sliders and effects, original-or-character compare, batch export (WAV or Ogg, evenly loud, zip + CSV/JSON manifest), Audio Lab library and Sound Lab handoff, project backup. All on the device: no uploads |
 
 ## How the repo is laid out
 
@@ -86,6 +88,15 @@ node sound-lab/tests/unit.test.mjs   # sliders, generators, drums, mutate, sampl
 node sound-lab/tests/e2e.cjs         # generate → tweak → play → export → Audio Lab both ways → samples → import → library → zip → offline → phone
 node sound-lab/tests/e2e-phase2.cjs  # layers, effects, layered export + Audio Lab, variation sets, fake-mic recording, favourites, phone
 node sound-lab/tests/e2e-phase3.cjs  # loops: templates, playback, steps, tempo/steps/swing, rows, effects, loop-point WAV, Audio Lab, phone
+```
+
+Voice Lab (its DSP core is plain ES modules in `voice-lab/js/dsp/`, so the unit tests run the real thing in Node):
+
+```
+node voice-lab/tests/unit.test.mjs   # pitch, tempo, formants, limiter, loudness, trim, WAV, zip, script reading, file names, presets, manifest, sw.js list
+node voice-lab/tests/e2e.cjs         # script → cast → record (fake mic) → tweak → compare → approve → zip + manifest, import → Female Lead → WAV, library, backup, reload
+node voice-lab/tests/e2e-phone.cjs   # 390 px + touch: Test my voice, every screen, mic errors, MediaRecorder fallback, offline with the server off
+node voice-lab/tests/e2e-lab.cjs     # the other six tools' saved work stays byte for byte the same; two-minute take, no worker, Linux app files
 ```
 
 Audio Lab has automated checks (Pixel Art's are above) (no install needed beyond Node; the e2e test uses Playwright + Chromium):
