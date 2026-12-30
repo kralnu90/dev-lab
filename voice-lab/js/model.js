@@ -2,8 +2,9 @@
 //
 // project = { id, name, created, modified, nextLine, format: { rate, stereo }, characters: [character], lines: [line] }
 // character = { id, name, icon, color, notes, presetId, voice }          voice: see params.js
-// line = { id, num, characterId, text, notes, approved, chosen (take id), voice + presetId (null = the character's), takes: [take] }
-// take = { id, n, duration, sampleRate, size, created, source: 'mic' | 'file', name, edit: { start, end, fadeIn, fadeOut }, peaks }
+// line = { id, num, characterId, text, notes, approved, chosen (take id), voice + presetId (null = the character's),
+//          sent: [names it had in actor packs, see actor.js], takes: [take] }      notes are direction: never spoken or exported
+// take = { id, n, duration, sampleRate, size, created, source: 'mic' | 'file' | 'actor', name, edit: { start, end, fadeIn, fadeOut }, peaks }
 // The sound itself (a WAV of the untouched recording) lives in the `takes` store under the take's id.
 import { cleanVoice, sameVoice, PARAMS } from './params.js';
 import { PRESET_BY_ID, isOlder } from './presets.js';
@@ -24,7 +25,7 @@ export function newCharacter(project, name, presetId = 'natural', voice) {
   return { id: uid(), name: str(name, 40).trim() || `Character ${n + 1}`, icon: (p && presetId !== 'natural' && p.icon) || ICONS[0], color: COLORS[n % COLORS.length], notes: '', presetId, voice: cleanVoice(voice || (p && p.voice)) };
 }
 export function newLine(project, characterId, text, notes = '') {
-  return { id: uid(), num: project.nextLine++, characterId, text: str(text, 2000), notes: str(notes, 500), approved: false, chosen: null, voice: null, presetId: null, takes: [] };
+  return { id: uid(), num: project.nextLine++, characterId, text: str(text, 2000), notes: str(notes, 500), approved: false, chosen: null, voice: null, presetId: null, sent: [], takes: [] };
 }
 
 /** Whatever was saved or imported → a complete, safe project. */
@@ -42,7 +43,7 @@ export function normalizeProject(raw) {
     let n = Math.round(num(l.num, 0)); if (n < 1 || used.has(n)) n = Math.max(0, top, ...used) + 1; used.add(n); top = Math.max(top, n);
     const takes = (Array.isArray(l.takes) ? l.takes : []).filter(t => t && t.id).map((t, i) => normalizeTake(t, i));
     const chosen = takes.some(t => t.id === l.chosen) ? l.chosen : takes.length ? takes[takes.length - 1].id : null;
-    return { id: String(l.id), num: n, characterId: known.has(l.characterId) ? l.characterId : out.characters[0].id, text: str(l.text, 2000), notes: str(l.notes, 500), approved: !!l.approved && !!chosen, chosen, voice: l.voice ? cleanVoice(l.voice) : null, presetId: l.voice && l.presetId ? str(l.presetId, 60) : null, takes };
+    return { id: String(l.id), num: n, characterId: known.has(l.characterId) ? l.characterId : out.characters[0].id, text: str(l.text, 2000), notes: str(l.notes, 500), approved: !!l.approved && !!chosen, chosen, voice: l.voice ? cleanVoice(l.voice) : null, presetId: l.voice && l.presetId ? str(l.presetId, 60) : null, sent: (Array.isArray(l.sent) ? l.sent : []).filter(n => typeof n === 'string').slice(-10).map(n => n.slice(0, 60)), takes };
   });
   out.nextLine = Math.max(top + 1, Math.round(num(p.nextLine, 1)));
   return out;
@@ -50,7 +51,7 @@ export function normalizeProject(raw) {
 export function normalizeTake(t, i = 0) {
   const e = t.edit || {}, d = Math.max(0, num(t.duration, 0)), start = Math.min(d, Math.max(0, num(e.start, 0))), end = e.end == null ? null : Math.min(d, Math.max(start, num(e.end, d)));
   const fade = v => Math.min(500, Math.max(0, Math.round(num(v, 0))));
-  return { id: String(t.id), n: Math.max(1, Math.round(num(t.n, i + 1))), duration: d, sampleRate: num(t.sampleRate, 44100), size: Math.max(0, num(t.size, 0)), created: num(t.created, Date.now()), source: t.source === 'file' ? 'file' : 'mic', name: str(t.name, 80), edit: { start, end, fadeIn: fade(e.fadeIn), fadeOut: fade(e.fadeOut) }, peaks: Array.isArray(t.peaks) ? t.peaks.map(v => num(v, 0)) : [] };
+  return { id: String(t.id), n: Math.max(1, Math.round(num(t.n, i + 1))), duration: d, sampleRate: num(t.sampleRate, 44100), size: Math.max(0, num(t.size, 0)), created: num(t.created, Date.now()), source: ['file', 'actor'].includes(t.source) ? t.source : 'mic', name: str(t.name, 200), edit: { start, end, fadeIn: fade(e.fadeIn), fadeOut: fade(e.fadeOut) }, peaks: Array.isArray(t.peaks) ? t.peaks.map(v => num(v, 0)) : [] };
 }
 
 /* ---------- lookups ---------- */
@@ -142,13 +143,13 @@ export function exportList(p, scope) {
 export function manifestRow(p, item, done, customs = []) {
   const { line, take, character, voice, file } = item, ps = presetState(presetIdOf(p, line), voice, customs);
   return { filename: file, project: p.name, character: character.name, lineId: lineCode(line), text: line.text, take: take.n, durationSec: +done.duration.toFixed(3), preset: ps.name + (ps.modified ? ' (modified)' : ''),
-    notes: line.notes, approved: statusOf(line) === 'approved', loudnessLufs: Number.isFinite(done.lufs) ? +done.lufs.toFixed(1) : null, peakDbfs: Number.isFinite(done.peakDb) ? +done.peakDb.toFixed(2) : null,
+    approved: statusOf(line) === 'approved', loudnessLufs: Number.isFinite(done.lufs) ? +done.lufs.toFixed(1) : null, peakDbfs: Number.isFinite(done.peakDb) ? +done.peakDb.toFixed(2) : null,
     edit: { ...take.edit }, settings: cleanVoice(voice) };
 }
 const csvCell = v => { let s = v == null ? '' : String(v); if (/^[=+\-@\t]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export function manifestCsv(rows) {
   const keys = [...PARAMS.map(q => q.key), 'shadowDir', 'cleanup', 'trimSilence', 'normalize'];
-  const head = ['filename', 'project', 'character', 'line_id', 'text', 'take', 'duration_sec', 'preset', 'approved', 'loudness_lufs', 'peak_dbfs', 'notes', 'trim_start_sec', 'trim_end_sec', 'fade_in_ms', 'fade_out_ms', ...keys];
-  const body = rows.map(r => [r.filename, r.project, r.character, r.lineId, r.text, r.take, r.durationSec, r.preset, r.approved ? 'yes' : 'no', r.loudnessLufs, r.peakDbfs, r.notes, r.edit.start, r.edit.end, r.edit.fadeIn, r.edit.fadeOut, ...keys.map(k => r.settings[k])]);
+  const head = ['filename', 'project', 'character', 'line_id', 'text', 'take', 'duration_sec', 'preset', 'approved', 'loudness_lufs', 'peak_dbfs', 'trim_start_sec', 'trim_end_sec', 'fade_in_ms', 'fade_out_ms', ...keys];
+  const body = rows.map(r => [r.filename, r.project, r.character, r.lineId, r.text, r.take, r.durationSec, r.preset, r.approved ? 'yes' : 'no', r.loudnessLufs, r.peakDbfs, r.edit.start, r.edit.end, r.edit.fadeIn, r.edit.fadeOut, ...keys.map(k => r.settings[k])]);
   return '\ufeff' + [head, ...body].map(l => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

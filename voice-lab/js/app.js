@@ -81,15 +81,40 @@ export async function deleteTakeAsk(line, take, done) {
   const undo = await removeTake(line, take); done();
   toast(`Take ${take.n} deleted`, { ms: 8000, action: { label: 'Undo', fn: async () => { await undo(); done(); } } });
 }
+/** A sound file → { channels, rate, sec, cut }: mono, at most MAX_TAKE_SEC. */
+async function openAudio(f) {
+  const a = await decodeFile(f), sec = a.channels[0].length / a.rate, cut = sec > MAX_TAKE_SEC;
+  if (sec < 0.05) throw Object.assign(new Error(`${f.name} has no sound in it.`), { why: 'has no sound in it' });
+  if (cut) a.channels = [a.channels[0].slice(0, Math.round(MAX_TAKE_SEC * a.rate))];
+  return { ...a, sec, cut };
+}
+/** A returned recording, ready to become a take: { blob, duration, sampleRate, peaks, cut }. */
+export async function readTake(f, name) {
+  const { channels: [x], rate, cut } = await openAudio(f);
+  return { blob: new Blob([encodeWAV([x], rate, 16)], { type: 'audio/wav' }), duration: x.length / rate, sampleRate: rate, peaks: peaksOf(x), cut, name };
+}
+/**
+ * Adds an actor's recordings, all or none: [{ line, name, blob, duration, sampleRate, peaks }]. The newest is chosen, as
+ * when recording, except on approved lines: those keep the take that was approved. Returns how many lines did.
+ */
+export async function addActorTakes(p, list) {
+  if (app.project !== p) throw new Error('That project is no longer open.');
+  const made = list.map(g => ({ ...g, id: uid() })), kept = new Set(), now = Date.now();
+  await store.putTakes(p.id, made);
+  for (const g of made) {
+    const l = g.line; l.takes.push(store.normalizeTake({ id: g.id, n: nextTakeNumber(l), duration: g.duration, sampleRate: g.sampleRate, size: g.blob.size, created: now, source: 'actor', name: g.name, peaks: g.peaks }));
+    if (l.approved && takeOf(l)) kept.add(l); else l.chosen = g.id;
+  }
+  changed(); await flush(); warnSpace(); return kept.size;
+}
 /** Imports audio files: onto `line`, or (several files) one new line each. Returns the last line touched. */
 export async function importAudio(files, line, characterId) {
   let last = null, n = 0;
   for (const f of files) {
     const busy = toast(`Reading ${f.name}…`, { ms: 60000 });
     try {
-      const a = await decodeFile(f), sec = a.channels[0].length / a.rate;
-      if (sec < 0.05) throw new Error(`${f.name} has no sound in it.`);
-      if (sec > MAX_TAKE_SEC) { a.channels = [a.channels[0].slice(0, Math.round(MAX_TAKE_SEC * a.rate))]; toast(`${f.name} is ${secs(sec)} long. The first ${MAX_TAKE_SEC / 60} minutes were kept.`, { type: 'warn', ms: 8000 }); }
+      const a = await openAudio(f), { sec } = a;
+      if (a.cut) toast(`${f.name} is ${secs(sec)} long. The first ${MAX_TAKE_SEC / 60} minutes were kept.`, { type: 'warn', ms: 8000 });
       else if (sec > 120) toast(`${f.name} is ${secs(sec)} long. It works, but changes take a moment to render: one file per line is quicker.`, { type: 'warn', ms: 8000 });
       const l = line && files.length === 1 ? line : addLine(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Imported line', characterId || (line && line.characterId) || app.project.characters[0].id);
       await addTake(l, a, { source: 'file', name: f.name.slice(0, 80) }); last = l; n++;

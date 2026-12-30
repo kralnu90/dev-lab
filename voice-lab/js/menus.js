@@ -5,6 +5,7 @@ import { settings, go, PRIVACY, openStorage } from './app.js';
 import { getFit } from './presets.js';
 
 export const CHANGES = [
+  ['0.38.0', 'Working with a voice actor: on the Script screen, Send to actor makes one ZIP with the script, your direction and the exact file name for every line. When the recordings come back, Import actor takes puts each one on its line, and shows you every match before anything is added. Your notes on a line are now direction only: they no longer appear in the manifest of an export.'],
   ['0.37.0', 'Fit to my voice: Test my voice now measures how deep your voice is and aims all six female voices at where a woman\'s voice really sits, instead of a fixed step up from yours. Much more convincing for deep voices. Characters you already made keep their sound until you tap "Use the new ones".'],
   ['0.36.0', 'First version: record your own voice line by line from a script, turn it into any of 18 game characters with real pitch, voice size and speed controls that work separately, compare with the original at any moment, and export evenly loud, tidily named WAVs with a manifest.'],
 ];
@@ -18,6 +19,7 @@ export function openHowTo() {
     step('🎙️', '3. Record', 'Read the big words. Press ●, say it, press ■. Hear it back as you and as the character, then Keep & next line.'),
     step('🎛️', '4. Tweak the voice', 'Tap a voice card, then nudge the sliders. Hold ✋ to hear the original. Your recording is never changed: every setting is applied on top.'),
     step('📦', '5. Approve and export', 'Approve the lines you like, then download them all as one zip of evenly loud WAVs plus a list of what is what.'),
+    step('📤', 'Using a voice actor', 'Script → Send to actor saves a ZIP to pass on. Their recordings come back in with Import actor takes, one by one or as a ZIP. If the actor already does the voice, cast that character as Natural.'),
     step('👩', 'Making a feminine voice', 'Start with Test my voice: it measures how deep your voice is and fits the female voices to you. Then speak softly and lightly, with a slight smile. If it turns into a cartoon, bring Pitch down before Voice size.'),
     step('📱', 'A good recording', 'Same distance from the mic every take. A quiet room with soft furnishings: a phone on a cushion beats a fancy mic in a tiled kitchen.'),
     h('p', { class: 'hint' }, 'Keyboard: Space plays or pauses · R records and stops · hold A for the original · ← → change line. Everything saves on this device as you go.'),

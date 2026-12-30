@@ -507,12 +507,23 @@ recordings as 16-bit mono WAV blobs). The voice, trim and fades are settings app
 { "kdl": 1, "type": "voice-lines", "tool": "voice-lab", "name": "Crystal Circuit",
   "data": { "format": { "sampleRate": 44100, "channels": 1, "bitDepth": 16 },
     "lines": [{ "filename": "crystal-circuit_guard_l007_t2.wav", "project": "Crystal Circuit", "character": "Guard", "lineId": "l007",
-      "text": "Halt!", "take": 2, "durationSec": 1.234, "preset": "Knight (modified)", "notes": "", "approved": true,
+      "text": "Halt!", "take": 2, "durationSec": 1.234, "preset": "Knight (modified)", "approved": true,
       "loudnessLufs": -16.1, "peakDbfs": -1.02, "edit": { "start": 0, "end": null, "fadeIn": 0, "fadeOut": 0 },
       "settings": { "pitch": -1, "size": -5, "speed": 100 } }] } }
 ```
 `settings` always holds every slider and switch (keys, ranges and defaults: `voice-lab/js/params.js`). `edit` is in seconds of the
-original recording (fades in ms).
+original recording (fades in ms). Notes on a line are direction and are left out (v0.36 and v0.37 had them under `notes`).
+
+### Actor pack (Script → Send to actor: `script.json`, beside `script.txt` and `script.html`)
+
+```json
+{ "actorPack": 1, "project": { "id": "…", "name": "Crystal Circuit" }, "created": "2026-12-30T12:00:00.000Z",
+  "characters": [{ "id": "…", "name": "Guard", "notes": "gruff" }],
+  "lines": [{ "id": "…", "characterId": "…", "file": "guard_07.wav", "text": "Halt!", "notes": "louder" }] }
+```
+`file` is `<character>_<NN>`: the character exactly as in `voice-lines` file names, then the line's permanent number (the 007 of
+`l007`), at least two digits, three once line numbers reach 100. Reading names back: `voice-lab/js/actor.js`. Takes that came in this
+way have `source: 'actor'` and the original file name in `name`.
 
 ### `voice-presets` (My voices → Export): `{ "presets": [{ "name", "icon", "voice": { …settings } }] }`
 

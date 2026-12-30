@@ -67,7 +67,7 @@ export function recordView(root, lineId) {
     const takes = shown.length ? h('section', { class: 'card' }, h('h3', {}, 'Takes'), ...shown.slice().reverse().map(t => {
       const on = t.id === line.chosen;
       return h('div', { class: 'take' + (on ? ' on' : '') },
-        h('button', { class: 'take-pick', 'aria-pressed': String(on), 'aria-label': `Take ${t.n}${on ? ', chosen' : ': use this take'}`, onclick: () => { if (on) return; line.chosen = t.id; line.approved = false; if (fresh) fresh = null; changed(); draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }, on ? '◉' : '○'), h('span', { class: 'take-txt' }, h('b', {}, `Take ${t.n}`), h('small', {}, `${secs(t.duration)}${on ? ' · chosen' : ''}${t.source === 'file' ? ' · imported' : ''}`))),
+        h('button', { class: 'take-pick', 'aria-pressed': String(on), 'aria-label': `Take ${t.n}${on ? ', chosen' : ': use this take'}`, onclick: () => { if (on) return; line.chosen = t.id; line.approved = false; if (fresh) fresh = null; changed(); draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }, on ? '◉' : '○'), h('span', { class: 'take-txt' }, h('b', {}, `Take ${t.n}`), h('small', {}, `${secs(t.duration)}${on ? ' · chosen' : ''}${t.source === 'file' ? ' · imported' : ''}`), t.source === 'actor' ? h('small', { class: 'from-actor' }, `📥 Actor import · ${t.name}`) : null)),
         playBtn(t, true, '▶', 'icon-btn'),
         h('button', { class: 'icon-btn', 'aria-label': `Options for Take ${t.n}`, onclick: () => menuSheet(`Take ${t.n}`, [
           { icon: '▶', label: 'Play the original', action: () => playTake(t, false) },

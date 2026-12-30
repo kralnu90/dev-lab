@@ -82,11 +82,11 @@ export function matchGain(x, like) {
 /** Decode an audio file the browser understands → { channels: [mono], rate }. */
 export async function decodeFile(file) {
   const buf = await file.arrayBuffer();
-  if (!buf.byteLength) throw new Error(`${file.name || 'That file'} is empty.`);
+  if (!buf.byteLength) throw Object.assign(new Error(`${file.name || 'That file'} is empty.`), { why: 'is empty' });
   const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext, off = new Off(1, 1, 48000);
   let b;
   try { b = await new Promise((res, rej) => { const p = off.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); }
-  catch (e) { throw new Error(`This browser can't read ${file.name || 'that file'}. Try a WAV or MP3.`); }
+  catch (e) { throw Object.assign(new Error(`This browser can't read ${file.name || 'that file'}. Try a WAV or MP3.`), { why: 'is not a sound this browser can read. Ask for WAV or MP3' }); }
   const x = new Float32Array(b.length);
   for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; }
   return { channels: [x], rate: b.sampleRate };

@@ -51,7 +51,7 @@ export async function saveToLibrary(p, items, customs, opts) {
     const { channels, sampleRate } = d.result, id = `voice-lab-${d.item.line.id}`, old = await db.get('samples', id), now = Date.now(); if (!old) fresh++;
     await db.put('samples', { id, name: d.row.filename.replace(/\.wav$/, ''), blob: new Blob([encodeWAV(channels, sampleRate, 16)], { type: 'audio/wav' }), mime: 'audio/wav', duration: channels[0].length / sampleRate, sampleRate, channels: channels.length,
       bpm: null, bpmSource: null, tags: old ? old.tags : ['voice', slug(d.item.character.name, 'voice')], favourite: old ? !!old.favourite : false,
-      licence: { source: 'Own recording', author: '', licence: 'Own recording', url: '', notes: 'Your own voice, made in Kralnu Voice Lab.' },
+      licence: { source: 'Own recording', author: '', licence: 'Own recording', url: '', notes: d.item.take.source === 'actor' ? 'Recorded by a voice actor, finished in Kralnu Voice Lab.' : 'Your own voice, made in Kralnu Voice Lab.' },
       peaks: computePeaks({ numberOfChannels: channels.length, length: channels[0].length, sampleRate, getChannelData: c => channels[c] }), origin: 'voice-lab', created: old ? old.created : now, modified: now, voiceLab: d.row });
   } });
   return { added: fresh, updated: items.length - fresh };

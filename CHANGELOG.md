@@ -3,6 +3,10 @@
 Every release, newest first. Written from the What's New list in `index.html` by `scripts/changelog.mjs`;
 each GitHub release (https://github.com/kralnu90/dev-lab/releases) carries its own entry in its notes.
 
+## v0.38.0
+
+**📤 Voice Lab works with a voice actor.** **Send to actor** on the Script screen saves one ZIP with your script, your direction and the exact file name for every line. Pass it on however you like. When the recordings come back, **Import actor takes** (the files, or one ZIP) puts each on the right line and **shows you every match before anything is added**. Nothing you have recorded or approved is replaced. Notes on a line are now direction only and stay out of exports.
+
 ## v0.37.0
 
 **🎯 Voice Lab fits its female voices to you.** **Test my voice** now measures how deep your voice is, and Female Lead, Female Soft, Villainess, Elder Woman, Elf and Witch aim for where a woman's voice really sits, instead of a fixed step up from yours. A big change for deep voices. Female Lead and Female Soft are also stronger without it. Characters you already made **keep their sound** until you tap **Use the new ones**. Every other voice is exactly as it was.

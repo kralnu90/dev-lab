@@ -59,7 +59,7 @@ export function openCharacter(c, { start = null, onSaved = null } = {}) {
     d.notes = notes.value.trim(); if (isNew) p.characters.push(d); else Object.assign(c, d); changed(); s.close();
     if (onSaved) onSaved(d); else if (next) pgo(`voice-of/${d.id}`); else refreshScreen();
   };
-  s.body.append(h('label', { class: 'field-label' }, 'Name'), name, h('label', { class: 'field-label' }, 'Voice'), sel, desc, h('label', { class: 'field-label' }, 'Performance notes (you see these while recording)'), notes,
+  s.body.append(h('label', { class: 'field-label' }, 'Name'), name, h('label', { class: 'field-label' }, 'Voice'), sel, desc, h('label', { class: 'field-label' }, 'Performance notes (you see these while recording; an actor sees them too)'), notes,
     h('label', { class: 'field-label' }, 'Icon'), icons = iconPick(), h('label', { class: 'field-label' }, 'Colour'), pick(COLORS, 'color', 'swatch', (b, v) => { b.style.background = v; }),
     h('div', { class: 'btn-row' }, onSaved ? null : h('button', { class: 'btn ghost', onclick: () => save(true) }, '🎛️ Save and tune voice'), h('button', { class: 'btn', onclick: () => save(false) }, isNew ? 'Add character' : 'Save')));
   if (isNew) setTimeout(() => name.focus(), 60);

@@ -28,7 +28,7 @@ const friendly = e => (isQuota(e) ? Object.assign(new Error('This device is out 
 function run(stores, mode, fn) {
   return db().then(d => new Promise((resolve, reject) => {
     const t = d.transaction(stores, mode); let result;
-    const r = fn(...[].concat(stores).map(s => t.objectStore(s)));
+    let r; try { r = fn(...[].concat(stores).map(s => t.objectStore(s))); } catch (e) { t.abort(); reject(friendly(e)); return; } // nothing half done
     if (r && 'onsuccess' in r) r.onsuccess = () => { result = r.result; };
     t.oncomplete = () => resolve(result);
     t.onerror = () => reject(friendly(t.error)); t.onabort = () => reject(friendly(t.error));
@@ -56,6 +56,8 @@ export const takesOfProject = id => run('takes', 'readonly', s => s.index('proje
 
 /** Saves a recording. The take's details go in the project; this is only the sound. */
 export const putTake = (projectId, id, blob) => run('takes', 'readwrite', s => s.put({ id, projectId, blob }));
+/** Several at once: all are saved, or none. */
+export const putTakes = (projectId, list) => run('takes', 'readwrite', s => { for (const { id, blob } of list) s.put({ id, projectId, blob }); });
 export async function getTake(id) { const r = await run('takes', 'readonly', s => s.get(id)); return r ? r.blob : null; }
 /** Deletes recordings; returns a function that puts them back. */
 export async function deleteTakes(ids) {

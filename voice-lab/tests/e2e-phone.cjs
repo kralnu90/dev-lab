@@ -3,20 +3,7 @@
 const { setup } = require('./helpers.cjs');
 (async () => {
   const t = await setup('Voice Lab phone'), { step, assert, base } = t, page = await t.open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); const E = (f, a) => page.evaluate(f, a);
-  /** Nothing wider than the screen, every visible button at least 44 px where it counts, nothing on top of another control. */
-  const check = async where => {
-    const r = await E(() => {
-      const bad = [], W = innerWidth, H = innerHeight, vis = e => { if (!e.checkVisibility()) return false; const b = e.getBoundingClientRect(), s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.opacity !== '0' && e.getClientRects().length; };
-      if (document.documentElement.scrollWidth > W + 1) bad.push(`page is ${document.documentElement.scrollWidth} wide`);
-      const over = [...document.querySelectorAll('.ts-overlay')].pop(), els = [...(over || document).querySelectorAll('button, select, input:not([type=file]), a.btn, a.icon-btn, textarea')].filter(vis);
-      const scroller = e => { for (let p = e.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p); if (/auto|scroll/.test(o.overflowX) && p.scrollWidth > p.clientWidth + 1) return true; } return false; };
-      for (const e of els) { const b = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 30), sw = e.matches('.switch, input[type=checkbox]');
-        if (!scroller(e) && (b.left < -1 || b.right > W + 1)) bad.push(`"${n}" runs off the side`); if (!sw && (b.height < 39.5 || b.width < 39.5)) bad.push(`"${n}" is ${Math.round(b.width)}×${Math.round(b.height)}`);
-        // scrolled into view, a tap in the middle must reach it
-        if (!e.disabled) { e.scrollIntoView({ block: 'center', inline: 'center' }); const q = e.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, hit = document.elementFromPoint(x, y); if (y > 0 && y < H && hit && !(e === hit || e.contains(hit) || hit.contains(e) || hit.closest('.toast'))) bad.push(`"${n}" is covered by .${hit.className || hit.tagName}`); } }
-      scrollTo(0, 0); return bad; });
-    assert(!r.length, `${where}: ${r.slice(0, 6).join('; ')}`);
-  };
+  const { check } = t;
   await step('first run and Test my voice: record both lines, six characters to tap', async () => {
     await page.goto(base + '/voice-lab/'); await t.gone(); await check('home'); await page.tap('button:has-text("Test my voice")'); await page.waitForSelector('.pr-text'); await check('test'); await E(async () => { (await import('./js/app.js')).settings.set('countdown', false); });
     await t.record(900); await page.waitForSelector('.fit-card:has-text("Not enough talking")'); await page.tap('button:has-text("Record again")'); await t.record(5200); await page.waitForSelector('.fit-card:has-text("now fitted")'); await page.waitForFunction(() => document.querySelectorAll('.test-card .play-btn:disabled').length === 0); await t.page.waitForTimeout(100); const ids = await E(() => [...document.querySelectorAll('.test-card')].map(c => c.dataset.id)); assert(ids.length === 7 && ids.includes('raw') && ids.includes('female-lead'), ids.join()); await check('results');

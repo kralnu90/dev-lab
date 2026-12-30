@@ -96,6 +96,7 @@ Voice Lab (its DSP core is plain ES modules in `voice-lab/js/dsp/`, so the unit 
 node voice-lab/tests/unit.test.mjs   # pitch, tempo, formants, limiter, loudness, trim, WAV, zip, script reading, file names, presets, manifest, sw.js list
 node voice-lab/tests/e2e.cjs         # script → cast → record (fake mic) → tweak → compare → approve → zip + manifest, import → Female Lead → WAV, library, backup, reload
 node voice-lab/tests/e2e-phone.cjs   # 390 px + touch: Test my voice, every screen, mic errors, MediaRecorder fallback, offline with the server off
+node voice-lab/tests/e2e-actor.cjs   # actor pack out, recordings back in: match report, zips, wrong project, redone lines, export
 node voice-lab/tests/e2e-lab.cjs     # the other six tools' saved work stays byte for byte the same; two-minute take, no worker, Linux app files
 ```
 

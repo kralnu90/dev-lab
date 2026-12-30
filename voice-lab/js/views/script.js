@@ -2,6 +2,7 @@
 import { h, sheet, toast, menuSheet, confirmSheet, row, toggle } from '../../../tileset-creator/js/ui.js';
 import { app, place, pgo, changed, linesOf, addLine, undoable, refreshScreen } from '../app.js';
 import { characterOf, statusOf, STATUS, counts, lineCode, parseScript, addScript, takeOf } from '../model.js';
+import { openSend, openImport } from './actor.js';
 import { projectShell, statusBadge, charChip, charSelect, empty, plural } from './common.js';
 
 const SAMPLE = 'GUARD: Halt! Nobody passes after dark.\nMIRA (tired): I have walked for three days. Please.\nGUARD: Then one more night won\'t hurt you.\nMIRA: You have no idea what is following me.';
@@ -30,6 +31,7 @@ export function scriptView(root) {
     h('section', { class: 'progress-card' }, h('b', {}, `${k.approved} of ${plural(k.total, 'line')} approved`), h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Lines approved' }, h('i', { style: { width: pct + '%' } }), h('i', { class: 'part', style: { width: Math.round(k.recorded / k.total * 100) + '%' } })), h('small', { class: 'hint' }, `${k.recorded} recorded and waiting · ${k.todo} to record`)),
     step,
     h('div', { class: 'two' }, h('button', { class: 'btn ghost', onclick: () => openPaste() }, '📋 Paste more'), h('button', { class: 'btn ghost', onclick: () => openEditLine(null) }, '＋ Add line')),
+    h('div', { class: 'two' }, h('button', { class: 'btn ghost', onclick: openSend }, '📤 Send to actor'), h('button', { class: 'btn ghost', onclick: openImport }, '📥 Import actor takes')),
     charSelect(at.who, v => { at.who = v; place({ who: v }); fill(); }, { all: '👥 Every character', aria: 'Show lines for' }), chips, listEl);
   fill();
 
@@ -89,7 +91,7 @@ export function openEditLine(line, onSaved) {
     dirty = false; s.close(); if (onSaved) onSaved(); else refreshScreen();
   };
   let dirty = false; const close = s.close; s.close = () => { close(); if (dirty) refreshScreen(); };
-  s.body.append(h('label', { class: 'field-label' }, 'Character'), charSelect(who, v => { who = v; }), h('label', { class: 'field-label' }, 'Words'), text, h('label', { class: 'field-label' }, 'Notes to yourself'), notes);
+  s.body.append(h('label', { class: 'field-label' }, 'Character'), charSelect(who, v => { who = v; }), h('label', { class: 'field-label' }, 'Words'), text, h('label', { class: 'field-label' }, 'Delivery notes (never spoken or exported; an actor sees them)'), notes);
   if (line && takeOf(line)) s.body.append(row('Approved', toggle(ok, v => { ok = v; }), 'Ready to export'));
   s.body.append(h('div', { class: 'btn-row' }, line ? h('button', { class: 'btn ghost danger-text', onclick: () => deleteLine(line, () => s.close()) }, '🗑️ Delete') : h('button', { class: 'btn ghost', onclick: () => save(true) }, 'Add another'), h('button', { class: 'btn', onclick: () => save(false) }, line ? 'Save' : 'Add line')));
   if (!line) setTimeout(() => text.focus(), 60);

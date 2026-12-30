@@ -36,6 +36,20 @@ async function setup(name, { args = [] } = {}) {
   t.download = async act => { const [d] = await Promise.all([t.page.waitForEvent('download', { timeout: 30000 }), act()]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return { name: d.suggestedFilename(), data: fs.readFileSync(f) }; };
   t.wavOf = b => wav.parseWAV(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   t.level = x => { let p = 0, s = 0; for (const v of x) { p = Math.max(p, Math.abs(v)); s += v * v; } return { peakDb: 20 * Math.log10(p), rms: Math.sqrt(s / x.length) }; };
+  /** Nothing wider than the screen, every visible button at least 44 px where it counts, nothing on top of another control. */
+  t.check = async where => {
+    const r = await t.page.evaluate(() => {
+      const bad = [], W = innerWidth, H = innerHeight, vis = e => { if (!e.checkVisibility()) return false; const b = e.getBoundingClientRect(), s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.opacity !== '0' && e.getClientRects().length; };
+      if (document.documentElement.scrollWidth > W + 1) bad.push(`page is ${document.documentElement.scrollWidth} wide`);
+      const over = [...document.querySelectorAll('.ts-overlay')].pop(), els = [...(over || document).querySelectorAll('button, select, input:not([type=file]), a.btn, a.icon-btn, textarea')].filter(vis);
+      const scroller = e => { for (let p = e.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p); if (/auto|scroll/.test(o.overflowX) && p.scrollWidth > p.clientWidth + 1) return true; } return false; };
+      for (const e of els) { const b = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 30), sw = e.matches('.switch, input[type=checkbox]');
+        if (!scroller(e) && (b.left < -1 || b.right > W + 1)) bad.push(`"${n}" runs off the side`); if (!sw && (b.height < 39.5 || b.width < 39.5)) bad.push(`"${n}" is ${Math.round(b.width)}×${Math.round(b.height)}`);
+        // scrolled into view, a tap in the middle must reach it
+        if (!e.disabled) { e.scrollIntoView({ block: 'center', inline: 'center' }); const q = e.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, hit = document.elementFromPoint(x, y); if (y > 0 && y < H && hit && !(e === hit || e.contains(hit) || hit.contains(e) || hit.closest('.toast'))) bad.push(`"${n}" is covered by .${hit.className || hit.tagName}`); } }
+      scrollTo(0, 0); return bad; });
+    assert(!r.length, `${where}: ${r.slice(0, 6).join('; ')}`);
+  };
   return t;
 }
 module.exports = { setup };

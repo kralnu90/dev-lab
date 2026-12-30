@@ -166,3 +166,7 @@ textarea.field{resize:vertical;line-height:1.45}
 
 /* fit to my voice */
 .fit-card .row{border:0;padding:0} .fit-card label b{display:block} .fit-ask{display:flex;gap:10px;align-items:center;flex-wrap:wrap} .fit-ask p{flex:1 1 180px;margin:0} .fit-ask .btn{flex:none}
+
+/* working with an actor */
+.match-sum{line-height:1.5;margin:0 0 12px} .warn-card{border-color:var(--warn)} .ts-overlay .card{margin-top:12px}
+.match-list{list-style:none;margin:0;padding:0} .match-list li{border-top:1px solid var(--line);padding:9px 0;display:flex;flex-direction:column;gap:4px} .match-list code{color:var(--accent2);overflow-wrap:anywhere} .match-list small,.from-actor{color:var(--dim);overflow-wrap:anywhere} .m-text{overflow-wrap:anywhere}

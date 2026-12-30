@@ -1,5 +1,18 @@
 # NOTES – Kralnu Dev Lab handover
 
+## Session 45 – 30 Dec 2026 (v0.38.0) – Voice Lab: actor pack out, actor takes in
+Muse's brief: a round trip to a remote voice actor with no server. Both buttons are on the **Script** screen (you send before anything is recorded, when Export is still empty; and Script is where you see what is missing).
+- **Send to actor** → `<project>_actor-pack.zip`: `script.txt` (enough by itself), `script.html` (big type), `script.json` (`"actorPack": 1`, see `shared/ASSET-FORMAT.md`).
+- **Name rule:** `<character>_<NN>`: `slug()` exactly as in export names, then the line's own number, so `guard_07.wav` comes back out as `…_guard_l007_t1.wav`. Two digits, three once numbers reach 100. The number is permanent, NOT the position, so moving or adding lines after sending can't put takes on the wrong line. Cost: a character's numbers can skip (script.txt says so).
+- **Import actor takes** (`js/actor.js` = names, matching, zip reading, all testable in Node; `js/views/actor.js` = the sheets): any files and/or zips → every file decoded → report (matched, can't be read, no line, still missing) → one button. `addActorTakes` saves all or none. Approved lines keep their approved take; other lines choose the newest, as when recording.
+- **Matching** ignores case, extension, folders, leading zeros, spaces for underscores and "(1)", "copy", "- Copy", "Copy of", " 2". `line.sent` remembers names a line went out under, so renaming a character is safe.
+- **Wrong project:** a `script.json` from another project id stops with a warning first. Without a script.json there is nothing to check against; the report shows line text beside each file.
+- **Notes** already existed per line, but were written into export manifests. Now they are not (JSON and CSV column removed).
+- Library entries made from an actor's take say so in their licence note; the licence type is still "Own recording": Kris should have the actor's OK to use the recordings.
+- `run()` in `storage.js` now undoes the whole save if one part throws (the new test caught a leftover recording).
+- **Watch out:** the six female voices are fitted to KRIS's pitch ("Fit to my voice"). On an actor's take they aim wrong. Cast as Natural if the actor does the voice, or tune by hand.
+- Tests: new `e2e-actor.cjs` 14, unit 51 (8 new), phone 12, e2e 25, lab 8. MP3, FLAC, M4A, AAC and Ogg from ffmpeg in a squeezed zip checked by hand in Chromium; iPhone Safari and the Android app not tried.
+
 ## Session 44 – 29 Dec 2026 (v0.37.0) – Voice Lab: Fit to my voice, female voices for deep speakers
 Kris tried v0.36.0: Female Lead not convincing in his voice (deep, a former choir bass). Ticket from Muse: calibration first, retune the female presets on a ~90 to 100 Hz voice, Demon and Ghost no worse. **Kris's ears are still the gate.**
 - **Test my voice is the calibration.** `dsp/measure.js` measures the recording: `hz` (median pitch) and `throat` (3rd and 4th resonance by linear prediction, 1 = a typical man). On 18 test voices (15 public research speakers, 3 of the men also deepened) it put every man at 0.93 to 1.01 and every woman at 1.03 to 1.12. Kept in the tool's settings (`fit`, `fitPast`, `fitOff`); a switch on the test screen, a row in Settings, a button beside any female voice when not measured yet.
