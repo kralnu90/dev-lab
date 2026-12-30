@@ -11,6 +11,7 @@ Muse's brief: a round trip to a remote voice actor with no server. Both buttons 
 - Library entries made from an actor's take say so in their licence note; the licence type is still "Own recording": Kris should have the actor's OK to use the recordings.
 - `run()` in `storage.js` now undoes the whole save if one part throws (the new test caught a leftover recording).
 - **Watch out:** the six female voices are fitted to KRIS's pitch ("Fit to my voice"). On an actor's take they aim wrong. Cast as Natural if the actor does the voice, or tune by hand.
+- Audio Lab `e2e-blocks` "no clicks" (now and then failing, it stopped a CI build): the fault was the test's own tone, resampled from 48 to 44.1 kHz, which clicked at its 2 s loop point when a slow run recorded that far. The tone is now made at the player's rate; the limit is unchanged. Still open there: "trying lots of keys" can fail when several test runs share the machine (one old key's sounds not tidied away yet); passes alone.
 - Tests: new `e2e-actor.cjs` 14, unit 51 (8 new), phone 12, e2e 25, lab 8. MP3, FLAC, M4A, AAC and Ogg from ffmpeg in a squeezed zip checked by hand in Chromium; iPhone Safari and the Android app not tried.
 
 ## Session 44 – 29 Dec 2026 (v0.37.0) – Voice Lab: Fit to my voice, female voices for deep speakers

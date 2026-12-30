@@ -170,10 +170,11 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
   }, [what, ms, during || '']);
 
   await step('adding and moving blocks while the song plays leaves no gap in what is already playing', async () => {
-    // A steady tone on one lane, everything else muted: any gap or restart shows up as a dip or a jump.
+    // A steady tone on one lane, everything else muted: any gap or restart shows up as a dip or a jump. Made at the
+    // player's own rate: resampled, its ends no longer meet, and the tone itself would click each time it loops (2 s).
     await AL(async () => {
       const { saveChannels } = await import('/audio-lab/js/storage/samples.js');
-      const sr = 48000, x = Float32Array.from({ length: sr * 2 }, (_, i) => 0.25 * Math.sin(2 * Math.PI * 300 * i / sr));
+      const sr = AudioLab.engine.ctx.sampleRate, x = Float32Array.from({ length: sr * 2 }, (_, i) => 0.25 * Math.sin(2 * Math.PI * 300 * i / sr));
       await saveChannels([x], sr, { id: 'tone', name: 'Tone', licence: {}, origin: 'import' });
       AudioLab.app.edit('tone', p => { for (const t of p.tracks) t.mute = true; p.tracks[7].mute = false; p.tracks[7].clips.push({ id: 'tone', sampleId: 'tone', name: 'Tone', start: 0, length: 64, offset: 0, phase: 0, gainDb: 0, fadeIn: 0, fadeOut: 0, rate: 1, loop: true, reverse: false }); });
       await AudioLab.transport.play(0); await new Promise(r => setTimeout(r, 400));
